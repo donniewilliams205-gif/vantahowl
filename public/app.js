@@ -83,13 +83,16 @@ function authorHtml(a) {
     '</span> <span class="rank">' + esc(a.rank.icon) + ' ' + esc(a.rank.name) + '</span>' + crown + playing;
 }
 
-/* ---------------- starfield ---------------- */
+/* ---------------- night sky: stars, embers & fireflies ---------------- */
 (function stars() {
   const cv = $('#stars'), ctx = cv.getContext('2d');
-  let pts = [];
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let pts = [], embers = [], flies = [];
   function size() {
     cv.width = innerWidth; cv.height = innerHeight;
     pts = Array.from({ length: 140 }, () => ({ x: Math.random() * cv.width, y: Math.random() * cv.height, r: Math.random() * 1.4 + .3, p: Math.random() * Math.PI * 2 }));
+    embers = Array.from({ length: 26 }, () => ({ x: Math.random() * cv.width, y: cv.height * .55 + Math.random() * cv.height * .45, r: Math.random() * 1.8 + .7, s: Math.random() * .35 + .12, drift: Math.random() * Math.PI * 2 }));
+    flies = Array.from({ length: 16 }, () => ({ x: Math.random() * cv.width, y: cv.height * .35 + Math.random() * cv.height * .55, r: Math.random() * 1.6 + .9, p: Math.random() * Math.PI * 2, vx: (Math.random() - .5) * .18, vy: (Math.random() - .5) * .12 }));
   }
   size(); addEventListener('resize', size);
   (function draw(t) {
@@ -99,8 +102,31 @@ function authorHtml(a) {
       ctx.fillStyle = '#ffe9b0';
       ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, 7); ctx.fill();
     }
+    /* embers drifting up off the forest floor */
+    for (const e of embers) {
+      ctx.globalAlpha = .35 + .3 * Math.sin(t / 700 + e.drift);
+      ctx.fillStyle = '#ff8a3c';
+      ctx.beginPath(); ctx.arc(e.x, e.y, e.r, 0, 7); ctx.fill();
+      if (!reduced) {
+        e.y -= e.s; e.x += Math.sin(t / 1600 + e.drift) * .18;
+        if (e.y < cv.height * .3) { e.y = cv.height + 6; e.x = Math.random() * cv.width; }
+      }
+    }
+    /* fireflies wandering the tree line */
+    for (const f of flies) {
+      const glow = .25 + .55 * Math.max(0, Math.sin(t / 1300 + f.p));
+      ctx.globalAlpha = glow;
+      ctx.fillStyle = '#cfe07a';
+      ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, 7); ctx.fill();
+      if (!reduced) {
+        f.x += f.vx + Math.sin(t / 2100 + f.p) * .12;
+        f.y += f.vy + Math.cos(t / 1700 + f.p) * .1;
+        if (f.x < -8) f.x = cv.width + 8; if (f.x > cv.width + 8) f.x = -8;
+        if (f.y < cv.height * .25) f.y = cv.height * .25; if (f.y > cv.height + 8) f.y = cv.height * .5;
+      }
+    }
     ctx.globalAlpha = 1;
-    requestAnimationFrame(draw);
+    if (!reduced) requestAnimationFrame(draw);
   })(0);
 })();
 
@@ -170,16 +196,29 @@ function renderHeader() {
   }
 }
 
+function chanSlug(name) { return String(name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''); }
+
 function renderChannels() {
   const box = $('#channelList');
   box.innerHTML = '';
   for (const c of state.channels) {
     const b = document.createElement('button');
-    b.className = state.currentChannel === c.id ? 'active' : '';
+    b.className = 'chan-' + chanSlug(c.name) + (state.currentChannel === c.id ? ' active' : '');
     b.innerHTML = esc(c.emoji) + ' ' + esc(c.name) + (c.topic ? '<span class="channel-topic">' + esc(c.topic) + '</span>' : '');
     b.onclick = () => selectChannel(c.id);
     box.appendChild(b);
   }
+}
+
+function renderChannelBanner(ch) {
+  const banner = $('#channelBanner');
+  if (!ch) { banner.hidden = true; return; }
+  banner.hidden = false;
+  banner.className = 'channel-banner chan-' + chanSlug(ch.name);
+  banner.innerHTML = '<span class="cb-emoji">' + esc(ch.emoji) + '</span>' +
+    '<div><div class="cb-name">' + esc(ch.name) + '</div>' +
+    (ch.topic ? '<div class="cb-topic">' + esc(ch.topic) + '</div>' : '') + '</div>' +
+    (ch.gate ? '<span class="cb-gate">' + esc(ch.gate) + '</span>' : '');
 }
 
 function selectChannel(id) {
@@ -187,6 +226,7 @@ function selectChannel(id) {
   renderChannels();
   const ch = state.channels.find((c) => c.id === id);
   $('#chatChannelName').textContent = ch ? ch.name : '';
+  renderChannelBanner(ch);
   loadFeed();
   if (state.socket) state.socket.emit('chat:join', id);
   else loadChatHistory(id);
@@ -198,6 +238,8 @@ async function loadFeed() {
   if (!id) return;
   const data = await api('/api/channels/' + id + '/feed');
   const list = $('#feedList');
+  const ch = state.channels.find((c) => c.id === id);
+  list.classList.toggle('gallery', !!ch && ['Pics', 'Pack Pets', 'Clips & Videos'].includes(ch.name));
   list.innerHTML = '';
   renderLobbySlot(data);
   renderJukebox(data.jukebox);
@@ -395,8 +437,7 @@ function bindPostEvents(root) {
 }
 
 /* composer */
-$('#postImage').addEventListener('change', async (ev) => {
-  const file = ev.target.files[0];
+async function handlePostImageFile(file) {
   if (!file) return;
   $('#postImageName').textContent = 'Uploading ' + file.name + '…';
   const fd = new FormData();
@@ -411,7 +452,28 @@ $('#postImage').addEventListener('change', async (ev) => {
     $('#postImageName').textContent = '';
     toast(e.message);
   }
-});
+}
+$('#postImage').addEventListener('change', (ev) => handlePostImageFile(ev.target.files[0]));
+
+/* drag & drop a photo straight onto the composer — same upload flow */
+(function composerDrop() {
+  const box = $('#composer');
+  if (!box) return;
+  ['dragenter', 'dragover'].forEach((evt) => box.addEventListener(evt, (ev) => {
+    ev.preventDefault();
+    box.classList.add('dragging');
+  }));
+  ['dragleave', 'drop'].forEach((evt) => box.addEventListener(evt, (ev) => {
+    ev.preventDefault();
+    box.classList.remove('dragging');
+  }));
+  box.addEventListener('drop', (ev) => {
+    const file = ev.dataTransfer && ev.dataTransfer.files && ev.dataTransfer.files[0];
+    if (!file) return;
+    if (!file.type || !file.type.startsWith('image/')) return toast('Drop an image file to post it. 📸');
+    handlePostImageFile(file);
+  });
+})();
 
 $('#postBtn').addEventListener('click', async () => {
   const body = { text: $('#postText').value, youtube: $('#postYoutube').value, image: state.uploadUrl };
@@ -1078,12 +1140,65 @@ $('#peSave').addEventListener('click', async () => {
 });
 
 /* ---------------- lounge (WebRTC mesh, BETA) ---------------- */
-const lounge = { joined: false, stream: null, pcs: new Map() };
+const lounge = { joined: false, stream: null, pcs: new Map(), presence: new Map() };
+
+/* Who's-around-the-campfire presence chips. */
+function renderLoungePresence() {
+  const bar = $('#loungePresence');
+  if (!bar) return;
+  const folks = [];
+  if (lounge.joined) folks.push({ name: 'You', self: true });
+  for (const p of lounge.presence.values()) folks.push({ name: p.name, self: false });
+  if (!folks.length) {
+    bar.innerHTML = '<span class="muted">No one is hanging out yet — be the first to light the fire. 🔥</span>';
+    return;
+  }
+  bar.innerHTML = folks.map((p) =>
+    '<span class="presence-chip' + (p.self ? ' self' : '') + '"><span class="presence-ava">' +
+    esc((p.name || '?').trim().charAt(0).toUpperCase() || '?') + '</span>' + esc(p.name) + '</span>').join('');
+}
+
+/* Speaking glow: watch a stream's real audio level, light the tile while it's loud. */
+const speakingWatchers = new Map();
+function watchSpeaking(key, stream, tileEl) {
+  try {
+    if (!stream || !tileEl || !stream.getAudioTracks || !stream.getAudioTracks().length) return;
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    unwatchSpeaking(key);
+    const ctx = new AC();
+    const src = ctx.createMediaStreamSource(stream);
+    const an = ctx.createAnalyser();
+    an.fftSize = 256;
+    src.connect(an);
+    const data = new Uint8Array(an.frequencyBinCount);
+    const iv = setInterval(() => {
+      an.getByteFrequencyData(data);
+      let sum = 0;
+      for (let i = 0; i < data.length; i++) sum += data[i];
+      tileEl.classList.toggle('speaking', sum / data.length > 16);
+    }, 180);
+    speakingWatchers.set(key, { iv, ctx });
+  } catch (e) { /* glow is a garnish — never break the lounge for it */ }
+}
+function unwatchSpeaking(key) {
+  const w = speakingWatchers.get(key);
+  if (!w) return;
+  clearInterval(w.iv);
+  if (w.ctx && w.ctx.close) w.ctx.close().catch(() => {});
+  speakingWatchers.delete(key);
+}
+
 function initLoungeSocket(socket) {
   socket.on('lounge:peers', async (data) => {
     $('#loungeStatus').textContent = data.peers.length ? 'In the lounge: ' + data.peers.map((p) => p.displayName).join(', ') : 'You are the first one here — the pack will follow.';
+    lounge.presence.clear();
+    for (const p of data.peers) lounge.presence.set(p.socketId, { name: p.displayName });
+    renderLoungePresence();
   });
   socket.on('lounge:peer-joined', async (peer) => {
+    lounge.presence.set(peer.socketId, { name: peer.displayName });
+    renderLoungePresence();
     if (!lounge.joined) return;
     $('#loungeStatus').textContent = peer.displayName + ' padded in 🐾';
     const pc = makePeer(peer.socketId, peer.displayName);
@@ -1107,7 +1222,11 @@ function initLoungeSocket(socket) {
     const pc = lounge.pcs.get(data.from);
     if (pc && data.candidate) { try { await pc.addIceCandidate(new RTCIceCandidate(data.candidate)); } catch (e) { /* late candidate */ } }
   });
-  socket.on('lounge:peer-left', (data) => closePeer(data.socketId));
+  socket.on('lounge:peer-left', (data) => {
+    lounge.presence.delete(data.socketId);
+    renderLoungePresence();
+    closePeer(data.socketId);
+  });
 }
 function makePeer(socketId, name) {
   closePeer(socketId);
@@ -1125,11 +1244,13 @@ function makePeer(socketId, name) {
       $('#videoGrid').appendChild(tile);
     }
     tile.querySelector('video').srcObject = ev.streams[0];
+    if (!speakingWatchers.has(socketId)) watchSpeaking(socketId, ev.streams[0], tile);
   };
   pc.onconnectionstatechange = () => { if (['failed', 'closed', 'disconnected'].includes(pc.connectionState)) closePeer(socketId); };
   return pc;
 }
 function closePeer(socketId) {
+  unwatchSpeaking(socketId);
   const pc = lounge.pcs.get(socketId);
   if (pc) { try { pc.close(); } catch (e) { /* already closed */ } lounge.pcs.delete(socketId); }
   const tile = $('#tile-' + socketId);
@@ -1150,13 +1271,19 @@ $('#loungeJoin').addEventListener('click', async () => {
   $('#loungeLeave').hidden = false;
   state.socket.emit('lounge:join');
   $('#loungeStatus').textContent = 'You are in the lounge 🎤';
+  renderLoungePresence();
+  watchSpeaking('local', lounge.stream, $('#localTile'));
 });
 $('#loungeLeave').addEventListener('click', () => {
   lounge.joined = false;
   if (state.socket) state.socket.emit('lounge:leave');
   for (const id of [...lounge.pcs.keys()]) closePeer(id);
+  unwatchSpeaking('local');
+  $('#localTile').classList.remove('speaking');
   if (lounge.stream) lounge.stream.getTracks().forEach((t) => t.stop());
   lounge.stream = null;
+  lounge.presence.clear();
+  renderLoungePresence();
   $('#localTile').hidden = true;
   $('#loungeJoin').hidden = false;
   $('#loungeLeave').hidden = true;

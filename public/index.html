@@ -12,6 +12,7 @@
 </head>
 <body>
 <canvas id="stars"></canvas>
+<div class="forest-line" aria-hidden="true"></div>
 
 <header class="topbar">
   <div class="brand">
@@ -68,12 +69,14 @@
   <section class="content">
     <!-- FEED -->
     <div class="view" id="view-feed">
+      <div id="channelBanner" class="channel-banner" hidden></div>
       <div id="lobbySlot"></div>
       <div id="spotlightSlot"></div>
       <div id="songSlot"></div>
       <div id="jukeboxSlot"></div>
       <div class="composer card" id="composer" hidden>
         <textarea id="postText" rows="3" maxlength="2000" placeholder="Howl something to the pack…"></textarea>
+        <p class="drop-hint" id="dropHint">🌿 Drag &amp; drop a photo right here, or use the Photo button below.</p>
         <div class="composer-row">
           <label class="btn ghost small file-label">📸 Photo<input type="file" id="postImage" accept="image/*" hidden></label>
           <span class="file-name" id="postImageName"></span>
@@ -252,10 +255,14 @@
           <button class="btn ghost" id="loungeLeave" hidden>Leave</button>
           <span class="muted" id="loungeStatus"></span>
         </div>
-        <div class="video-grid" id="videoGrid">
-          <div class="video-tile" id="localTile" hidden>
-            <video id="localVideo" autoplay muted playsinline></video>
-            <span class="video-name">You</span>
+        <div class="presence-bar" id="loungePresence"><span class="muted">No one is hanging out yet — be the first to light the fire. 🔥</span></div>
+        <div class="lounge-stage">
+          <div class="campfire" aria-hidden="true">🔥</div>
+          <div class="video-grid" id="videoGrid">
+            <div class="video-tile" id="localTile" hidden>
+              <video id="localVideo" autoplay muted playsinline></video>
+              <span class="video-name">You</span>
+            </div>
           </div>
         </div>
       </div>
