@@ -12,6 +12,7 @@ const path = require('path');
 const { io } = require('socket.io-client');
 const { QUESTIONS: TRIVIA_BANK } = require('../lib/trivia');
 const nicknames = require('../lib/nicknames');
+const { BUILTIN_EMOTES } = require('../lib/emotes');
 
 const ROOT = path.join(__dirname, '..');
 const PORT = 4123;
@@ -692,6 +693,28 @@ async function main() {
     const boot2 = await ANON.get('/api/bootstrap');
     check('approved emote now in bootstrap for everyone', boot2.data.emotes.some((e) => e.name === 'packlove'));
   });
+  await test('built-in emotes: seeded pack-wide, art served, names protected', async () => {
+    check('built-in set has 30 emotes', BUILTIN_EMOTES.length === 30, String(BUILTIN_EMOTES.length));
+    const boot = await ANON.get('/api/bootstrap');
+    const missing = BUILTIN_EMOTES.filter((b) => !boot.data.emotes.some((e) => e.name === b.name && e.image === b.image));
+    check('all built-ins in anonymous bootstrap (no approval needed)', missing.length === 0, JSON.stringify(missing));
+    const list = await alice.get('/api/emotes');
+    const howlEntry = list.data.approved.find((e) => e.name === 'howl');
+    check('built-ins listed as approved via /api/emotes', !!howlEntry && howlEntry.image === '/emotes/howl.webp');
+    const art = await fetch(BASE + '/emotes/howl.webp');
+    check('built-in art served as webp', art.status === 200 && (art.headers.get('content-type') || '').includes('webp'),
+      art.status + ' ' + art.headers.get('content-type'));
+    const art2 = await fetch(BASE + '/emotes/gg.webp');
+    check('gg art served too', art2.status === 200);
+    const steal = await bob.post('/api/emotes', { name: 'howl', image: '/uploads/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png' });
+    check('member cannot claim a built-in name (409)', steal.status === 409, String(steal.status));
+    const delMember = await alice.del('/api/emotes/' + howlEntry.id);
+    check('member cannot delete a built-in (403)', delMember.status === 403, String(delMember.status));
+    const delFounder = await founder.del('/api/emotes/' + howlEntry.id);
+    check('even the founder cannot delete a built-in (403)', delFounder.status === 403, String(delFounder.status));
+    const still = await ANON.get('/api/bootstrap');
+    check('built-in still there after delete attempts', still.data.emotes.some((e) => e.name === 'howl'));
+  });
   await test('suggestion box: submit, upvote toggle, founder triage', async () => {
     const s = await alice.post('/api/suggestions', { text: 'Add a dice roll command to chat' });
     check('suggestion 201 open', s.status === 201 && s.data.suggestion.status === 'open');
@@ -917,6 +940,8 @@ async function main() {
     check('closed battle + winner intact after restart',
       battles.data.battles.some((b) => b.status === 'closed' && b.winnerPostId === battleClipB));
     check('approved emote intact after restart', settings.data.emotes.some((e) => e.name === 'packlove'));
+    check('built-in emotes intact after restart', settings.data.emotes.filter((e) => e.image.indexOf('/emotes/') === 0).length === 30,
+      'count ' + settings.data.emotes.filter((e) => e.image.indexOf('/emotes/') === 0).length);
     const party = await rc.get('/api/party');
     check('watch party state intact after restart', !!party.data.state && party.data.state.videoId === 'dQw4w9WgXcQ' && party.data.state.playing === false);
   });

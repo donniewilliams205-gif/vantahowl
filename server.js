@@ -19,6 +19,7 @@ const { dayKey, weekKey, ageFromDob, youtubeId, sniffImage, maskProfanity, clean
 const game = require('./lib/game');
 const trivia = require('./lib/trivia');
 const nicknames = require('./lib/nicknames');
+const emotesLib = require('./lib/emotes');
 
 /* ---------------- config ---------------- */
 const PORT = process.env.PORT || 3000;
@@ -101,6 +102,9 @@ function assignNickname(user) {
   }
   if (changed) store.save();
 })();
+
+/* Official built-in emotes: seeded approved on boot, no approval needed. */
+if (emotesLib.seedBuiltinEmotes(db, uid)) store.save();
 
 /* ---------------- helpers ---------------- */
 function securityLog(event, detail) {
@@ -1354,6 +1358,7 @@ app.post('/api/emotes', requireAuth, (req, res) => {
 app.delete('/api/emotes/:id', requireAuth, (req, res) => {
   const emote = db.emotes.find((e) => e.id === req.params.id);
   if (!emote) return res.status(404).json({ error: 'Emote not found.' });
+  if (emote.builtin) return res.status(403).json({ error: 'Built-in pack emotes can\'t be removed.' });
   if (emote.submittedBy !== req.user.id && req.user.role !== 'founder' && req.user.role !== 'moderator') {
     return res.status(403).json({ error: 'Not your emote.' });
   }
