@@ -90,7 +90,7 @@ body {
 .hero::after { right: 3.5%; }
 .moon {
   position: absolute; top: 26px; left: 50%; transform: translateX(-50%);
-  width: 190px; height: 190px; border-radius: 50%;
+  width: 190px; height: 190px; border-radius: 50%; overflow: hidden;
   background: radial-gradient(circle at 38% 34%, #fff8e7, #f3d9a4 55%, #d9a94f);
   box-shadow: 0 0 90px 30px rgba(255, 196, 64, .28), 0 0 180px 90px rgba(225,6,44,.16);
   opacity: .95;
@@ -360,8 +360,9 @@ textarea { resize: vertical; }
   animation: fire-flicker 1.5s ease-in-out infinite alternate;
 }
 @keyframes fire-flicker {
-  from { transform: scale(1) rotate(-1.5deg); }
-  to { transform: scale(1.09) rotate(1.5deg); }
+  from { transform: scale(1) rotate(-1.5deg); filter: drop-shadow(0 0 14px rgba(255, 140, 50, .65)); }
+  55% { filter: drop-shadow(0 0 30px rgba(255, 166, 66, .95)); }
+  to { transform: scale(1.09) rotate(1.5deg); filter: drop-shadow(0 0 20px rgba(255, 122, 40, .8)); }
 }
 .video-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; margin-top: 8px; position: relative; z-index: 1; }
 .video-tile {
@@ -733,3 +734,89 @@ html { scrollbar-color: var(--crimson-dark) #0d0906; }
   }
   .channel-banner { top: 118px; }
 }
+
+/* ============================================================
+   LIVING FOREST PACK — the forest breathes
+   Weather, moonlight, firelight. All garnish layers sit at
+   z-index 0 under the content (z-index 1), pointer-events off.
+   ============================================================ */
+
+/* subtle page fade-in */
+body { animation: page-in .6s ease-out; }
+@keyframes page-in { from { opacity: 0; } to { opacity: 1; } }
+
+/* crimson nebula / aurora drifting behind the trees */
+.aurora {
+  position: fixed; inset: -22%; z-index: 0; pointer-events: none;
+  background:
+    radial-gradient(46% 34% at 24% 18%, rgba(225, 6, 44, .15), transparent 70%),
+    radial-gradient(38% 30% at 76% 10%, rgba(150, 40, 140, .10), transparent 70%),
+    radial-gradient(52% 38% at 58% 30%, rgba(255, 90, 60, .07), transparent 72%);
+  filter: blur(28px);
+  animation: aurora-drift 68s ease-in-out infinite alternate;
+}
+@keyframes aurora-drift {
+  from { transform: translate3d(-2.5%, -1%, 0) scale(1); }
+  to { transform: translate3d(2.5%, 2%, 0) scale(1.07); }
+}
+
+/* drifting mist bands, low over the forest floor */
+.mist {
+  position: fixed; left: -30%; right: -30%; height: 180px; z-index: 0;
+  pointer-events: none; filter: blur(24px); border-radius: 50%;
+}
+.mist-a {
+  bottom: 4vh; opacity: .5;
+  background: radial-gradient(ellipse 60% 100% at 50% 50%, rgba(214, 196, 168, .10), transparent 70%);
+  animation: mist-drift 85s linear infinite;
+}
+.mist-b {
+  bottom: 22vh; height: 130px; opacity: .35;
+  background: radial-gradient(ellipse 55% 100% at 50% 50%, rgba(255, 170, 120, .07), transparent 70%);
+  animation: mist-drift 120s linear infinite reverse;
+}
+@keyframes mist-drift {
+  from { transform: translateX(-4%); }
+  to { transform: translateX(4%); }
+}
+
+/* time-of-day tint — a whisper over the dark, never a light mode */
+.tod-tint {
+  position: fixed; inset: 0; z-index: 0; pointer-events: none;
+  transition: background 2.5s ease;
+}
+body[data-tod="dawn"] .tod-tint { background: linear-gradient(180deg, rgba(255, 150, 80, .055), transparent 55%); }
+body[data-tod="day"] .tod-tint { background: linear-gradient(180deg, rgba(255, 214, 140, .035), transparent 60%); }
+body[data-tod="dusk"] .tod-tint { background: linear-gradient(180deg, rgba(225, 6, 44, .06), transparent 60%); }
+body[data-tod="night"] .tod-tint { background: linear-gradient(180deg, rgba(24, 32, 84, .10), transparent 65%); }
+/* at night the moon burns a little brighter */
+body[data-tod="night"] .moon { box-shadow: 0 0 110px 40px rgba(255, 205, 92, .38), 0 0 200px 100px rgba(225, 6, 44, .2); }
+
+/* the real moon: a night-shadow disc slides across with the phase */
+.moon-shade {
+  position: absolute; inset: 0; border-radius: 50%;
+  background: radial-gradient(circle at 42% 38%, #4a4034, #241c12 68%, #17110a);
+  filter: blur(5px); opacity: .88; pointer-events: none;
+  transition: transform 1.2s ease;
+}
+.moon-caption {
+  margin: 6px auto 0; font-size: 13px; letter-spacing: 1.6px;
+  color: rgba(255, 233, 196, .75); text-shadow: 0 0 12px rgba(255, 176, 32, .3);
+}
+
+/* firelight hover glow on the channel cards */
+.channel-list button { transition: border-color .18s ease, transform .18s ease, box-shadow .25s ease; }
+.channel-list button:hover {
+  box-shadow:
+    0 0 16px color-mix(in srgb, var(--chan-accent, var(--ember)) 42%, transparent),
+    inset 0 0 14px rgba(255, 138, 60, .09);
+}
+
+/* fire-sounds toggle, lit state */
+#fireSoundBtn.fire-on {
+  border-color: var(--ember); color: #ffd9a8;
+  box-shadow: 0 0 14px rgba(255, 138, 60, .45);
+}
+
+/* Firefox selection, to match the crimson theme */
+::-moz-selection { background: var(--crimson); color: #fff; }

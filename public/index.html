@@ -18,10 +18,14 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700;900&family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/style.css?v=forest3">
+<link rel="stylesheet" href="/style.css?v=forest4">
 </head>
 <body>
 <canvas id="stars"></canvas>
+<div class="aurora" aria-hidden="true"></div>
+<div class="mist mist-a" aria-hidden="true"></div>
+<div class="mist mist-b" aria-hidden="true"></div>
+<div class="tod-tint" aria-hidden="true"></div>
 <div class="forest-line" aria-hidden="true"></div>
 
 <header class="topbar">
@@ -44,7 +48,7 @@
 </a>
 
 <section class="hero">
-  <div class="moon" aria-hidden="true"></div>
+  <div class="moon" id="moonEl" aria-hidden="true"><span class="moon-shade" id="moonShade"></span></div>
   <div class="leaves" aria-hidden="true">
     <span class="leaf l1"></span><span class="leaf l2"></span><span class="leaf l3"></span>
     <span class="leaf l4"></span><span class="leaf l5"></span><span class="leaf l6"></span>
@@ -55,6 +59,7 @@
     <h1 id="heroTitle">VANTAHOWL</h1>
     <p class="tagline">ONE PACK. ONE HOWL.</p>
     <p class="announcement" id="announcement"></p>
+    <p class="moon-caption" id="moonCaption"></p>
     <div class="game-night" id="gameNightCard" hidden>
       <div class="gn-label" id="gnLabel">🎮 Game Night</div>
       <div class="gn-count" id="gnCount"></div>
@@ -307,6 +312,7 @@
           <button class="btn primary" id="loungeJoin">Join the lounge</button>
           <button class="btn ghost" id="loungeLeave" hidden>Leave</button>
           <button class="btn ghost small" id="emberBurstBtn">✨ Stoke the fire</button>
+          <button class="btn ghost small" id="fireSoundBtn" aria-pressed="false">🔇 Fire sounds</button>
           <span class="muted" id="loungeStatus"></span>
         </div>
         <div class="presence-bar" id="loungePresence"><span class="muted">No one is hanging out yet — be the first to light the fire. 🔥</span></div>
@@ -459,6 +465,6 @@
 <div id="toasts"></div>
 
 <script src="/socket.io/socket.io.js"></script>
-<script src="/app.js?v=forest3"></script>
+<script src="/app.js?v=forest4"></script>
 </body>
 </html>

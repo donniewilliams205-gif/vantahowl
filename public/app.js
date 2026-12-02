@@ -119,7 +119,9 @@ function authorHtml(a) {
 (function stars() {
   const cv = $('#stars'), ctx = cv.getContext('2d');
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  let pts = [], embers = [], flies = [];
+  let pts = [], embers = [], flies = [], snow = [], fallLeaves = [];
+  /* living-forest pack: snow only in the winter months (Dec–Feb) */
+  const winter = [11, 0, 1].includes(new Date().getMonth());
   function size() {
     cv.width = innerWidth; cv.height = innerHeight;
     /* (1) ember/firefly density follows the ambience setting */
@@ -127,13 +129,22 @@ function authorHtml(a) {
     try { amb = localStorage.getItem('vh_ambience') || 'low'; } catch (e) { /* private mode */ }
     const eCount = amb === 'off' ? 0 : amb === 'high' ? 52 : 26;
     const fCount = amb === 'off' ? 0 : amb === 'high' ? 30 : 16;
+    /* keep phones smooth: scale the heavier layers down on small screens */
+    const scale = cv.width < 720 ? .55 : 1;
+    const lCount = Math.round((amb === 'off' ? 8 : amb === 'high' ? 26 : 15) * scale);
+    const sCount = !winter || amb === 'off' ? 0 : Math.round((amb === 'high' ? 85 : 45) * scale);
     pts = Array.from({ length: 140 }, () => ({ x: Math.random() * cv.width, y: Math.random() * cv.height, r: Math.random() * 1.4 + .3, p: Math.random() * Math.PI * 2 }));
     embers = Array.from({ length: eCount }, () => ({ x: Math.random() * cv.width, y: cv.height * .55 + Math.random() * cv.height * .45, r: Math.random() * 1.8 + .7, s: Math.random() * .35 + .12, drift: Math.random() * Math.PI * 2 }));
     flies = Array.from({ length: fCount }, () => ({ x: Math.random() * cv.width, y: cv.height * .35 + Math.random() * cv.height * .55, r: Math.random() * 1.6 + .9, p: Math.random() * Math.PI * 2, vx: (Math.random() - .5) * .18, vy: (Math.random() - .5) * .12 }));
+    /* ember-leaves: crimson leaves tumbling down through the whole forest */
+    fallLeaves = Array.from({ length: lCount }, () => ({ x: Math.random() * cv.width, y: Math.random() * cv.height, r: Math.random() * 3.4 + 2.2, s: Math.random() * .55 + .3, p: Math.random() * Math.PI * 2, rot: Math.random() * Math.PI, hue: Math.random() }));
+    /* winter snow, blended in with the embers and fireflies — never replacing them */
+    snow = Array.from({ length: sCount }, () => ({ x: Math.random() * cv.width, y: Math.random() * cv.height, r: Math.random() * 1.9 + .7, s: Math.random() * .7 + .35, p: Math.random() * Math.PI * 2 }));
   }
   window.__skyResize = size;
   size(); addEventListener('resize', size);
-  (function draw(t) {
+  let rafId = 0;
+  function draw(t) {
     ctx.clearRect(0, 0, cv.width, cv.height);
     for (const s of pts) {
       ctx.globalAlpha = .35 + .35 * Math.sin(t / 900 + s.p);
@@ -163,9 +174,40 @@ function authorHtml(a) {
         if (f.y < cv.height * .25) f.y = cv.height * .25; if (f.y > cv.height + 8) f.y = cv.height * .5;
       }
     }
+    /* ember-leaves tumbling down, swaying as they fall */
+    for (const l of fallLeaves) {
+      ctx.save();
+      ctx.translate(l.x, l.y);
+      ctx.rotate(l.rot);
+      ctx.globalAlpha = .5 + .3 * Math.sin(t / 800 + l.p);
+      ctx.fillStyle = l.hue < .6 ? '#e1062c' : l.hue < .85 ? '#ff5a3c' : '#ff8a3c';
+      ctx.beginPath(); ctx.ellipse(0, 0, l.r, l.r * .55, 0, 0, 7); ctx.fill();
+      ctx.restore();
+      if (!reduced) {
+        l.y += l.s; l.x += Math.sin(t / 1500 + l.p) * .45; l.rot += .008 + l.s * .01;
+        if (l.y > cv.height + 10) { l.y = -10; l.x = Math.random() * cv.width; }
+      }
+    }
+    /* winter snow drifting down through the firelight */
+    for (const s of snow) {
+      ctx.globalAlpha = .35 + .35 * Math.sin(t / 1100 + s.p);
+      ctx.fillStyle = '#f4f7ff';
+      ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, 7); ctx.fill();
+      if (!reduced) {
+        s.y += s.s; s.x += Math.sin(t / 1900 + s.p) * .3;
+        if (s.y > cv.height + 6) { s.y = -6; s.x = Math.random() * cv.width; }
+      }
+    }
     ctx.globalAlpha = 1;
-    if (!reduced) requestAnimationFrame(draw);
-  })(0);
+    if (!reduced) rafId = requestAnimationFrame(draw);
+  }
+  if (reduced) draw(0); else rafId = requestAnimationFrame(draw);
+  /* living-forest pack: rest the sky while the tab is hidden */
+  document.addEventListener('visibilitychange', () => {
+    if (reduced) return;
+    if (document.hidden) { cancelAnimationFrame(rafId); rafId = 0; }
+    else if (!rafId) rafId = requestAnimationFrame(draw);
+  });
 })();
 
 /* ---------------- bootstrap ---------------- */
@@ -2022,5 +2064,101 @@ $('#lightbox').addEventListener('click', () => { $('#lightbox').hidden = true; }
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') { $('#lightbox').hidden = true; hideQuickCard(); }
 });
+
+/* ---------------- living forest: the real moon + time of day ---------------- */
+(function livingSky() {
+  /* lunar phase from the synodic cycle, anchored on the 2024-12-30 new moon
+     (epoch-day 20087.9354); checked against known 2025/2026 new & full moons */
+  const SYNODIC = 29.530588853;
+  const phase = (((Date.now() / 864e5) - 20087.9354) % SYNODIC + SYNODIC) % SYNODIC / SYNODIC; // 0 new → .5 full → 1 new
+  const NAMES = ['New Moon', 'Waxing Crescent', 'First Quarter', 'Waxing Gibbous', 'Full Moon', 'Waning Gibbous', 'Last Quarter', 'Waning Crescent'];
+  const name = NAMES[Math.floor(((phase + .0625) % 1) * 8)];
+  const shade = $('#moonShade'), moon = $('#moonEl'), cap = $('#moonCaption');
+  if (shade) {
+    /* slide the night-shadow across the disc: waxing light grows from the
+       right, waning light retreats to the left */
+    const off = phase <= .5 ? -110 * (phase * 2) : 110 * (1 - (phase - .5) * 2);
+    shade.style.transform = 'translateX(' + off.toFixed(1) + '%)';
+    shade.style.opacity = phase < .03 || phase > .97 ? '.96' : '.88';
+  }
+  if (moon) moon.title = 'Tonight over the forest: ' + name.toLowerCase();
+  if (cap) cap.textContent = '🌙 Tonight over the forest: ' + name;
+  /* time-of-day ambience: the forest stays dark and crimson — these are
+     whispers of tint, never a light mode */
+  function tod() {
+    const h = new Date().getHours();
+    const k = h >= 5 && h < 8 ? 'dawn' : h >= 8 && h < 17 ? 'day' : h >= 17 && h < 20 ? 'dusk' : 'night';
+    if (document.body.dataset.tod !== k) document.body.dataset.tod = k;
+  }
+  tod(); setInterval(tod, 60000);
+})();
+
+/* ---------------- living forest: campfire crackle (WebAudio, no files) ---------------- */
+(function fireSound() {
+  const btn = $('#fireSoundBtn');
+  if (!btn) return;
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) { btn.hidden = true; return; }
+  let ctx = null, master = null, baseSrc = null, timer = 0, on = false;
+  try { on = localStorage.getItem('vh_fire_sound') === 'on'; } catch (e) { /* private mode */ }
+  function paint() {
+    btn.textContent = on ? '🔊 Fire sounds' : '🔇 Fire sounds';
+    btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    btn.classList.toggle('fire-on', on);
+  }
+  function startAudio() {
+    if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
+    ctx = new AC();
+    master = ctx.createGain(); master.gain.value = .5; master.connect(ctx.destination);
+    /* the fire's low breath: looped brown-ish noise through a soft lowpass */
+    const len = ctx.sampleRate * 3;
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    let last = 0;
+    for (let i = 0; i < len; i++) { const w = Math.random() * 2 - 1; last = (last + .02 * w) / 1.02; d[i] = last * 3.2; }
+    baseSrc = ctx.createBufferSource(); baseSrc.buffer = buf; baseSrc.loop = true;
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 420;
+    const bg = ctx.createGain(); bg.gain.value = .16;
+    baseSrc.connect(lp); lp.connect(bg); bg.connect(master); baseSrc.start();
+    /* crackles: tiny noise bursts with fast decays, scheduled like real wood */
+    const crackle = () => {
+      if (!ctx) return;
+      const dur = .015 + Math.random() * .05;
+      const n = Math.max(1, Math.floor(ctx.sampleRate * dur));
+      const b = ctx.createBuffer(1, n, ctx.sampleRate);
+      const ch = b.getChannelData(0);
+      for (let i = 0; i < n; i++) ch[i] = (Math.random() * 2 - 1) * (1 - i / n);
+      const src = ctx.createBufferSource(); src.buffer = b;
+      const bp = ctx.createBiquadFilter(); bp.type = 'bandpass';
+      bp.frequency.value = 500 + Math.random() * 2200; bp.Q.value = 1.1;
+      const g = ctx.createGain();
+      const peak = .12 + Math.random() * .5;
+      g.gain.setValueAtTime(peak, ctx.currentTime);
+      g.gain.exponentialRampToValueAtTime(.001, ctx.currentTime + dur);
+      src.connect(bp); bp.connect(g); g.connect(master); src.start();
+      timer = setTimeout(crackle, 50 + Math.random() * (Math.random() < .08 ? 1400 : 420));
+    };
+    crackle();
+  }
+  function stopAudio() {
+    clearTimeout(timer);
+    if (baseSrc) { try { baseSrc.stop(); } catch (e) { /* already stopped */ } baseSrc = null; }
+    if (ctx) { ctx.close(); ctx = null; }
+  }
+  btn.addEventListener('click', () => {
+    on = !on;
+    try { localStorage.setItem('vh_fire_sound', on ? 'on' : 'off'); } catch (e) { /* private mode */ }
+    if (on) startAudio(); else stopAudio();
+    paint();
+  });
+  /* sound can only start on a real gesture — if it was left on, arm the
+     first tap or keypress to light the fire */
+  if (on) {
+    const arm = () => { if (on && !ctx) startAudio(); };
+    addEventListener('pointerdown', arm, { once: true });
+    addEventListener('keydown', arm, { once: true });
+  }
+  paint();
+})();
 
 boot().then(() => { loadPackCounts(); checkNewBadges(); }).catch((e) => toast('Could not load Vantahowl: ' + e.message));
