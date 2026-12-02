@@ -110,9 +110,10 @@ function setCoins(n) {
 function authorHtml(a) {
   if (!a) return '<span class="author">a departed wolf</span>';
   const crown = a.role === 'founder' ? ' <span class="founder-badge">👑 Founder</span>' : a.role === 'moderator' ? ' <span class="mod-badge">🛡️ Mod</span>' : '';
+  const nick = a.nickname && a.nicknameEquipped ? ' <span class="nickname">"' + esc(a.nickname) + '"</span>' : '';
   const playing = a.nowPlaying ? ' <span class="now-playing">🎮 ' + esc(a.nowPlaying) + '</span>' : '';
   return '<span class="author" data-uid="' + esc(a.id) + '" style="color:' + esc(a.accent || '#f2f0ea') + '">' + esc(a.displayName) +
-    '</span> <span class="rank">' + esc(a.rank.icon) + ' ' + esc(a.rank.name) + '</span>' + crown + playing;
+    '</span>' + nick + ' <span class="rank">' + esc(a.rank.icon) + ' ' + esc(a.rank.name) + '</span>' + crown + playing;
 }
 
 /* ---------------- night sky: stars, embers & fireflies ---------------- */
@@ -851,7 +852,11 @@ async function loadPack() {
     rankProgress = '<div class="rank-progress"><div class="rank-progress-fill" style="width:' + pct + '%"></div></div>' +
       '<p class="muted tiny">' + me.points + ' / ' + me.rank.next + ' points to the next rank (' + pct + '%)</p>';
   }
-  $('#myRank').innerHTML = '<div class="rank-big">' + esc(me.rank.icon) + ' ' + esc(me.rank.name) + '</div>' +
+  const nickLine = me.nickname
+    ? '<p class="muted">🏷️ Your pack nickname: <b class="nickname">"' + esc(me.nickname) + '"</b> ' +
+      (me.nicknameEquipped ? '· equipped — the pack sees it next to your name' : '· not equipped — wear it from Profile Glow-Up below') + '</p>'
+    : '';
+  $('#myRank').innerHTML = '<div class="rank-big">' + esc(me.rank.icon) + ' ' + esc(me.rank.name) + '</div>' + nickLine +
     '<p class="muted">' + me.points + ' lifetime points · ' + (me.weeklyPoints || 0) + ' this week · 🪙 ' + me.coins + ' Howl Coins' +
     (me.rank.next ? ' · next rank at ' + me.rank.next + ' points' : ' · top rank — lead the pack 👑') + '<br>' +
     '🔥 Login streak: <b>' + (me.streak || 0) + ' days</b> (best ' + (me.streakBest || 0) + ') · 🐺 ' + (me.howls ? me.howls.total : 0) + ' howls · 🌟 ' + (me.kudosReceived || 0) + ' kudos received</p>' +
@@ -1307,12 +1312,32 @@ async function loadMyEmotes() {
 }
 
 /* ---------------- profile glow-up editing ---------------- */
+function renderNicknameRow() {
+  if (!state.me) return;
+  const nameEl = $('#peNickname'), stateEl = $('#peNicknameState'), btn = $('#peNicknameToggle');
+  if (!nameEl || !btn) return;
+  nameEl.textContent = state.me.nickname ? '"' + state.me.nickname + '"' : '(none yet)';
+  stateEl.textContent = state.me.nicknameEquipped ? '· equipped' : '· not equipped';
+  btn.textContent = state.me.nicknameEquipped ? 'Unequip nickname' : 'Equip nickname';
+  btn.disabled = !state.me.nickname;
+}
+$('#peNicknameToggle').addEventListener('click', async () => {
+  if (!state.me || !state.me.nickname) return;
+  try {
+    const data = await api('/api/me', { method: 'PATCH', body: { nicknameEquipped: !state.me.nicknameEquipped } });
+    state.me = data.user;
+    renderNicknameRow();
+    toast(state.me.nicknameEquipped ? '🏷️ Nickname equipped: "' + state.me.nickname + '"' : '🏷️ Nickname unequipped');
+    loadPack();
+  } catch (e) { toast(e.message); }
+});
 function initProfileEdit() {
   const card = $('#profileEditCard');
   if (!state.me) { card.hidden = true; $('#emoteCard').hidden = true; return; }
   card.hidden = false;
   $('#emoteCard').hidden = false;
   $('#peDisplay').value = state.me.displayName;
+  renderNicknameRow();
   $('#peStatus').value = state.me.statusLine || '';
   $('#pePlaying').value = state.me.nowPlaying || '';
   $('#peAccent').value = state.me.accent || '#E1062C';
@@ -1537,6 +1562,7 @@ async function showProfile(userId) {
       (u.banner ? '<img class="profile-banner" src="' + esc(u.banner) + '" alt="">' : '') +
       '<p class="muted">' + esc(u.statusLine || '') + '</p>' +
       (u.nowPlaying ? '<p class="now-playing-big">🎮 Now playing: ' + esc(u.nowPlaying) + '</p>' : '') +
+      (u.nickname ? '<p class="muted">🏷️ Pack nickname: <b class="nickname">"' + esc(u.nickname) + '"</b>' + (u.nicknameEquipped ? '' : ' (not equipped)') + '</p>' : '') +
       (u.createdAt ? '<p class="member-since">🐺 Pack member since ' + new Date(u.createdAt).toLocaleDateString([], { month: 'long', year: 'numeric' }) + '</p>' : '') +
       '<p>Posts: ' + (s.posts || 0) + ' · Comments: ' + (s.comments || 0) + ' · Chat: ' + (s.chats || 0) + ' · Gifts sent: ' + (s.giftsSent || 0) + '</p>' +
       '<p>🌟 Kudos received: <b>' + (u.kudosReceived || 0) + '</b> · Kudos given: ' + (s.kudosGiven || 0) + '</p>' +

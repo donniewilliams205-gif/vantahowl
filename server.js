@@ -18,6 +18,7 @@ const { Store, uid } = require('./lib/store');
 const { dayKey, weekKey, ageFromDob, youtubeId, sniffImage, maskProfanity, cleanText } = require('./lib/util');
 const game = require('./lib/game');
 const trivia = require('./lib/trivia');
+const nicknames = require('./lib/nicknames');
 
 /* ---------------- config ---------------- */
 const PORT = process.env.PORT || 3000;
@@ -74,6 +75,33 @@ if (!Array.isArray(db.channels) || db.channels.length === 0) {
 })();
 for (const u of db.users) game.ensureUserShape(u);
 
+/* ---------------- pack nicknames ----------------
+ * Every member gets a random wolf/forest nickname. New signups are assigned
+ * one at signup; this startup backfill covers members who joined before the
+ * feature existed (Founder included). Nicknames start unequipped — each
+ * member chooses whether to wear theirs.
+ */
+function takenNicknames(exceptId) {
+  const taken = [];
+  for (const x of db.users) {
+    if (x.id !== exceptId && x.nickname) taken.push(x.nickname);
+  }
+  return taken;
+}
+function assignNickname(user) {
+  user.nickname = nicknames.generateNickname(takenNicknames(user.id));
+  if (typeof user.nicknameEquipped !== 'boolean') user.nicknameEquipped = false;
+  return user.nickname;
+}
+(function backfillNicknames() {
+  let changed = false;
+  for (const u of db.users) {
+    if (typeof u.nicknameEquipped !== 'boolean') { u.nicknameEquipped = false; changed = true; }
+    if (!u.nickname) { assignNickname(u); changed = true; }
+  }
+  if (changed) store.save();
+})();
+
 /* ---------------- helpers ---------------- */
 function securityLog(event, detail) {
   db.securityLog.push({ at: new Date().toISOString(), event, detail: String(detail || '') });
@@ -93,6 +121,9 @@ function publicUser(u, viewer) {
   const rank = game.rankFor(u.points);
   const base = {
     id: u.id, username: u.username, displayName: u.displayName, role: u.role,
+    // Pack nickname: visible to others only while equipped; the owner always sees their own.
+    nickname: u.nickname && (u.nicknameEquipped || (viewer && viewer.id === u.id)) ? u.nickname : null,
+    nicknameEquipped: !!u.nicknameEquipped,
     rank, badges: u.badges, statusLine: u.statusLine || '', accent: u.accent || '#E1062C',
     banner: u.banner || '', nowPlaying: u.nowPlaying || '',
     kudosReceived: (u.stats && u.stats.kudosReceived) || 0,
@@ -139,6 +170,7 @@ function canSeeChannel(channel, user) {
 /* Pseudo-author for system messages (Trivia Moon). */
 const SYSTEM_AUTHOR = {
   id: 'system', username: 'trivia_moon', displayName: '🎲 Trivia Moon', role: 'system',
+  nickname: null, nicknameEquipped: false,
   rank: { id: 'alpha', name: 'Alpha', icon: '🌕', next: null }, badges: [],
   statusLine: '', accent: '#FFB020', banner: '', nowPlaying: '', createdAt: 0,
 };
@@ -426,6 +458,8 @@ app.post('/api/signup', async (req, res) => {
     coins: 0, points: 0, badges: [], statusLine: '', accent: '#E1062C',
     vibe: null, lastSpinDate: null, sprintBest: null, loginFails: 0, lockedUntil: 0,
   });
+  user.nickname = nicknames.generateNickname(takenNicknames(null));
+  user.nicknameEquipped = false;
   db.users.push(user);
   game.awardCoins(store, user, 25, 'welcome');
   const streak = game.touchStreak(store, user);
@@ -464,6 +498,7 @@ app.post('/api/login', async (req, res) => {
   }
   user.loginFails = 0;
   user.lockedUntil = 0;
+  if (!user.nickname) assignNickname(user); // lazy backfill for pre-feature accounts
   const streak = game.touchStreak(store, user);
   store.save();
   securityLog('login', username);
@@ -491,6 +526,7 @@ app.patch('/api/me', requireAuth, (req, res) => {
   if (typeof req.body.displayName === 'string') u.displayName = cleanText(req.body.displayName, 30) || u.displayName;
   if (typeof req.body.statusLine === 'string') u.statusLine = cleanText(req.body.statusLine, 80);
   if (typeof req.body.nowPlaying === 'string') u.nowPlaying = cleanText(req.body.nowPlaying, 60);
+  if (typeof req.body.nicknameEquipped === 'boolean') u.nicknameEquipped = req.body.nicknameEquipped;
   if (typeof req.body.accent === 'string' && /^#[0-9a-fA-F]{6}$/.test(req.body.accent)) u.accent = req.body.accent;
   if ('banner' in req.body) {
     if (req.body.banner === '' || req.body.banner === null) u.banner = '';

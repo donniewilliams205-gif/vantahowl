@@ -11,6 +11,7 @@ const os = require('os');
 const path = require('path');
 const { io } = require('socket.io-client');
 const { QUESTIONS: TRIVIA_BANK } = require('../lib/trivia');
+const nicknames = require('../lib/nicknames');
 
 const ROOT = path.join(__dirname, '..');
 const PORT = 4123;
@@ -794,6 +795,90 @@ async function main() {
     check('trivia can start in another channel', start2.status === 201);
     const stop = await founder.post('/api/trivia/stop', { channelId: musicId });
     check('host can stop trivia early', stop.status === 200);
+  });
+
+  /* ---------- nicknames ---------- */
+  console.log('\n[nicknames]');
+  const carol = new Client();
+  let carolNick = null;
+  await test('nickname generator: on-theme, unique, avoids the taken set', async () => {
+    const taken = new Set();
+    let allOk = true;
+    for (let i = 0; i < 300; i++) {
+      const n = nicknames.generateNickname(taken);
+      if (!/^[A-Z][a-z]+[a-z]+$/.test(n)) allOk = false;
+      if (!nicknames.PREFIXES.some((p) => n.startsWith(p))) allOk = false;
+      if (taken.has(n.toLowerCase())) allOk = false;
+      taken.add(n.toLowerCase());
+    }
+    check('300 generated nicknames unique + prefix/suffix shaped', allOk && taken.size === 300);
+    check('generator never returns a taken name', nicknames.generateNickname(['Emberfang']) !== 'Emberfang');
+    check('wordlists are wolf/forest themed', nicknames.SUFFIXES.includes('fang') && nicknames.SUFFIXES.includes('howl') && nicknames.PREFIXES.includes('Moon'));
+  });
+  await test('signup assigns a nickname, unequipped by default', async () => {
+    const r = await carol.post('/api/signup', { username: 'carol_fang', displayName: 'Carol', password: 'carolpass99', dob: '1997-05-05' });
+    check('carol 201', r.status === 201, JSON.stringify(r.data));
+    check('nickname assigned at signup', typeof r.data.user.nickname === 'string' && r.data.user.nickname.length >= 5, JSON.stringify(r.data.user.nickname));
+    check('nickname unequipped by default', r.data.user.nicknameEquipped === false);
+    carolNick = r.data.user.nickname;
+    carol.userId = r.data.user.id;
+    const f = await founder.get('/api/me');
+    const a = await alice.get('/api/me');
+    check('founder + alice have nicknames from signup', typeof f.data.user.nickname === 'string' && typeof a.data.user.nickname === 'string');
+    check('nicknames unique across members', new Set([carolNick, f.data.user.nickname, a.data.user.nickname]).size === 3);
+  });
+  await test('equip toggle: persists, shows to others only while equipped', async () => {
+    const before = await bob.get('/api/users/' + carol.userId);
+    check('unequipped nickname hidden from others', before.data.user.nickname === null, JSON.stringify(before.data.user));
+    check('profile reports unequipped', before.data.user.nicknameEquipped === false);
+    const eq = await carol.patch('/api/me', { nicknameEquipped: true });
+    check('equip via PATCH /api/me', eq.status === 200 && eq.data.user.nicknameEquipped === true && eq.data.user.nickname === carolNick);
+    const after = await bob.get('/api/users/' + carol.userId);
+    check('equipped nickname visible to others', after.data.user.nickname === carolNick);
+    const post = await carol.post('/api/channels/' + lobbyId + '/posts', { text: 'carol nickname post 🐺' });
+    check('carol post created', post.status === 201, JSON.stringify(post.data));
+    const feed = await bob.get('/api/channels/' + lobbyId + '/feed');
+    const cp = feed.data.posts.find((p) => p.id === post.data.post.id);
+    check('feed author carries equipped nickname', !!cp && cp.author.nickname === carolNick && cp.author.nicknameEquipped === true);
+    const lb = await bob.get('/api/leaderboard');
+    const row = lb.data.top.find((r) => r.user.id === carol.userId);
+    check('leaderboard row carries equipped nickname', !!row && row.user.nickname === carolNick);
+    const un = await carol.patch('/api/me', { nicknameEquipped: false });
+    check('unequip via PATCH /api/me', un.status === 200 && un.data.user.nicknameEquipped === false);
+    const hidden = await bob.get('/api/users/' + carol.userId);
+    check('nickname hidden again after unequip', hidden.data.user.nickname === null);
+    const re = await carol.patch('/api/me', { nicknameEquipped: true });
+    check('re-equip for the restart check', re.status === 200 && re.data.user.nicknameEquipped === true);
+  });
+  await test('backfill: pre-feature users get a nickname on boot; state survives restart', async () => {
+    if (aliceSocket) aliceSocket.disconnect();
+    if (bobSocket) bobSocket.disconnect();
+    if (founderSocket) founderSocket.disconnect();
+    await stopServer();
+    // Simulate pre-feature accounts: strip nickname fields from alice + founder on disk.
+    const dbFile = path.join(DATA_DIR, 'db.json');
+    const raw = JSON.parse(fs.readFileSync(dbFile, 'utf8'));
+    for (const u of raw.users) {
+      if (u.username === 'luna_wolf' || u.username === 'bludhound420') {
+        delete u.nickname;
+        delete u.nicknameEquipped;
+      }
+    }
+    fs.writeFileSync(dbFile, JSON.stringify(raw));
+    await startServer();
+    const rc = new Client();
+    const relogin = await rc.post('/api/login', { username: 'luna_wolf', password: 'moonlight99' });
+    check('alice logs in after backfill restart', relogin.status === 200);
+    check('backfill assigned alice a nickname', typeof relogin.data.user.nickname === 'string' && relogin.data.user.nickname.length >= 5, JSON.stringify(relogin.data.user.nickname));
+    check('backfilled nickname starts unequipped', relogin.data.user.nicknameEquipped === false);
+    const fc = new Client();
+    const flogin = await fc.post('/api/login', { username: 'bludhound420', password: 'howlpass420!' });
+    check('backfill assigned the Founder a nickname', flogin.status === 200 && typeof flogin.data.user.nickname === 'string' && flogin.data.user.nickname.length >= 5);
+    check('backfilled nicknames do not collide', relogin.data.user.nickname !== flogin.data.user.nickname);
+    const cc = new Client();
+    const clogin = await cc.post('/api/login', { username: 'carol_fang', password: 'carolpass99' });
+    check('carol nickname + equipped state survive restart', clogin.status === 200 && clogin.data.user.nickname === carolNick && clogin.data.user.nicknameEquipped === true,
+      JSON.stringify(clogin.data.user));
   });
 
   /* ---------- restart persistence ---------- */

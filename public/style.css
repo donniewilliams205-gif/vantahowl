@@ -244,6 +244,7 @@ textarea { resize: vertical; }
 .post-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 .author { font-weight: 800; }
 .author .rank { font-weight: 600; color: var(--muted); font-size: 13px; }
+.nickname { color: var(--gold); font-style: italic; font-weight: 600; text-shadow: 0 0 8px rgba(255,176,32,.45); }
 .post-time { color: var(--muted); font-size: 12px; white-space: nowrap; }
 .post-text { white-space: pre-wrap; word-wrap: break-word; margin: 8px 0; line-height: 1.5; }
 .post-img { max-width: 100%; border-radius: 10px; margin: 8px 0; display: block; border: 1px solid var(--line-soft); }
