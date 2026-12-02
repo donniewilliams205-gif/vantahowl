@@ -165,6 +165,11 @@ body {
 .chan-chill-chat { --chan-accent: #58a05c; }
 .chan-pack-pets { --chan-accent: #ffb020; }
 .chan-stoner-lounge { --chan-accent: #7fb069; }
+.chan-setup-showcase { --chan-accent: #6cb4ee; }
+.chan-express-yourself { --chan-accent: #c77dff; }
+.chan-loot-wins { --chan-accent: #ffd23c; }
+.chan-memes { --chan-accent: #ff70a6; }
+.chan-the-workshop { --chan-accent: #f4a261; }
 
 /* channel banner at the top of the feed */
 .channel-banner {
@@ -180,6 +185,11 @@ body {
 .channel-banner.chan-chill-chat { background: linear-gradient(120deg, rgba(88, 160, 92, .22), rgba(14, 10, 6, .88) 58%); }
 .channel-banner.chan-stoner-lounge { background: linear-gradient(120deg, rgba(127, 176, 105, .22), rgba(14, 10, 6, .88) 58%); }
 .channel-banner.chan-the-lobby, .channel-banner.chan-pack-pets { background: linear-gradient(120deg, rgba(255, 176, 32, .20), rgba(14, 10, 6, .88) 58%); }
+.channel-banner.chan-setup-showcase { background: linear-gradient(120deg, rgba(108, 180, 238, .22), rgba(14, 10, 6, .88) 58%); }
+.channel-banner.chan-express-yourself { background: linear-gradient(120deg, rgba(199, 125, 255, .22), rgba(14, 10, 6, .88) 58%); }
+.channel-banner.chan-loot-wins { background: linear-gradient(120deg, rgba(255, 210, 60, .22), rgba(14, 10, 6, .88) 58%); }
+.channel-banner.chan-memes { background: linear-gradient(120deg, rgba(255, 112, 166, .22), rgba(14, 10, 6, .88) 58%); }
+.channel-banner.chan-the-workshop { background: linear-gradient(120deg, rgba(244, 162, 97, .22), rgba(14, 10, 6, .88) 58%); }
 .cb-emoji { font-size: 38px; filter: drop-shadow(0 4px 12px rgba(0,0,0,.7)); }
 .cb-name { font-family: Cinzel, serif; font-weight: 900; font-size: 22px; letter-spacing: 2px; }
 .cb-topic { color: var(--muted); font-size: 14px; margin-top: 2px; }

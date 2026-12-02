@@ -285,7 +285,7 @@ async function loadFeed() {
   const sig = data.posts.map((p) => p.id).join(',') + '|' + data.polls.map((p) => p.id).join(',');
   const feedChanged = state.feedChannel === id && state.feedSig && sig !== state.feedSig;
   const wasScrolled = window.scrollY > 500;
-  list.classList.toggle('gallery', !!ch && ['Pics', 'Pack Pets', 'Clips & Videos'].includes(ch.name));
+  list.classList.toggle('gallery', !!ch && ['Pics', 'Pack Pets', 'Clips & Videos', 'Setup Showcase', 'Express Yourself'].includes(ch.name));
   list.innerHTML = '';
   renderLobbySlot(data);
   renderJukebox(data.jukebox);
@@ -303,6 +303,11 @@ async function loadFeed() {
       'Music': '🎵 Quiet in here — queue the first track and set the vibe.',
       'Pack Pets': '🐾 No pets yet — the pack demands pet pics. Show us your familiars!',
       'Clips & Videos': '🎬 No clips yet — post the first banger. (Psst: the Clip Contest opens Wed Dec 9 🏆)',
+      'Setup Showcase': '🖥️ No setups yet — show the pack your battlestation.',
+      'Express Yourself': '🎨 Blank canvas — drop the first piece of you.',
+      'Loot & Wins': '🏆 No flexes yet — post the first big win.',
+      'Memes': '😂 No memes yet — the pack needs its first laugh.',
+      'The Workshop': '🔧 No questions yet — ask the pack anything tech.',
     };
     list.innerHTML = '<div class="card"><p class="muted">' + (ch && EMPTY[ch.name] ? EMPTY[ch.name] : 'Nothing here yet — be the first to howl. 🐺') + '</p></div>';
   }

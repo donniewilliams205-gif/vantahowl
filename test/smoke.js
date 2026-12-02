@@ -162,8 +162,13 @@ async function main() {
   musicId = boot.data.channels.find((c) => c.name === 'Music').id;
   clipsId = boot.data.channels.find((c) => c.name === 'Clips & Videos').id;
   stonerId = boot.data.channels.find((c) => c.name === 'Stoner Lounge').id;
-  check('7 default channels seeded (incl. Pack Pets + Stoner Lounge)', boot.data.channels.length === 7);
+  check('12 default channels seeded (incl. Pack Pets + Stoner Lounge + 5 new)', boot.data.channels.length === 12);
   check('Pack Pets channel seeded', boot.data.channels.some((c) => c.name === 'Pack Pets'));
+  check('Setup Showcase channel seeded', boot.data.channels.some((c) => c.name === 'Setup Showcase'));
+  check('Express Yourself channel seeded', boot.data.channels.some((c) => c.name === 'Express Yourself'));
+  check('Loot & Wins channel seeded', boot.data.channels.some((c) => c.name === 'Loot & Wins'));
+  check('Memes channel seeded', boot.data.channels.some((c) => c.name === 'Memes'));
+  check('The Workshop channel seeded', boot.data.channels.some((c) => c.name === 'The Workshop'));
 
   /* ---------- posts / comments / reactions ---------- */
   console.log('\n[content]');
@@ -494,6 +499,10 @@ async function main() {
     check('adult can post in Stoner Lounge', adultPost.status === 201);
     const petsPost = await alice.post('/api/channels/' + boot.data.channels.find((c) => c.name === 'Pack Pets').id + '/posts', { text: 'my cat judges my aim' });
     check('Pack Pets channel accepts posts', petsPost.status === 201);
+    const setupPost = await alice.post('/api/channels/' + boot.data.channels.find((c) => c.name === 'Setup Showcase').id + '/posts', { text: 'my battlestation, freshly cabled' });
+    check('Setup Showcase channel accepts posts', setupPost.status === 201);
+    const memesPost = await alice.post('/api/channels/' + boot.data.channels.find((c) => c.name === 'Memes').id + '/posts', { text: 'first meme of the pack' });
+    check('Memes channel accepts posts', memesPost.status === 201);
   });
 
   /* ---------- feature pack: DMs ---------- */

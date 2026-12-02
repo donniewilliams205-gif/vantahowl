@@ -54,6 +54,11 @@ if (!Array.isArray(db.channels) || db.channels.length === 0) {
   const want = [
     { name: 'Pack Pets', emoji: '🐾', topic: 'Pet pics only. All good boys and girls welcome.', gate: null },
     { name: 'Stoner Lounge', emoji: '🌿', topic: '21+ chill corner. Adults only, keep it mellow.', gate: '21+' },
+    { name: 'Setup Showcase', emoji: '🖥️', topic: 'Show off your battlestation. Rigs, desks, RGB — flex your setup.', gate: null },
+    { name: 'Express Yourself', emoji: '🎨', topic: 'Art, fits, tattoos, poems — your style, your story. Be you, pack.', gate: null },
+    { name: 'Loot & Wins', emoji: '🏆', topic: 'Flex the victories. Rare drops, big wins, hard-earned glory.', gate: null },
+    { name: 'Memes', emoji: '😂', topic: 'Pack humor. Keep it funny, keep it kind.', gate: null },
+    { name: 'The Workshop', emoji: '🔧', topic: 'PC build help, tech questions, troubleshooting. No dumb questions here.', gate: null },
   ];
   let changed = false;
   for (const w of want) {
