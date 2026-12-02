@@ -808,7 +808,7 @@ app.get('/api/members', optionalAuth, (req, res) => {
   const members = db.users
     .filter((u) => !u.banned)
     .sort((a, b) => a.createdAt - b.createdAt)
-    .map((u) => publicUser(u, req.user));
+    .map((u) => ({ ...publicUser(u, req.user), online: onlineCounts.has(u.id) }));
   res.json({ members });
 });
 
@@ -1598,13 +1598,15 @@ io.use((socket, next) => {
   next();
 });
 
-const loungePeers = new Map(); // socketId -> {userId, username, displayName}
+const loungePeers = new Map(); // socketId -> {userId, username, displayName, role}
+const onlineCounts = new Map(); // userId -> live socket count (presence for member dots)
 
 const partyChat = []; // in-memory Watch Party side-chat (last 50, not persisted)
 
 io.on('connection', (socket) => {
   const user = socket.user;
   socket.join('user:' + user.id); // personal room for DM notifications
+  onlineCounts.set(user.id, (onlineCounts.get(user.id) || 0) + 1);
 
   socket.on('chat:join', (channelId) => {
     const channel = findChannel(channelId);
@@ -1727,14 +1729,14 @@ io.on('connection', (socket) => {
 
   /* --- Voice & Video Lounge (BETA): WebRTC signaling relay --- */
   socket.on('lounge:join', () => {
-    loungePeers.set(socket.id, { userId: user.id, username: user.username, displayName: user.displayName });
+    loungePeers.set(socket.id, { userId: user.id, username: user.username, displayName: user.displayName, role: user.role });
     socket.join('lounge');
     const others = [...loungePeers.entries()]
       .filter(([id]) => id !== socket.id)
       .map(([id, p]) => ({ socketId: id, ...p }));
     socket.emit('lounge:peers', { peers: others });
     socket.to('lounge').emit('lounge:peer-joined', {
-      socketId: socket.id, userId: user.id, username: user.username, displayName: user.displayName,
+      socketId: socket.id, userId: user.id, username: user.username, displayName: user.displayName, role: user.role,
     });
   });
 
@@ -1752,13 +1754,44 @@ io.on('connection', (socket) => {
     }
   };
   socket.on('lounge:leave', leaveLounge);
-  socket.on('disconnect', leaveLounge);
+  socket.on('disconnect', () => {
+    const n = (onlineCounts.get(user.id) || 1) - 1;
+    if (n <= 0) onlineCounts.delete(user.id); else onlineCounts.set(user.id, n);
+    leaveLounge();
+  });
 });
 
-/* ---------------- SPA fallback & start ---------------- */
+/* ---------------- SPA fallback, themed 404 & start ---------------- */
+const NOT_FOUND_PAGE = `<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Lost in the Forest — Vantahowl</title>
+<style>
+  body { margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center; text-align:center;
+    color:#f5efe4; font-family:Georgia, 'Times New Roman', serif; padding:24px;
+    background: radial-gradient(900px 520px at 50% -10%, rgba(225,6,44,.22), transparent 60%),
+      radial-gradient(700px 500px at 85% 100%, rgba(46,90,52,.25), transparent 60%), #070604; }
+  .card { max-width:520px; }
+  .moon { font-size:64px; filter: drop-shadow(0 0 24px rgba(255,196,64,.55)); }
+  h1 { letter-spacing:3px; margin:10px 0 6px; font-size:30px; }
+  p { color:#b3a58f; line-height:1.6; font-family:system-ui, sans-serif; }
+  a { display:inline-block; margin-top:14px; padding:12px 26px; border-radius:999px; color:#fff; text-decoration:none;
+    font-family:system-ui, sans-serif; font-weight:700;
+    background: linear-gradient(180deg, #ff2e4d, #e1062c 45%, #8f0420); box-shadow: 0 0 18px rgba(225,6,44,.45); }
+  .trees { font-size:26px; letter-spacing:8px; opacity:.7; }
+</style></head>
+<body><div class="card">
+  <div class="moon">🌕</div>
+  <h1>YOU WANDERED OFF THE TRAIL</h1>
+  <p>The path you followed fades into the crimson pines — there's no clearing here, traveler.
+     The pack is back at the fire, where the howls are.</p>
+  <a href="/">🐺 Back to Vantahowl</a>
+  <p class="trees">🌲🌲🌲</p>
+</div></body></html>`;
+
 app.get('*', (req, res, next) => {
   if (req.path.startsWith('/api/') || req.path.startsWith('/socket.io/') || req.path.startsWith('/uploads/')) return next();
-  res.sendFile(path.join(__dirname, 'public', 'index.html'));
+  if (req.path === '/') return res.sendFile(path.join(__dirname, 'public', 'index.html'));
+  res.status(404).type('html').send(NOT_FOUND_PAGE);
 });
 
 server.listen(PORT, () => {

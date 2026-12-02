@@ -406,7 +406,7 @@ async function main() {
     check('member settings patch 403', denied.status === 403);
     const r = await founder.patch('/api/admin/settings', {
       announcement: 'Game Night every Saturday 8 PM CT 🐺',
-      gameNight: { label: 'Game Night in Vantahowl', at: '2026-11-21T20:00:00-06:00' },
+      gameNight: { label: 'Game Night in Vantahowl', at: new Date(Date.now() + 5 * 864e5).toISOString() },
       songOfDay: { title: 'Moonlight Drive — Pack Mix', youtube: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' },
     });
     check('founder settings 200', r.status === 200, JSON.stringify(r.data));
@@ -641,7 +641,7 @@ async function main() {
     check('member cannot create events (403)', memberTry.status === 403);
     const made = await founder.post('/api/events', {
       title: 'Game Night: Warzone', kind: 'Game Night',
-      at: '2026-11-21T20:00:00-06:00', description: 'Squad up, mics on.',
+      at: new Date(Date.now() + 3 * 864e5).toISOString(), description: 'Squad up, mics on.',
     });
     check('event created', made.status === 201, JSON.stringify(made.data));
     const eid = made.data.event.id;

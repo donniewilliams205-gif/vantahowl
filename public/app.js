@@ -19,6 +19,24 @@ function esc(s) {
     .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 function fmtTime(ts) { return new Date(ts).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); }
+/* (7) relative timestamps — "5m ago", full date on hover via title */
+function fmtRel(ts) {
+  const s = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (s < 60) return 'just now';
+  const m = Math.floor(s / 60);
+  if (m < 60) return m + 'm ago';
+  const h = Math.floor(m / 60);
+  if (h < 24) return h + 'h ago';
+  const d = Math.floor(h / 24);
+  if (d < 7) return d + 'd ago';
+  return new Date(ts).toLocaleDateString([], { month: 'short', day: 'numeric' });
+}
+function timeHtml(ts) {
+  return '<span class="post-time" data-ts="' + ts + '" title="' + esc(fmtTime(ts)) + '">' + fmtRel(ts) + '</span>';
+}
+setInterval(() => {
+  $$('.post-time[data-ts]').forEach((el) => { el.textContent = fmtRel(+el.dataset.ts); });
+}, 60000);
 
 /* Escape first, then swap :emote: tokens for approved pack emote images. */
 function richText(s) {
@@ -71,15 +89,29 @@ function toast(msg) {
 function badgeToasts(badges) {
   (badges || []).forEach((b) => toast('🏅 Badge unlocked: ' + b.icon + ' ' + b.name));
 }
+/* (27) coin balance counts up when it changes */
+let coinAnim = null;
 function setCoins(n) {
-  if (typeof n === 'number') { $('#coinCount').textContent = n; if (state.me) state.me.coins = n; }
+  if (typeof n !== 'number') return;
+  if (state.me) state.me.coins = n;
+  const el = $('#coinCount');
+  const from = parseInt(String(el.textContent).replace(/[^0-9-]/g, ''), 10) || 0;
+  if (coinAnim) cancelAnimationFrame(coinAnim);
+  if (from === n || matchMedia('(prefers-reduced-motion: reduce)').matches) { el.textContent = n; return; }
+  const t0 = performance.now(), dur = 650;
+  const step = (t) => {
+    const k = Math.min(1, (t - t0) / dur);
+    el.textContent = Math.round(from + (n - from) * (1 - Math.pow(1 - k, 3)));
+    if (k < 1) coinAnim = requestAnimationFrame(step);
+  };
+  coinAnim = requestAnimationFrame(step);
 }
 
 function authorHtml(a) {
   if (!a) return '<span class="author">a departed wolf</span>';
   const crown = a.role === 'founder' ? ' <span class="founder-badge">👑 Founder</span>' : a.role === 'moderator' ? ' <span class="mod-badge">🛡️ Mod</span>' : '';
   const playing = a.nowPlaying ? ' <span class="now-playing">🎮 ' + esc(a.nowPlaying) + '</span>' : '';
-  return '<span class="author" style="color:' + esc(a.accent || '#f2f0ea') + '">' + esc(a.displayName) +
+  return '<span class="author" data-uid="' + esc(a.id) + '" style="color:' + esc(a.accent || '#f2f0ea') + '">' + esc(a.displayName) +
     '</span> <span class="rank">' + esc(a.rank.icon) + ' ' + esc(a.rank.name) + '</span>' + crown + playing;
 }
 
@@ -90,10 +122,16 @@ function authorHtml(a) {
   let pts = [], embers = [], flies = [];
   function size() {
     cv.width = innerWidth; cv.height = innerHeight;
+    /* (1) ember/firefly density follows the ambience setting */
+    let amb = 'low';
+    try { amb = localStorage.getItem('vh_ambience') || 'low'; } catch (e) { /* private mode */ }
+    const eCount = amb === 'off' ? 0 : amb === 'high' ? 52 : 26;
+    const fCount = amb === 'off' ? 0 : amb === 'high' ? 30 : 16;
     pts = Array.from({ length: 140 }, () => ({ x: Math.random() * cv.width, y: Math.random() * cv.height, r: Math.random() * 1.4 + .3, p: Math.random() * Math.PI * 2 }));
-    embers = Array.from({ length: 26 }, () => ({ x: Math.random() * cv.width, y: cv.height * .55 + Math.random() * cv.height * .45, r: Math.random() * 1.8 + .7, s: Math.random() * .35 + .12, drift: Math.random() * Math.PI * 2 }));
-    flies = Array.from({ length: 16 }, () => ({ x: Math.random() * cv.width, y: cv.height * .35 + Math.random() * cv.height * .55, r: Math.random() * 1.6 + .9, p: Math.random() * Math.PI * 2, vx: (Math.random() - .5) * .18, vy: (Math.random() - .5) * .12 }));
+    embers = Array.from({ length: eCount }, () => ({ x: Math.random() * cv.width, y: cv.height * .55 + Math.random() * cv.height * .45, r: Math.random() * 1.8 + .7, s: Math.random() * .35 + .12, drift: Math.random() * Math.PI * 2 }));
+    flies = Array.from({ length: fCount }, () => ({ x: Math.random() * cv.width, y: cv.height * .35 + Math.random() * cv.height * .55, r: Math.random() * 1.6 + .9, p: Math.random() * Math.PI * 2, vx: (Math.random() - .5) * .18, vy: (Math.random() - .5) * .12 }));
   }
+  window.__skyResize = size;
   size(); addEventListener('resize', size);
   (function draw(t) {
     ctx.clearRect(0, 0, cv.width, cv.height);
@@ -212,6 +250,9 @@ function renderChannels() {
 
 function renderChannelBanner(ch) {
   const banner = $('#channelBanner');
+  /* (39) Clip Contest strip — lives in Clips & Videos, hides itself after Dec 12, 2026 */
+  const strip = $('#contestStrip');
+  if (strip) strip.hidden = !(ch && ch.name === 'Clips & Videos' && Date.now() < new Date('2026-12-13T06:00:00Z').getTime());
   if (!ch) { banner.hidden = true; return; }
   banner.hidden = false;
   banner.className = 'channel-banner chan-' + chanSlug(ch.name);
@@ -227,6 +268,7 @@ function selectChannel(id) {
   const ch = state.channels.find((c) => c.id === id);
   $('#chatChannelName').textContent = ch ? ch.name : '';
   renderChannelBanner(ch);
+  restoreDraft(); // (12) bring back this channel's unsent words
   loadFeed();
   if (state.socket) state.socket.emit('chat:join', id);
   else loadChatHistory(id);
@@ -239,6 +281,10 @@ async function loadFeed() {
   const data = await api('/api/channels/' + id + '/feed');
   const list = $('#feedList');
   const ch = state.channels.find((c) => c.id === id);
+  /* (13) if the feed changed while the reader is scrolled down, offer the pill */
+  const sig = data.posts.map((p) => p.id).join(',') + '|' + data.polls.map((p) => p.id).join(',');
+  const feedChanged = state.feedChannel === id && state.feedSig && sig !== state.feedSig;
+  const wasScrolled = window.scrollY > 500;
   list.classList.toggle('gallery', !!ch && ['Pics', 'Pack Pets', 'Clips & Videos'].includes(ch.name));
   list.innerHTML = '';
   renderLobbySlot(data);
@@ -246,21 +292,49 @@ async function loadFeed() {
   $('#spotlightSlot').innerHTML = data.spotlight ? postHtml(data.spotlight, true) : '';
   $('#songSlot').innerHTML = data.songOfDay
     ? '<div class="card post spotlight"><div class="spotlight-tag">🎵 SONG OF THE DAY</div><h3>' + esc(data.songOfDay.title) + '</h3>' +
-      '<iframe class="yt-frame" src="https://www.youtube-nocookie.com/embed/' + esc(data.songOfDay.youtubeId) + '" allowfullscreen title="Song of the Day"></iframe></div>'
+      ytFacade(data.songOfDay.youtubeId) + '</div>'
     : '';
   for (const poll of data.polls) list.appendChild(pollEl(poll));
   for (const post of data.posts) list.appendChild(postEl(post));
   if (!data.polls.length && !data.posts.length) {
-    list.innerHTML = '<div class="card"><p class="muted">Nothing here yet — be the first to howl. 🐺</p></div>';
+    /* (41) friendly per-channel empty states */
+    const EMPTY = {
+      'Pics': '📸 No pics yet — drop the first snapshot of the pack.',
+      'Music': '🎵 Quiet in here — queue the first track and set the vibe.',
+      'Pack Pets': '🐾 No pets yet — the pack demands pet pics. Show us your familiars!',
+      'Clips & Videos': '🎬 No clips yet — post the first banger. (Psst: the Clip Contest opens Wed Dec 9 🏆)',
+    };
+    list.innerHTML = '<div class="card"><p class="muted">' + (ch && EMPTY[ch.name] ? EMPTY[ch.name] : 'Nothing here yet — be the first to howl. 🐺') + '</p></div>';
   }
   bindPostEvents(list);
   bindPostEvents($('#spotlightSlot'));
+  state.feedChannel = id;
+  state.feedSig = sig;
+  if (feedChanged && wasScrolled) $('#newPostsPill').hidden = false;
+  /* shared post links land on the post */
+  if (location.hash && location.hash.indexOf('#post-') === 0) {
+    try {
+      const target = document.querySelector(location.hash);
+      if (target) setTimeout(() => target.scrollIntoView({ behavior: 'smooth', block: 'center' }), 80);
+    } catch (e) { /* odd hash — ignore */ }
+  }
 }
 
 /* Lobby extras: Pack MVP spotlight + upcoming events with RSVP. */
 function renderLobbySlot(data) {
   const slot = $('#lobbySlot');
   let html = '';
+  /* (37) first-visit "Start here" card — Lobby only, once per device */
+  const ch = state.channels.find((c) => c.id === state.currentChannel);
+  let welcomeDismissed = true;
+  try { welcomeDismissed = !!localStorage.getItem('vh_welcome_dismissed'); } catch (e) { /* private mode */ }
+  if (state.me && ch && ch.name === 'The Lobby' && !welcomeDismissed) {
+    html += '<div class="card welcome-card" id="welcomeCard"><button class="welcome-x" id="welcomeX" aria-label="Dismiss">✕</button>' +
+      '<h3>🌲 Start here, ' + esc(state.me.displayName) + '</h3>' +
+      '<ol><li>Say hi in <b>The Lobby</b> — the pack bites friendly. 🐺</li>' +
+      '<li>Drop a clip or pic in <b>Clips &amp; Videos</b> or <b>Pics</b>.</li>' +
+      '<li>Show up for <b>Game Night — Saturdays 8 PM CT</b>. 🎮</li></ol></div>';
+  }
   if (data.mvp) {
     html += '<div class="card post spotlight"><div class="spotlight-tag">⭐ PACK MVP OF THE WEEK</div>' +
       '<div class="post-head"><div>' + authorHtml(data.mvp.user) + '</div><span class="post-time">' + data.mvp.weeklyPoints + ' pts this week</span></div>' +
@@ -276,6 +350,12 @@ function renderLobbySlot(data) {
       '</div>').join('') + '</div>';
   }
   slot.innerHTML = html;
+  const wx = slot.querySelector('#welcomeX');
+  if (wx) wx.onclick = () => {
+    try { localStorage.setItem('vh_welcome_dismissed', '1'); } catch (e) { /* private mode */ }
+    const card = slot.querySelector('#welcomeCard');
+    if (card) card.remove();
+  };
   slot.querySelectorAll('[data-rsvp]').forEach((b) => b.onclick = async () => {
     try { await api('/api/events/' + b.dataset.rsvp + '/rsvp', { method: 'POST' }); loadFeed(); } catch (e) { toast(e.message); }
   });
@@ -288,7 +368,7 @@ function renderJukebox(jb) {
   const np = jb.nowPlaying;
   let html = '<div class="card"><h3>🎧 Pack Jukebox</h3>';
   html += np
-    ? '<div class="spotlight-tag">▶ NOW PLAYING</div><iframe class="yt-frame" src="https://www.youtube-nocookie.com/embed/' + esc(np.youtubeId) + '" allowfullscreen title="Now playing"></iframe>' +
+    ? '<div class="spotlight-tag">▶ NOW PLAYING</div>' + ytFacade(np.youtubeId) +
       '<p><b>' + esc(np.title) + '</b> <span class="muted">queued by ' + esc(np.addedBy ? np.addedBy.displayName : '?') + ' · ' + np.votes + ' votes</span></p>'
     : '<p class="muted">The queue is silent. Drop the first track.</p>';
   html += jb.queue.map((j) =>
@@ -322,6 +402,22 @@ function renderJukebox(jb) {
   };
 }
 
+/* (9) lazy YouTube: thumbnail facade first, the real player loads on click */
+function ytFacade(id) {
+  return '<div class="yt-facade" data-yt="' + esc(id) + '" role="button" aria-label="Play video">' +
+    '<img loading="lazy" src="https://i.ytimg.com/vi/' + esc(id) + '/hqdefault.jpg" alt="">' +
+    '<span class="yt-play">▶</span></div>';
+}
+function ytIframe(id, autoplay) {
+  const f = document.createElement('iframe');
+  f.className = 'yt-frame';
+  f.src = 'https://www.youtube-nocookie.com/embed/' + id + (autoplay ? '?autoplay=1&rel=0' : '');
+  f.allowFullscreen = true;
+  f.title = 'video';
+  f.setAttribute('allow', 'autoplay; encrypted-media; picture-in-picture');
+  return f;
+}
+
 function reactionsHtml(p) {
   return state.reactions.map((e) => {
     const r = p.reactions[e];
@@ -338,14 +434,15 @@ function postHtml(p, isSpotlight) {
   return '<article class="card post' + (isSpotlight || p.spotlight ? ' spotlight' : '') + '" id="post-' + p.id + '">' +
     (isSpotlight || p.spotlight ? '<div class="spotlight-tag">👑 FOUNDER SPOTLIGHT</div>' : '') +
     (p.crowned ? '<div class="spotlight-tag">👑 CLIP BATTLE CHAMPION</div>' : '') +
-    '<div class="post-head"><div>' + authorHtml(p.author) + '</div><span class="post-time">' + fmtTime(p.createdAt) + '</span></div>' +
+    '<div class="post-head"><div>' + authorHtml(p.author) + '</div>' + timeHtml(p.createdAt) + '</div>' +
     (p.text ? '<div class="post-text">' + richText(p.text) + '</div>' : '') +
     (p.image ? '<img class="post-img" src="' + esc(p.image) + '" alt="post image">' : '') +
-    (p.youtubeId ? '<iframe class="yt-frame" src="https://www.youtube-nocookie.com/embed/' + esc(p.youtubeId) + '" allowfullscreen title="video"></iframe>' : '') +
+    (p.youtubeId ? ytFacade(p.youtubeId) : '') +
     gifts +
     '<div class="reactions">' + reactionsHtml(p) + '</div>' +
     '<div class="post-actions">' +
       '<button class="btn ghost small" data-act="gift" data-post="' + p.id + '">🎁 Gift</button>' +
+      '<button class="btn ghost small" data-act="share" data-post="' + p.id + '">🔗 Share</button>' +
       (state.me && state.me.role === 'founder' && !p.spotlight ? '<button class="btn ghost small" data-act="spotlight" data-post="' + p.id + '">👑 Spotlight</button>' : '') +
       (mine || staff ? '<button class="btn ghost small" data-act="delete" data-post="' + p.id + '">🗑️ Delete</button>' : '') +
       (state.me && p.author && !mine ? '<button class="btn ghost small" data-act="report" data-post="' + p.id + '">🚩 Report</button>' : '') +
@@ -368,7 +465,7 @@ function postEl(p) {
 function pollEl(poll) {
   const el = document.createElement('div');
   el.className = 'card post';
-  el.innerHTML = '<div class="post-head"><div>' + authorHtml(poll.author) + '</div><span class="post-time">' + fmtTime(poll.createdAt) + '</span></div>' +
+  el.innerHTML = '<div class="post-head"><div>' + authorHtml(poll.author) + '</div>' + timeHtml(poll.createdAt) + '</div>' +
     '<div class="post-text">📊 ' + esc(poll.question) + '</div>' +
     poll.options.map((o) =>
       '<button class="btn ghost poll-opt-btn" data-vote="' + poll.id + '" data-opt="' + o.id + '">' +
@@ -386,9 +483,26 @@ function pollEl(poll) {
   return el;
 }
 
+/* (10) 🔥 burst particles from a reaction button */
+function fireBurst(el) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const glyphs = ['🔥', '✨', '🔥', '✦'];
+  for (let i = 0; i < 7; i++) {
+    const s = document.createElement('span');
+    s.className = 'burst-p';
+    s.textContent = glyphs[i % glyphs.length];
+    s.style.left = '50%';
+    s.style.top = '40%';
+    s.style.setProperty('--bx', (Math.random() * 72 - 36) + 'px');
+    el.appendChild(s);
+    setTimeout(() => s.remove(), 820);
+  }
+}
+
 function bindPostEvents(root) {
   root.querySelectorAll('[data-react]').forEach((b) => b.onclick = async () => {
     if (!state.me) return toast('Sign in to react.');
+    if (b.dataset.react === '🔥') fireBurst(b); // (10) 🔥 burst
     try {
       const data = await api('/api/posts/' + b.dataset.post + '/react', { method: 'POST', body: { emoji: b.dataset.react } });
       const article = $('#post-' + b.dataset.post);
@@ -397,6 +511,12 @@ function bindPostEvents(root) {
         return '<button class="react-btn' + (r && r.mine ? ' mine' : '') + '" data-react="' + e + '" data-post="' + b.dataset.post + '">' + e + (count ? ' ' + count : '') + '</button>';
       }).join(''), bindPostEvents(article);
     } catch (e) { toast(e.message); }
+  });
+  /* (14) share: copy a direct link to this post */
+  root.querySelectorAll('[data-act="share"]').forEach((b) => b.onclick = async () => {
+    const url = location.origin + '/#post-' + b.dataset.post;
+    try { await navigator.clipboard.writeText(url); toast('Link copied — share the howl 🔗'); }
+    catch (e) { window.prompt('Copy this link:', url); }
   });
   root.querySelectorAll('[data-act="gift"]').forEach((b) => b.onclick = () => {
     if (!state.me) return toast('Sign in to gift.');
@@ -475,12 +595,34 @@ $('#postImage').addEventListener('change', (ev) => handlePostImageFile(ev.target
   });
 })();
 
+/* (11) composer character counter + (12) per-channel draft autosave */
+function draftKey() { return 'vh_draft_' + (state.currentChannel || 'none'); }
+function updateCharCount() {
+  const n = $('#postText').value.length;
+  const cc = $('#charCount');
+  if (!cc) return;
+  cc.textContent = n + ' / 2000';
+  cc.className = 'char-count' + (n >= 2000 ? ' full' : n >= 1700 ? ' warn' : '');
+}
+function restoreDraft() {
+  let v = '';
+  try { v = localStorage.getItem(draftKey()) || ''; } catch (e) { /* private mode */ }
+  $('#postText').value = v;
+  updateCharCount();
+}
+$('#postText').addEventListener('input', () => {
+  updateCharCount();
+  try { localStorage.setItem(draftKey(), $('#postText').value); } catch (e) { /* private mode */ }
+});
+
 $('#postBtn').addEventListener('click', async () => {
   const body = { text: $('#postText').value, youtube: $('#postYoutube').value, image: state.uploadUrl };
   try {
     const data = await api('/api/channels/' + state.currentChannel + '/posts', { method: 'POST', body });
     $('#postText').value = ''; $('#postYoutube').value = ''; $('#postImage').value = '';
     $('#postImageName').textContent = ''; state.uploadUrl = null;
+    try { localStorage.removeItem(draftKey()); } catch (e) { /* private mode */ }
+    updateCharCount();
     badgeToasts(data.post.newBadges);
     loadFeed();
   } catch (e) { toast(e.message); }
@@ -614,8 +756,9 @@ function renderVibes() {
 async function loadPack() {
   try {
     const lb = await api('/api/leaderboard');
+    /* (26) podium treatment for the top 3 */
     $('#leaderboard').innerHTML = lb.top.length
-      ? lb.top.map((r, i) => '<div class="lb-row"><span>' + (i + 1) + '. ' + authorHtml(r.user) + '</span><b>' + r.weeklyPoints + ' pts</b></div>').join('')
+      ? lb.top.map((r, i) => '<div class="lb-row' + (i < 3 ? ' podium podium-' + (i + 1) : '') + '"><span>' + (['👑', '🥈', '🥉'][i] || (i + 1) + '.') + ' ' + authorHtml(r.user) + '</span><b>' + r.weeklyPoints + ' pts</b></div>').join('')
       : '<p class="muted">No points yet this week — the moon is waiting.</p>';
   } catch (e) { /* ignore */ }
   if (!state.me) {
@@ -628,11 +771,12 @@ async function loadPack() {
     const q = await api('/api/quests');
     $('#questList').innerHTML = '';
     for (const quest of q.quests) {
+      const pct = Math.max(0, Math.min(100, Math.round(quest.progress / quest.target * 100)));
       const row = document.createElement('div');
-      row.className = 'quest';
+      row.className = 'quest' + (quest.complete || quest.claimed ? ' done' : '');
       row.innerHTML = '<div><div>' + quest.icon + ' ' + esc(quest.label) + '</div>' +
-        '<div class="quest-bar"><div class="quest-fill" style="width:' + Math.round(quest.progress / quest.target * 100) + '%"></div></div>' +
-        '<span class="muted tiny">' + quest.progress + '/' + quest.target + ' · reward ' + quest.reward + '🪙</span></div>';
+        '<div class="quest-bar"><div class="quest-fill" style="width:' + pct + '%"></div></div>' +
+        '<span class="muted tiny">' + quest.progress + '/' + quest.target + ' · <span class="quest-pct">' + pct + '%</span> · reward ' + quest.reward + '🪙</span></div>';
       if (quest.claimed) row.innerHTML += '<span class="founder-badge">✓ Claimed</span>';
       else if (quest.complete) {
         const btn = document.createElement('button');
@@ -652,10 +796,21 @@ async function loadPack() {
     }
   } catch (e) { toast(e.message); }
   const me = state.me;
+  /* (17) rank progress bar — points toward the next rank */
+  let rankProgress = '';
+  if (me.rank.next) {
+    const floor = me.rank.id === 'wolf' ? 100 : 0;
+    const pct = Math.max(0, Math.min(100, Math.round((me.points - floor) / (me.rank.next - floor) * 100)));
+    rankProgress = '<div class="rank-progress"><div class="rank-progress-fill" style="width:' + pct + '%"></div></div>' +
+      '<p class="muted tiny">' + me.points + ' / ' + me.rank.next + ' points to the next rank (' + pct + '%)</p>';
+  }
   $('#myRank').innerHTML = '<div class="rank-big">' + esc(me.rank.icon) + ' ' + esc(me.rank.name) + '</div>' +
     '<p class="muted">' + me.points + ' lifetime points · ' + (me.weeklyPoints || 0) + ' this week · 🪙 ' + me.coins + ' Howl Coins' +
     (me.rank.next ? ' · next rank at ' + me.rank.next + ' points' : ' · top rank — lead the pack 👑') + '<br>' +
-    '🔥 Login streak: <b>' + (me.streak || 0) + ' days</b> (best ' + (me.streakBest || 0) + ') · 🐺 ' + (me.howls ? me.howls.total : 0) + ' howls · 🌟 ' + (me.kudosReceived || 0) + ' kudos received</p>';
+    '🔥 Login streak: <b>' + (me.streak || 0) + ' days</b> (best ' + (me.streakBest || 0) + ') · 🐺 ' + (me.howls ? me.howls.total : 0) + ' howls · 🌟 ' + (me.kudosReceived || 0) + ' kudos received</p>' +
+    rankProgress +
+    (me.createdAt ? '<p class="member-since">🐺 Pack member since ' + new Date(me.createdAt).toLocaleDateString([], { month: 'long', year: 'numeric' }) + '</p>' : '');
+  checkNewBadges(); // (28)
   $('#badgeCase').innerHTML = state.badgesMeta.map((b) => {
     const owned = me.badges.includes(b.id);
     return '<div class="badge-item' + (owned ? '' : ' locked') + '"><span class="b-icon">' + b.icon + '</span>' + esc(b.name) + '<br><span>' + esc(b.desc) + '</span></div>';
@@ -714,6 +869,13 @@ function loadArcade() {
 }
 $('#spinBtn').addEventListener('click', async () => {
   if (!state.me) return toast('Sign in to spin.');
+  /* (24) give the forest wheel a real spin while the moon decides */
+  const wheel = $('#spinWheel');
+  if (wheel) {
+    const deg = (parseInt(wheel.dataset.deg || '0', 10) || 0) + 1440 + Math.floor(Math.random() * 360);
+    wheel.dataset.deg = deg;
+    wheel.style.transform = 'rotate(' + deg + 'deg)';
+  }
   try {
     const data = await api('/api/arcade/spin', { method: 'POST' });
     state.me.lastSpinDate = new Date().toISOString().slice(0, 10);
@@ -963,7 +1125,7 @@ function battleEl(b) {
     const isWinner = b.status === 'closed' && b.winnerPostId === s.postId;
     return '<div class="battle-side' + (isWinner ? ' winner' : '') + '">' +
       '<div class="spotlight-tag">' + label + (isWinner ? ' · 👑 WINNER' : '') + '</div>' +
-      (p && p.youtubeId ? '<iframe class="yt-frame" src="https://www.youtube-nocookie.com/embed/' + esc(p.youtubeId) + '" allowfullscreen title="battle clip"></iframe>' : '') +
+      (p && p.youtubeId ? ytFacade(p.youtubeId) : '') +
       '<p>' + (p ? authorHtml(p.author) + ' — ' + richText(p.text || '') : 'Clip removed') + '</p>' +
       '<p><b>' + s.votes + ' votes</b></p>' +
       (b.status === 'open' && state.me ? '<button class="btn ' + (b.myVote === s.postId ? 'gold' : 'primary') + ' small" data-battle-vote="' + b.id + '" data-post="' + s.postId + '">' + (b.myVote === s.postId ? '✓ Your pick' : 'Vote') + '</button>' : '') +
@@ -1147,14 +1309,17 @@ function renderLoungePresence() {
   const bar = $('#loungePresence');
   if (!bar) return;
   const folks = [];
-  if (lounge.joined) folks.push({ name: 'You', self: true });
-  for (const p of lounge.presence.values()) folks.push({ name: p.name, self: false });
+  if (lounge.joined) folks.push({ name: 'You', self: true, role: state.me ? state.me.role : 'member' });
+  for (const p of lounge.presence.values()) folks.push({ name: p.name, self: false, role: p.role });
+  /* (22) warm empty state while the clearing is quiet */
+  const empty = $('#loungeEmpty');
+  if (empty) empty.hidden = folks.length > 0;
   if (!folks.length) {
     bar.innerHTML = '<span class="muted">No one is hanging out yet — be the first to light the fire. 🔥</span>';
     return;
   }
   bar.innerHTML = folks.map((p) =>
-    '<span class="presence-chip' + (p.self ? ' self' : '') + '"><span class="presence-ava">' +
+    '<span class="presence-chip' + (p.self ? ' self' : '') + (p.role === 'founder' ? ' founder' : '') + '"><span class="presence-ava">' +
     esc((p.name || '?').trim().charAt(0).toUpperCase() || '?') + '</span>' + esc(p.name) + '</span>').join('');
 }
 
@@ -1193,11 +1358,11 @@ function initLoungeSocket(socket) {
   socket.on('lounge:peers', async (data) => {
     $('#loungeStatus').textContent = data.peers.length ? 'In the lounge: ' + data.peers.map((p) => p.displayName).join(', ') : 'You are the first one here — the pack will follow.';
     lounge.presence.clear();
-    for (const p of data.peers) lounge.presence.set(p.socketId, { name: p.displayName });
+    for (const p of data.peers) lounge.presence.set(p.socketId, { name: p.displayName, role: p.role });
     renderLoungePresence();
   });
   socket.on('lounge:peer-joined', async (peer) => {
-    lounge.presence.set(peer.socketId, { name: peer.displayName });
+    lounge.presence.set(peer.socketId, { name: peer.displayName, role: peer.role });
     renderLoungePresence();
     if (!lounge.joined) return;
     $('#loungeStatus').textContent = peer.displayName + ' padded in 🐾';
@@ -1244,6 +1409,9 @@ function makePeer(socketId, name) {
       $('#videoGrid').appendChild(tile);
     }
     tile.querySelector('video').srcObject = ev.streams[0];
+    /* (23) the Founder's tile carries the gold treatment */
+    const peerInfo = lounge.presence.get(socketId);
+    if (peerInfo && peerInfo.role === 'founder') tile.classList.add('founder');
     if (!speakingWatchers.has(socketId)) watchSpeaking(socketId, ev.streams[0], tile);
   };
   pc.onconnectionstatechange = () => { if (['failed', 'closed', 'disconnected'].includes(pc.connectionState)) closePeer(socketId); };
@@ -1266,6 +1434,7 @@ $('#loungeJoin').addEventListener('click', async () => {
   }
   $('#localVideo').srcObject = lounge.stream;
   $('#localTile').hidden = false;
+  $('#localTile').classList.toggle('founder', !!(state.me && state.me.role === 'founder')); // (23)
   lounge.joined = true;
   $('#loungeJoin').hidden = true;
   $('#loungeLeave').hidden = false;
@@ -1298,7 +1467,10 @@ async function loadMembers() {
   for (const m of data.members) {
     const row = document.createElement('div');
     row.className = 'member-row';
-    row.innerHTML = '<span>' + authorHtml(m) + (m.statusLine ? ' <span class="muted">— ' + esc(m.statusLine) + '</span>' : '') + '</span>';
+    /* (15) online dot + (19) pack member since */
+    row.innerHTML = '<span><span class="online-dot' + (m.online ? '' : ' off') + '" title="' + (m.online ? 'Online now' : 'Offline') + '"></span>' +
+      authorHtml(m) + (m.statusLine ? ' <span class="muted">— ' + esc(m.statusLine) + '</span>' : '') +
+      (m.createdAt ? ' <span class="member-since">· since ' + new Date(m.createdAt).toLocaleDateString([], { month: 'short', year: 'numeric' }) + '</span>' : '') + '</span>';
     const btn = document.createElement('button');
     btn.className = 'btn ghost small';
     btn.textContent = 'Profile';
@@ -1318,6 +1490,7 @@ async function showProfile(userId) {
       (u.banner ? '<img class="profile-banner" src="' + esc(u.banner) + '" alt="">' : '') +
       '<p class="muted">' + esc(u.statusLine || '') + '</p>' +
       (u.nowPlaying ? '<p class="now-playing-big">🎮 Now playing: ' + esc(u.nowPlaying) + '</p>' : '') +
+      (u.createdAt ? '<p class="member-since">🐺 Pack member since ' + new Date(u.createdAt).toLocaleDateString([], { month: 'long', year: 'numeric' }) + '</p>' : '') +
       '<p>Posts: ' + (s.posts || 0) + ' · Comments: ' + (s.comments || 0) + ' · Chat: ' + (s.chats || 0) + ' · Gifts sent: ' + (s.giftsSent || 0) + '</p>' +
       '<p>🌟 Kudos received: <b>' + (u.kudosReceived || 0) + '</b> · Kudos given: ' + (s.kudosGiven || 0) + '</p>' +
       '<div class="badge-case">' + state.badgesMeta.filter((b) => u.badges.includes(b.id)).map((b) => '<div class="badge-item"><span class="b-icon">' + b.icon + '</span>' + esc(b.name) + '</div>').join('') + '</div>' +
@@ -1621,6 +1794,7 @@ function afterAuth(data) {
   state.me = data.user;
   state.csrf = data.csrfToken;
   closeAuth();
+  checkNewBadges(); // (28)
   renderHeader();
   connectSocket();
   renderVibes();
@@ -1666,4 +1840,182 @@ $('#logoutBtn').addEventListener('click', async () => {
   location.reload();
 });
 
-boot().catch((e) => toast('Could not load Vantahowl: ' + e.message));
+/* ============================================================
+   THE 41-UPDATE PACK — global polish wiring
+   ============================================================ */
+/* (4) firefly cursor trail — fine pointers only, honors reduced motion */
+(function cursorTrail() {
+  if (!matchMedia('(pointer: fine)').matches) return;
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  let last = 0;
+  addEventListener('mousemove', (e) => {
+    const now = performance.now();
+    if (now - last < 45) return;
+    last = now;
+    const d = document.createElement('span');
+    d.className = 'trail-dot';
+    d.style.left = (e.clientX - 3) + 'px';
+    d.style.top = (e.clientY - 3) + 'px';
+    document.body.appendChild(d);
+    setTimeout(() => d.remove(), 850);
+  }, { passive: true });
+})();
+
+/* (1) ambience density select */
+(function initAmbience() {
+  const sel = $('#ambienceSel');
+  if (!sel) return;
+  let v = 'low';
+  try { v = localStorage.getItem('vh_ambience') || 'low'; } catch (e) { /* private mode */ }
+  sel.value = ['off', 'low', 'high'].includes(v) ? v : 'low';
+  sel.addEventListener('change', () => {
+    try { localStorage.setItem('vh_ambience', sel.value); } catch (e) { /* private mode */ }
+    if (window.__skyResize) window.__skyResize();
+  });
+})();
+
+/* (38) Pack Rules toggle */
+$('#rulesBtn').addEventListener('click', () => { const p = $('#rulesPanel'); p.hidden = !p.hidden; });
+
+/* (29) back-to-top */
+addEventListener('scroll', () => { $('#backTop').hidden = window.scrollY < 600; }, { passive: true });
+$('#backTop').addEventListener('click', () => scrollTo({ top: 0, behavior: 'smooth' }));
+
+/* (13) new-posts pill */
+$('#newPostsPill').addEventListener('click', () => {
+  $('#newPostsPill').hidden = true;
+  const list = $('#feedList');
+  if (list) list.scrollIntoView({ behavior: 'smooth' });
+});
+
+/* (32) Game Night countdown — next Saturday 8:00 PM CT, always on */
+function nextGameNight() {
+  const now = new Date();
+  const ctNow = new Date(now.toLocaleString('en-US', { timeZone: 'America/Chicago' }));
+  const offset = ctNow.getTime() - now.getTime();
+  const target = new Date(ctNow);
+  target.setHours(20, 0, 0, 0);
+  let add = (6 - ctNow.getDay() + 7) % 7; // days until Saturday
+  if (add === 0 && ctNow.getTime() >= target.getTime()) {
+    if (ctNow.getTime() - target.getTime() < 3 * 36e5) return { on: true };
+    add = 7;
+  }
+  target.setDate(target.getDate() + add);
+  return { at: target.getTime() - offset, on: false };
+}
+function tickGnSide() {
+  const el = $('#gnSideCount');
+  if (!el) return;
+  const gn = nextGameNight();
+  const box = $('#gnSide');
+  if (gn.on) { el.textContent = '🔴 ON NOW — join the pack!'; if (box) box.classList.add('on'); return; }
+  if (box) box.classList.remove('on');
+  const diff = gn.at - Date.now();
+  const d = Math.floor(diff / 864e5), h = Math.floor(diff / 36e5) % 24, m = Math.floor(diff / 6e4) % 60, s = Math.floor(diff / 1e3) % 60;
+  el.textContent = 'in ' + (d ? d + 'd ' : '') + h + 'h ' + m + 'm ' + s + 's';
+}
+tickGnSide();
+setInterval(tickGnSide, 1000);
+
+/* (16) pack member + online counts */
+async function loadPackCounts() {
+  try {
+    const data = await api('/api/members');
+    const online = data.members.filter((m) => m.online).length;
+    $('#packCounts').hidden = false;
+    $('#packCountText').textContent = '🐺 ' + data.members.length + ' pack members · 🟢 ' + online + ' online now';
+  } catch (e) { /* counts are garnish */ }
+}
+setInterval(loadPackCounts, 60000);
+
+/* (28) toast badges that are new since the last visit (first visit seeds silently) */
+function checkNewBadges() {
+  if (!state.me || !Array.isArray(state.me.badges)) return;
+  let seen = null;
+  try { seen = JSON.parse(localStorage.getItem('vh_seen_badges') || 'null'); } catch (e) { /* private mode */ }
+  if (Array.isArray(seen)) {
+    const fresh = state.me.badges.filter((id) => !seen.includes(id));
+    if (fresh.length) {
+      const meta = state.badgesMeta.filter((b) => fresh.includes(b.id));
+      badgeToasts(meta.length ? meta : fresh.map((id) => ({ icon: '🏅', name: id })));
+    }
+  }
+  try { localStorage.setItem('vh_seen_badges', JSON.stringify(state.me.badges)); } catch (e) { /* private mode */ }
+}
+
+/* (20) Campfire Lounge mood line — rotates daily */
+(function loungeMood() {
+  const el = $('#loungeMood');
+  if (!el) return;
+  const MOODS = [
+    '🌙 Tonight\'s vibe: lo-fi crackle & tall tales by the fire.',
+    '🔥 Tonight\'s vibe: clip reviews and warm drinks.',
+    '🌲 Tonight\'s vibe: chill stories from the deep forest.',
+    '🐺 Tonight\'s vibe: pack karaoke warm-ups (howling counts).',
+    '✨ Tonight\'s vibe: stargazing and squad planning.',
+    '🍂 Tonight\'s vibe: cozy games and cozier company.',
+    '🎮 Tonight\'s vibe: Game Night strategy huddle.',
+  ];
+  el.textContent = MOODS[Math.floor(Date.now() / 864e5) % MOODS.length];
+})();
+
+/* (21) ember burst by the campfire — pure sparkle, no cost, no coins */
+$('#emberBurstBtn').addEventListener('click', () => {
+  const stage = $('#loungeStage');
+  const fire = stage ? stage.querySelector('.campfire') : null;
+  if (!stage || !fire) return;
+  const sr = stage.getBoundingClientRect(), fr = fire.getBoundingClientRect();
+  const glyphs = ['✨', '🔥', '✦'];
+  for (let i = 0; i < 14; i++) {
+    const s = document.createElement('span');
+    s.className = 'ember-p';
+    s.textContent = glyphs[i % glyphs.length];
+    s.style.left = (fr.left - sr.left + fr.width / 2 + (Math.random() * 30 - 15)) + 'px';
+    s.style.top = (fr.top - sr.top + 6) + 'px';
+    s.style.setProperty('--bx', (Math.random() * 90 - 45) + 'px');
+    stage.appendChild(s);
+    setTimeout(() => s.remove(), 1250);
+  }
+});
+
+/* (8) image lightbox, (9) facade playback, (18) profile quick-card — one delegation */
+const quickCard = $('#quickCard');
+function hideQuickCard() { if (quickCard) quickCard.hidden = true; }
+async function showQuickCard(userId, x, y) {
+  try {
+    const data = await api('/api/users/' + userId);
+    const u = data.user;
+    const isSelf = state.me && state.me.id === u.id;
+    quickCard.innerHTML =
+      '<div class="qc-head">' + authorHtml(u) + '</div>' +
+      (u.statusLine ? '<p class="muted">' + esc(u.statusLine) + '</p>' : '') +
+      (u.nowPlaying ? '<p class="now-playing-big">🎮 ' + esc(u.nowPlaying) + '</p>' : '') +
+      (u.createdAt ? '<p class="member-since">🐺 Pack member since ' + new Date(u.createdAt).toLocaleDateString([], { month: 'long', year: 'numeric' }) + '</p>' : '') +
+      '<p class="muted tiny">🏅 ' + (u.badges ? u.badges.length : 0) + ' badges · 🌟 ' + (u.kudosReceived || 0) + ' kudos</p>' +
+      (state.me && !isSelf ? '<div class="qc-actions"><button class="btn primary small" id="qcProfile">Profile</button><button class="btn ghost small" id="qcMsg">✉️ Message</button></div>' : '');
+    quickCard.style.left = Math.min(x, innerWidth - 284) + 'px';
+    quickCard.style.top = Math.min(y + 14, innerHeight - 240) + 'px';
+    quickCard.hidden = false;
+    const prof = quickCard.querySelector('#qcProfile');
+    if (prof) prof.onclick = () => { hideQuickCard(); document.querySelector('[data-nav="members"]').click(); showProfile(u.id); };
+    const msg = quickCard.querySelector('#qcMsg');
+    if (msg) msg.onclick = () => { hideQuickCard(); document.querySelector('[data-nav="messages"]').click(); openDmThread(u.id); };
+  } catch (e) { /* quick card is a garnish */ }
+}
+document.addEventListener('click', (e) => {
+  const t = e.target;
+  if (!t || !t.closest) return;
+  const fac = t.closest('.yt-facade');
+  if (fac) { fac.replaceWith(ytIframe(fac.dataset.yt, true)); return; }
+  const img = t.closest('img.post-img');
+  if (img) { $('#lightboxImg').src = img.src; $('#lightbox').hidden = false; return; }
+  const author = t.closest('.author[data-uid]');
+  if (author) { showQuickCard(author.dataset.uid, e.clientX, e.clientY); return; }
+  if (!t.closest('#quickCard')) hideQuickCard();
+});
+$('#lightbox').addEventListener('click', () => { $('#lightbox').hidden = true; });
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') { $('#lightbox').hidden = true; hideQuickCard(); }
+});
+
+boot().then(() => { loadPackCounts(); checkNewBadges(); }).catch((e) => toast('Could not load Vantahowl: ' + e.message));

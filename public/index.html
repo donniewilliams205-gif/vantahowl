@@ -5,10 +5,20 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Vantahowl — One Pack. One Howl.</title>
 <meta name="description" content="Vantahowl is the community home of Bludhound420 and the pack: channels, clips, live chat, a voice & video lounge, coins, quests and an arcade.">
+<meta name="theme-color" content="#e1062c">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Vantahowl">
+<meta property="og:title" content="Vantahowl — Where the Pack Lives">
+<meta property="og:description" content="The community home of Bludhound420 and the pack — post clips & pics, live chat, voice & video lounge, Watch Party, quests, coins and Game Night every Saturday 8 PM CT. One pack. One howl. 🐺">
+<meta property="og:url" content="https://vantahowl.onrender.com/">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="Vantahowl — Where the Pack Lives">
+<meta name="twitter:description" content="The community home of Bludhound420 and the pack — channels, clips, live chat, a voice & video lounge, quests and Game Night Saturdays 8 PM CT. 🐺🌕">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='50' r='48' fill='%23070604'/%3E%3Ccircle cx='62' cy='38' r='17' fill='%23ffb020'/%3E%3Ctext x='14' y='74' font-size='42'%3E%F0%9F%90%BA%3C/text%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700;900&family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/style.css?v=forest1">
+<link rel="stylesheet" href="/style.css?v=forest2">
 </head>
 <body>
 <canvas id="stars"></canvas>
@@ -35,6 +45,11 @@
 
 <section class="hero">
   <div class="moon" aria-hidden="true"></div>
+  <div class="leaves" aria-hidden="true">
+    <span class="leaf l1"></span><span class="leaf l2"></span><span class="leaf l3"></span>
+    <span class="leaf l4"></span><span class="leaf l5"></span><span class="leaf l6"></span>
+    <span class="leaf l7"></span>
+  </div>
   <div class="hero-inner">
     <div class="hero-wolf" aria-hidden="true">🐺</div>
     <h1 id="heroTitle">VANTAHOWL</h1>
@@ -64,19 +79,52 @@
     </nav>
     <h3 class="side-h">Channels</h3>
     <div id="channelList" class="channel-list"></div>
+    <div class="side-card" id="packCounts" hidden>
+      <span id="packCountText">🐺 The pack is gathering…</span>
+    </div>
+    <div class="side-card gn-side" id="gnSide">
+      <div class="gn-side-label">🎮 Game Night — Saturdays 8 PM CT</div>
+      <div class="gn-side-count" id="gnSideCount">…</div>
+    </div>
+    <div class="side-card">
+      <label class="amb-label" for="ambienceSel">🌌 Forest ambience</label>
+      <select id="ambienceSel" class="amb-select">
+        <option value="off">Off</option>
+        <option value="low">Low</option>
+        <option value="high">High</option>
+      </select>
+    </div>
+    <button class="btn ghost small rules-btn" id="rulesBtn">📜 Pack Rules</button>
+    <div class="side-card rules-panel" id="rulesPanel" hidden>
+      <h4>📜 Pack Rules</h4>
+      <ul>
+        <li>🐺 <b>Be yourself.</b> This den is for the real you.</li>
+        <li>🤝 <b>Look out for each other.</b> The pack protects its own.</li>
+        <li>🚫 <b>No spam, no hate.</b> Keep the forest clean.</li>
+        <li>🌿 <b>Stoner Lounge is 21+ only.</b> No exceptions.</li>
+        <li>👑 <b>The Founder's word is final.</b> Mods keep the peace.</li>
+      </ul>
+    </div>
   </aside>
 
   <section class="content">
     <!-- FEED -->
     <div class="view" id="view-feed">
       <div id="channelBanner" class="channel-banner" hidden></div>
+      <div id="contestStrip" class="contest-strip" hidden>
+        🏆 <b>Clip Contest</b> — entries open through <b>Fri Dec 11</b>! Post your best clip here —
+        most 🔥 wins the <b>Champion Crown</b> 👑, crowned live <b>Sat Dec 12</b> at Game Night.
+      </div>
       <div id="lobbySlot"></div>
       <div id="spotlightSlot"></div>
       <div id="songSlot"></div>
       <div id="jukeboxSlot"></div>
       <div class="composer card" id="composer" hidden>
         <textarea id="postText" rows="3" maxlength="2000" placeholder="Howl something to the pack…"></textarea>
-        <p class="drop-hint" id="dropHint">🌿 Drag &amp; drop a photo right here, or use the Photo button below.</p>
+        <div class="composer-meta">
+          <p class="drop-hint" id="dropHint">🌿 Drag &amp; drop a photo right here, or use the Photo button below.</p>
+          <span class="char-count" id="charCount">0 / 2000</span>
+        </div>
         <div class="composer-row">
           <label class="btn ghost small file-label">📸 Photo<input type="file" id="postImage" accept="image/*" hidden></label>
           <span class="file-name" id="postImageName"></span>
@@ -167,6 +215,10 @@
       <div class="card">
         <h3>🎡 Daily Spin</h3>
         <p class="muted">One spin a day, drawn by the moon. Up to 40 Howl Coins.</p>
+        <div class="spin-wheel-wrap">
+          <div class="spin-pointer" aria-hidden="true">▼</div>
+          <div class="spin-wheel" id="spinWheel" aria-hidden="true"><span class="spin-hub">🌕</span></div>
+        </div>
         <div class="spin-result" id="spinResult">🌕</div>
         <button class="btn primary" id="spinBtn">Spin the moon</button>
       </div>
@@ -250,14 +302,21 @@
       <div class="card">
         <h3>🎤 Voice &amp; Video Lounge <span class="beta">BETA</span></h3>
         <p class="muted">Real peer-to-peer voice &amp; video through your browser. Camera and mic stay between you and the pack — nothing is recorded. First visit, your browser will ask permission.</p>
+        <p class="lounge-mood" id="loungeMood"></p>
         <div class="lounge-controls">
           <button class="btn primary" id="loungeJoin">Join the lounge</button>
           <button class="btn ghost" id="loungeLeave" hidden>Leave</button>
+          <button class="btn ghost small" id="emberBurstBtn">✨ Stoke the fire</button>
           <span class="muted" id="loungeStatus"></span>
         </div>
         <div class="presence-bar" id="loungePresence"><span class="muted">No one is hanging out yet — be the first to light the fire. 🔥</span></div>
-        <div class="lounge-stage">
+        <div class="lounge-stage" id="loungeStage">
           <div class="campfire" aria-hidden="true">🔥</div>
+          <div class="lounge-empty" id="loungeEmpty">
+            <div class="le-fire">🔥</div>
+            <p><b>The fire's lit — pull up a log.</b><br>
+            <span class="muted">The clearing is quiet for now. Join the lounge, and the pack will wander in.</span></p>
+          </div>
           <div class="video-grid" id="videoGrid">
             <div class="video-tile" id="localTile" hidden>
               <video id="localVideo" autoplay muted playsinline></video>
@@ -361,7 +420,16 @@
 
 <footer>
   <p>🐺 Vantahowl — built for the pack. One pack. One howl. 🌕</p>
+  <p class="footer-strip">🔗 <a href="https://vantahowl.onrender.com/">vantahowl.onrender.com</a> · 🎮 Game Night Saturdays 8 PM CT</p>
 </footer>
+
+<button class="new-posts-pill" id="newPostsPill" hidden>✨ New posts ↓</button>
+<button class="back-top" id="backTop" hidden aria-label="Back to top">⬆</button>
+<div class="lightbox" id="lightbox" hidden>
+  <button class="lightbox-x" id="lightboxClose" aria-label="Close">✕</button>
+  <img id="lightboxImg" alt="post image, enlarged">
+</div>
+<div class="quick-card" id="quickCard" hidden></div>
 
 <!-- AUTH MODAL -->
 <div class="modal" id="authModal" hidden>
@@ -391,6 +459,6 @@
 <div id="toasts"></div>
 
 <script src="/socket.io/socket.io.js"></script>
-<script src="/app.js?v=forest1"></script>
+<script src="/app.js?v=forest2"></script>
 </body>
 </html>
