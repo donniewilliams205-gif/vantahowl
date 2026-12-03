@@ -148,6 +148,11 @@ function authorHtml(a) {
   const cv = $('#stars'), ctx = cv.getContext('2d');
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
   let pts = [], embers = [], flies = [], snow = [], fallLeaves = [];
+  /* livelier sky pack: smoke wisps, bat flights, shooting embers.
+     All of it scales with the same ambience setting (skyAmb, set in size())
+     and freezes under prefers-reduced-motion like everything else here. */
+  let smoke = [], bats = [], skyAmb = 'low';
+  let meteor = null, nextBatAt = 9000 + Math.random() * 14000, nextMeteorAt = 5000 + Math.random() * 9000;
   /* seasons: the background follows the real-world season (visitor's local
      date, northern hemisphere, meteorological seasons). Winter Dec–Feb,
      Spring Mar–May, Summer Jun–Aug, Autumn Sep–Nov. Published as
@@ -170,19 +175,24 @@ function authorHtml(a) {
     /* (1) ember/firefly density follows the ambience setting */
     let amb = 'low';
     try { amb = localStorage.getItem('vh_ambience') || 'low'; } catch (e) { /* private mode */ }
-    const eCount = Math.round((amb === 'off' ? 0 : amb === 'high' ? 52 : 26) * (season === 'summer' ? 1.4 : season === 'winter' ? .7 : 1));
-    const fCount = Math.round((amb === 'off' ? 0 : amb === 'high' ? 13 : 7) * (season === 'winter' ? .5 : 1));
+    skyAmb = amb;
+    /* counts bumped ~+40% for a livelier sky, still capped for phones */
+    const eCount = Math.round((amb === 'off' ? 0 : amb === 'high' ? 72 : 37) * (season === 'summer' ? 1.4 : season === 'winter' ? .7 : 1));
+    const fCount = Math.round((amb === 'off' ? 0 : amb === 'high' ? 18 : 10) * (season === 'winter' ? .5 : 1));
     /* keep phones smooth: scale the heavier layers down on small screens */
     const scale = cv.width < 720 ? .55 : 1;
-    const lCount = Math.round((amb === 'off' ? 8 : amb === 'high' ? 26 : 15) * scale * (season === 'autumn' ? 1.3 : season === 'winter' ? .35 : season === 'summer' ? .6 : 1));
-    const sCount = !winter || amb === 'off' ? 0 : Math.round((amb === 'high' ? 85 : 45) * scale);
+    const lCount = Math.round((amb === 'off' ? 10 : amb === 'high' ? 34 : 20) * scale * (season === 'autumn' ? 1.3 : season === 'winter' ? .35 : season === 'summer' ? .6 : 1));
+    const sCount = !winter || amb === 'off' ? 0 : Math.round((amb === 'high' ? 118 : 63) * scale);
+    /* smoke wisps hugging the forest floor: none when ambience is off */
+    const smCount = amb === 'off' ? 0 : amb === 'high' ? 5 : 3;
+    smoke = Array.from({ length: smCount }, (_, i) => ({ fx: (i + .5) / Math.max(smCount, 1) + (Math.random() - .5) * .18, yOff: Math.random() * .09, r: .24 + Math.random() * .2, v: (Math.random() * .008 + .004) * (Math.random() < .5 ? -1 : 1), p: Math.random() * Math.PI * 2 }));
     pts = Array.from({ length: season === 'summer' ? 190 : season === 'winter' ? 155 : season === 'spring' ? 120 : 140 }, () => ({ x: Math.random() * cv.width, y: Math.random() * cv.height, r: Math.random() * 1.4 + .3, p: Math.random() * Math.PI * 2 }));
-    embers = Array.from({ length: eCount }, () => ({ x: Math.random() * cv.width, y: cv.height * .55 + Math.random() * cv.height * .45, r: Math.random() * 1.8 + .7, s: Math.random() * .35 + .12, drift: Math.random() * Math.PI * 2 }));
-    flies = Array.from({ length: fCount }, () => ({ x: Math.random() * cv.width, y: cv.height * .35 + Math.random() * cv.height * .55, r: Math.random() * 1.6 + .9, p: Math.random() * Math.PI * 2, vx: (Math.random() - .5) * .18, vy: (Math.random() - .5) * .12 }));
+    embers = Array.from({ length: eCount }, () => ({ x: Math.random() * cv.width, y: cv.height * .55 + Math.random() * cv.height * .45, r: Math.random() * 1.8 + .7, s: Math.random() * .35 + .12, drift: Math.random() * Math.PI * 2, fl: Math.random() * Math.PI * 2, fls: .5 + Math.random() * .9 }));
+    flies = Array.from({ length: fCount }, () => ({ x: Math.random() * cv.width, y: cv.height * .35 + Math.random() * cv.height * .55, r: Math.random() * 1.6 + .9, p: Math.random() * Math.PI * 2, ang: Math.random() * Math.PI * 2, spd: Math.random() * .14 + .08, turn: Math.random() * Math.PI * 2 }));
     /* ember-leaves: crimson leaves tumbling down through the whole forest */
-    fallLeaves = Array.from({ length: lCount }, () => ({ x: Math.random() * cv.width, y: Math.random() * cv.height, r: Math.random() * 3.4 + 2.2, s: Math.random() * .55 + .3, p: Math.random() * Math.PI * 2, rot: Math.random() * Math.PI, hue: Math.random() }));
+    fallLeaves = Array.from({ length: lCount }, () => ({ x: Math.random() * cv.width, y: Math.random() * cv.height, r: Math.random() * 3.4 + 2.2, s: Math.random() * .55 + .3, p: Math.random() * Math.PI * 2, rot: Math.random() * Math.PI, hue: Math.random(), tmb: .6 + Math.random() * 1.1 }));
     /* winter snow, blended in with the embers and fireflies — never replacing them */
-    snow = Array.from({ length: sCount }, () => ({ x: Math.random() * cv.width, y: Math.random() * cv.height, r: Math.random() * 1.9 + .7, s: Math.random() * .7 + .35, p: Math.random() * Math.PI * 2 }));
+    snow = Array.from({ length: sCount }, () => ({ x: Math.random() * cv.width, y: Math.random() * cv.height, r: Math.random() * 1.9 + .7, s: Math.random() * .7 + .35, p: Math.random() * Math.PI * 2, amp: .5 + Math.random() * 1.1 }));
   }
   window.__skyResize = size;
   size(); addEventListener('resize', size);
@@ -194,50 +204,132 @@ function authorHtml(a) {
       ctx.fillStyle = '#e8e4da';
       ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, 7); ctx.fill();
     }
-    /* embers drifting up off the forest floor */
+    /* smoke wisps: big soft blobs crawling along the forest floor */
+    const SMOKE_RGB = { winter: '168,188,225', spring: '196,84,116', summer: '255,96,44', autumn: '206,96,44' }[season];
+    for (const w of smoke) {
+      const wx = w.fx * cv.width, wy = cv.height * (.93 - w.yOff) + Math.sin(t / 5200 + w.p) * 9;
+      const wr = w.r * cv.width * (.92 + .1 * Math.sin(t / 6100 + w.p * 2));
+      const g = ctx.createRadialGradient(wx, wy, 0, wx, wy, wr);
+      g.addColorStop(0, 'rgba(' + SMOKE_RGB + ',' + (.055 + .025 * Math.sin(t / 4300 + w.p)) + ')');
+      g.addColorStop(1, 'rgba(' + SMOKE_RGB + ',0)');
+      ctx.globalAlpha = 1; ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(wx, wy, wr, 0, 7); ctx.fill();
+      if (!reduced) {
+        w.fx += w.v / 100;
+        if (w.fx > 1.25) w.fx = -.25; if (w.fx < -.25) w.fx = 1.25;
+      }
+    }
+    /* bats: small dark wings crossing the upper sky now and then.
+       In winter they're mostly hibernating — rare, lone flights only. */
+    if (!reduced && skyAmb !== 'off' && t >= nextBatAt) {
+      nextBatAt = t + 15000 + Math.random() * 20000;
+      if (season !== 'winter' || Math.random() < .3) {
+        const dir = Math.random() < .5 ? 1 : -1;
+        const n = season === 'winter' ? 1 : 2 + Math.floor(Math.random() * 3);
+        const baseY = cv.height * (.06 + Math.random() * .2);
+        for (let i = 0; i < n; i++) {
+          bats.push({ x: dir > 0 ? -30 - i * 46 : cv.width + 30 + i * 46, y: baseY + (Math.random() - .5) * 44 + i * 9, dir, v: (1.1 + Math.random() * 1.1), w: 9 + Math.random() * 6, p: Math.random() * Math.PI * 2, bob: Math.random() * Math.PI * 2 });
+        }
+      }
+    }
+    for (let i = bats.length - 1; i >= 0; i--) {
+      const b = bats[i];
+      const flap = Math.sin(t / 85 + b.p) * .65;
+      const by = b.y + Math.sin(t / 480 + b.bob) * 5;
+      ctx.save();
+      ctx.translate(b.x, by);
+      ctx.scale(b.dir, 1);
+      ctx.globalAlpha = .88;
+      ctx.fillStyle = '#0a0305';
+      ctx.strokeStyle = 'rgba(255,70,90,.28)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(-b.w, -flap * b.w * .8);
+      ctx.quadraticCurveTo(-b.w * .45, -b.w * .55 - flap * b.w * .5, 0, -1);
+      ctx.quadraticCurveTo(b.w * .45, -b.w * .55 - flap * b.w * .5, b.w, -flap * b.w * .8);
+      ctx.quadraticCurveTo(b.w * .4, b.w * .28, 0, b.w * .3);
+      ctx.quadraticCurveTo(-b.w * .4, b.w * .28, -b.w, -flap * b.w * .8);
+      ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.ellipse(0, 0, b.w * .3, b.w * .2, 0, 0, 7); ctx.fill();
+      ctx.restore();
+      if (!reduced) {
+        b.x += b.dir * b.v;
+        if (b.x < -70 || b.x > cv.width + 70) bats.splice(i, 1);
+      }
+    }
+    /* shooting embers: a fast crimson-gold streak, every so often */
+    if (!reduced && skyAmb !== 'off' && !meteor && t >= nextMeteorAt) {
+      const dir = Math.random() < .5 ? 1 : -1;
+      meteor = { x: cv.width * (.15 + Math.random() * .7), y: cv.height * (.04 + Math.random() * .16), vx: dir * (5.5 + Math.random() * 3.5), vy: 2.6 + Math.random() * 2.2, born: t };
+      nextMeteorAt = t + 8000 + Math.random() * 12000;
+    }
+    if (meteor) {
+      const fade = Math.max(0, 1 - (t - meteor.born) / 1100);
+      const tx = meteor.x - meteor.vx * 13, ty = meteor.y - meteor.vy * 13;
+      const g = ctx.createLinearGradient(meteor.x, meteor.y, tx, ty);
+      g.addColorStop(0, 'rgba(255,217,160,' + .95 * fade + ')');
+      g.addColorStop(.35, 'rgba(255,110,50,' + .65 * fade + ')');
+      g.addColorStop(1, 'rgba(255,18,38,0)');
+      ctx.globalAlpha = 1; ctx.strokeStyle = g; ctx.lineWidth = 2.2; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(meteor.x, meteor.y); ctx.lineTo(tx, ty); ctx.stroke();
+      ctx.globalAlpha = .9 * fade; ctx.fillStyle = '#ffe9c4';
+      ctx.beginPath(); ctx.arc(meteor.x, meteor.y, 1.9, 0, 7); ctx.fill();
+      if (!reduced) {
+        meteor.x += meteor.vx; meteor.y += meteor.vy;
+        if (fade <= 0 || meteor.x < -80 || meteor.x > cv.width + 80 || meteor.y > cv.height * .6) meteor = null;
+      } else meteor = null;
+    }
+    ctx.globalAlpha = 1;
+    /* embers drifting up off the forest floor — flickering, swaying */
     for (const e of embers) {
-      ctx.globalAlpha = .35 + .3 * Math.sin(t / 700 + e.drift);
+      ctx.globalAlpha = (.3 + .3 * Math.sin(t / 700 + e.drift)) * (.55 + .45 * Math.sin(t / (130 / e.fls) + e.fl));
       ctx.fillStyle = '#ff3b1f';
       ctx.beginPath(); ctx.arc(e.x, e.y, e.r, 0, 7); ctx.fill();
       if (!reduced) {
-        e.y -= e.s; e.x += Math.sin(t / 1600 + e.drift) * .18;
+        e.y -= e.s; e.x += Math.sin(t / 900 + e.drift) * .34 + Math.sin(t / 260 + e.fl) * .07;
         if (e.y < cv.height * .3) { e.y = cv.height + 6; e.x = Math.random() * cv.width; }
       }
     }
-    /* fireflies wandering the tree line */
+    /* fireflies wandering the tree line — smooth wandering turns now */
     for (const f of flies) {
       const glow = .25 + .55 * Math.max(0, Math.sin(t / 1300 + f.p));
       ctx.globalAlpha = glow;
       ctx.fillStyle = FLY_COLOR;
       ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, 7); ctx.fill();
       if (!reduced) {
-        f.x += f.vx + Math.sin(t / 2100 + f.p) * .12;
-        f.y += f.vy + Math.cos(t / 1700 + f.p) * .1;
+        f.ang += Math.sin(t / 1600 + f.turn) * .045 + (Math.random() - .5) * .02;
+        /* steer gently back toward the band when near an edge */
+        if (f.x < cv.width * .06) f.ang += .06; if (f.x > cv.width * .94) f.ang -= .06;
+        if (f.y < cv.height * .3) f.ang += (Math.PI / 2 - f.ang) * .03;
+        if (f.y > cv.height * .92) f.ang += (-Math.PI / 2 - f.ang) * .03;
+        f.x += Math.cos(f.ang) * f.spd + Math.sin(t / 2100 + f.p) * .08;
+        f.y += Math.sin(f.ang) * f.spd * .7 + Math.cos(t / 1700 + f.p) * .07;
         if (f.x < -8) f.x = cv.width + 8; if (f.x > cv.width + 8) f.x = -8;
         if (f.y < cv.height * .25) f.y = cv.height * .25; if (f.y > cv.height + 8) f.y = cv.height * .5;
       }
     }
-    /* ember-leaves tumbling down, swaying as they fall */
+    /* ember-leaves tumbling down, swaying and flipping as they fall */
     for (const l of fallLeaves) {
       ctx.save();
       ctx.translate(l.x, l.y);
       ctx.rotate(l.rot);
+      ctx.scale(.3 + .7 * Math.abs(Math.sin(t / (430 / l.tmb) + l.p)), 1);
       ctx.globalAlpha = .5 + .3 * Math.sin(t / 800 + l.p);
       ctx.fillStyle = l.hue < .55 ? LEAF_COLORS[0] : l.hue < .85 ? LEAF_COLORS[1] : LEAF_COLORS[2];
       ctx.beginPath(); ctx.ellipse(0, 0, l.r, l.r * .55, 0, 0, 7); ctx.fill();
       ctx.restore();
       if (!reduced) {
-        l.y += l.s; l.x += Math.sin(t / 1500 + l.p) * .45; l.rot += .008 + l.s * .01;
+        l.y += l.s; l.x += Math.sin(t / 1300 + l.p) * .6; l.rot += .008 + l.s * .01;
         if (l.y > cv.height + 10) { l.y = -10; l.x = Math.random() * cv.width; }
       }
     }
-    /* winter snow drifting down through the firelight */
+    /* winter snow drifting down through the firelight, swaying wide */
     for (const s of snow) {
       ctx.globalAlpha = .35 + .35 * Math.sin(t / 1100 + s.p);
       ctx.fillStyle = '#f4f7ff';
       ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, 7); ctx.fill();
       if (!reduced) {
-        s.y += s.s; s.x += Math.sin(t / 1900 + s.p) * .3;
+        s.y += s.s; s.x += Math.sin(t / 1700 + s.p) * .55 * s.amp;
         if (s.y > cv.height + 6) { s.y = -6; s.x = Math.random() * cv.width; }
       }
     }
