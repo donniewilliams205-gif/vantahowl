@@ -189,8 +189,9 @@ function authorHtml(a) {
   /* livelier sky pack: smoke wisps, bat flights, shooting embers.
      All of it scales with the same ambience setting (skyAmb, set in size())
      and freezes under prefers-reduced-motion like everything else here. */
-  let smoke = [], bats = [], skyAmb = 'low';
+  let smoke = [], bats = [], flocks = [], skyAmb = 'low';
   let meteor = null, nextBatAt = 9000 + Math.random() * 14000, nextMeteorAt = 5000 + Math.random() * 9000;
+  let nextFlockAt = 12000 + Math.random() * 16000;
   /* seasons: the background follows the real-world season (visitor's local
      date, northern hemisphere, meteorological seasons). Winter Dec–Feb,
      Spring Mar–May, Summer Jun–Aug, Autumn Sep–Nov. Published as
@@ -293,6 +294,44 @@ function authorHtml(a) {
       if (!reduced) {
         b.x += b.dir * b.v;
         if (b.x < -70 || b.x > cv.width + 70) bats.splice(i, 1);
+      }
+    }
+    /* bird flocks: a loose V of small silhouettes crossing high and
+       slow every ~25–50s — slower and higher than the bats. Winter
+       flocks are bigger geese in a tighter V, heading south. */
+    if (!reduced && skyAmb !== 'off' && t >= nextFlockAt) {
+      nextFlockAt = t + 25000 + Math.random() * 25000;
+      const dir = Math.random() < .5 ? 1 : -1;
+      const n = 5 + Math.floor(Math.random() * 5);
+      const baseY = cv.height * (.05 + Math.random() * .17);
+      const spd = winter ? .55 + Math.random() * .25 : .7 + Math.random() * .4;
+      const wing = winter ? 13 : 8 + Math.random() * 3;
+      const gap = winter ? 30 : 24;
+      const sx = dir > 0 ? -60 : cv.width + 60;
+      for (let i = 0; i < n; i++) {
+        const j = Math.ceil(i / 2), side = i === 0 ? 0 : (i % 2 ? 1 : -1);
+        flocks.push({ x: sx - dir * j * gap + (Math.random() - .5) * 8, y: baseY + j * (winter ? 12 : 10) + side * 5 + (Math.random() - .5) * 6, dir, v: spd * (.92 + Math.random() * .16), w: wing * (.9 + Math.random() * .2), p: Math.random() * Math.PI * 2, bob: Math.random() * Math.PI * 2 });
+      }
+    }
+    for (let i = flocks.length - 1; i >= 0; i--) {
+      const b = flocks[i];
+      const by = b.y + Math.sin(t / 700 + b.bob) * 4;
+      const wy = Math.sin(t / 150 + b.p) * b.w * .55;
+      ctx.save();
+      ctx.translate(b.x, by);
+      ctx.globalAlpha = .78;
+      ctx.strokeStyle = '#0a0305';
+      ctx.lineWidth = 1.7;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-b.w, wy);
+      ctx.quadraticCurveTo(-b.w * .4, -b.w * .35, 0, 0);
+      ctx.quadraticCurveTo(b.w * .4, -b.w * .35, b.w, wy);
+      ctx.stroke();
+      ctx.restore();
+      if (!reduced) {
+        b.x += b.dir * b.v;
+        if (b.x < -90 || b.x > cv.width + 90) flocks.splice(i, 1);
       }
     }
     /* shooting embers: a fast crimson-gold streak, every so often */

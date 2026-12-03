@@ -16,11 +16,11 @@
 <meta name="twitter:image" content="https://vantahowl.onrender.com/wolf-banner.jpg">
 <meta name="twitter:title" content="Vantahowl — Where the Pack Lives">
 <meta name="twitter:description" content="The community home of Bludhound420 and the pack — channels, clips, live chat, a voice & video lounge, quests and Game Night Saturdays 8 PM CT. 🐺🌕">
-<link rel="icon" type="image/webp" href="/wolf.webp?v=forest11">
+<link rel="icon" type="image/webp" href="/wolf.webp?v=forest12">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Metal+Mania&family=Cinzel:wght@700;900&family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/style.css?v=forest11">
+<link rel="stylesheet" href="/style.css?v=forest12">
 </head>
 <body>
 <canvas id="stars"></canvas>
@@ -28,11 +28,141 @@
 <div class="mist mist-a" aria-hidden="true"></div>
 <div class="mist mist-b" aria-hidden="true"></div>
 <div class="tod-tint" aria-hidden="true"></div>
-<div class="forest-line" aria-hidden="true"><span class="wolf-eyes"><i></i><i></i></span></div>
+<div class="forest-line" aria-hidden="true"><svg class="scene" viewBox="0 0 1440 260" preserveAspectRatio="xMidYMax slice" focusable="false">
+  <defs>
+    <path id="pine" d="M-3,0 V-12 L-19,-10 L-7,-24 L-21,-22 L-8,-37 L-23,-35 L-9,-51 L-19,-50 L-5,-64 L-13,-66 L0,-86 L13,-66 L5,-64 L19,-50 L9,-51 L23,-35 L8,-37 L21,-22 L7,-24 L19,-10 L3,-12 V0 Z"/>
+    <path id="owlbody" d="M-11,0 C-13,-12 -12,-24 -8,-29 L-6,-34 L-3,-30 C-1,-31 1,-31 3,-30 L6,-34 L8,-29 C12,-24 13,-12 11,0 Z"/>
+    <radialGradient id="fireGlowGrad" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#ff7828" stop-opacity=".55"/>
+      <stop offset="55%" stop-color="#e1062c" stop-opacity=".18"/>
+      <stop offset="100%" stop-color="#e1062c" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <!-- far ridge + cliffs silhouette -->
+  <path fill="#0d0809" d="M0,150 L120,96 L240,128 L360,84 L520,120 L680,78 L840,116 L1000,88 L1160,124 L1300,92 L1440,126 L1440,260 L0,260 Z"/>
+  <path fill="none" stroke="rgba(225,6,44,.16)" stroke-width="2" d="M0,150 L120,96 L240,128 L360,84 L520,120 L680,78 L840,116 L1000,88 L1160,124 L1300,92 L1440,126"/>
+
+  <!-- left cliff formation -->
+  <path fill="#141013" d="M0,260 L0,64 L46,48 L150,38 L236,44 L268,58 L252,96 L262,140 L238,178 L246,260 Z"/>
+  <path fill="#1f181c" opacity=".55" d="M20,72 L92,54 L70,124 L28,152 Z"/>
+  <path fill="#1f181c" opacity=".45" d="M150,52 L228,54 L198,122 L158,112 Z"/>
+  <path fill="none" stroke="#050304" stroke-width="2" opacity=".6" d="M96,60 L84,110 L96,160 M196,58 L206,104 L192,150"/>
+  <path fill="none" stroke="rgba(255,70,90,.22)" stroke-width="2" d="M0,64 L46,48 L150,38 L236,44 L268,58"/>
+  <path class="snowcap" d="M0,64 L46,48 L150,38 L236,44 L268,58 L260,72 L228,56 L148,52 L50,60 L0,76 Z"/>
+  <use href="#pine" class="pine pine-cliff" transform="translate(186,40) scale(.45)"/>
+  <!-- owl on the cliff top -->
+  <g class="owl owl-cliff" transform="translate(118,44) scale(.6)">
+    <use href="#owlbody" class="owl-body"/>
+    <g class="owl-eyes-blink"><circle class="owl-eye" cx="-4.5" cy="-20" r="2.1"/><circle class="owl-eye" cx="4.5" cy="-20" r="2.1"/></g>
+  </g>
+
+  <!-- right rock outcrop -->
+  <path fill="#100b0d" d="M1150,260 L1178,190 L1210,168 L1290,164 L1352,178 L1380,206 L1392,260 Z"/>
+  <path fill="#1c1418" opacity=".5" d="M1216,176 L1284,172 L1300,214 L1240,220 Z"/>
+  <path class="snowcap" d="M1210,168 L1290,164 L1352,178 L1346,188 L1288,176 L1216,180 Z"/>
+
+  <!-- mid pine band -->
+  <use href="#pine" class="pine pine-mid" transform="translate(60,240) scale(1)"/>
+  <use href="#pine" class="pine pine-mid" transform="translate(120,238) scale(.8)"/>
+  <use href="#pine" class="pine pine-mid" transform="translate(480,240) scale(.75)"/>
+  <use href="#pine" class="pine pine-mid" transform="translate(520,240) scale(1.2)"/>
+  <use href="#pine" class="pine pine-accent" transform="translate(560,240) scale(.9)"/>
+  <use href="#pine" class="pine pine-mid" transform="translate(640,240) scale(1.25)"/>
+  <use href="#pine" class="pine pine-mid" transform="translate(700,240) scale(.85)"/>
+  <use href="#pine" class="pine pine-mid" transform="translate(905,240) scale(1.15)"/>
+  <use href="#pine" class="pine pine-mid" transform="translate(960,240) scale(.9)"/>
+  <use href="#pine" class="pine pine-accent" transform="translate(985,240) scale(.7)"/>
+  <use href="#pine" class="pine pine-mid" transform="translate(1330,242) scale(1)"/>
+  <path class="snowcap" d="M512,146 L520,132 L528,146 L520,142 Z"/>
+  <path class="snowcap" d="M631,140 L640,124 L649,140 L640,136 Z"/>
+  <path class="snowcap" d="M897,152 L905,138 L913,152 L905,148 Z"/>
+  <!-- owl on a mid pine, right of center -->
+  <g class="owl" transform="translate(918,178) scale(.55)">
+    <use href="#owlbody" class="owl-body"/>
+    <g class="owl-eyes-blink owl-eyes-b"><circle class="owl-eye" cx="-4.5" cy="-20" r="2.1"/><circle class="owl-eye" cx="4.5" cy="-20" r="2.1"/></g>
+  </g>
+
+  <!-- cabin A (mid-left clearing) -->
+  <g class="cabin" transform="translate(356,224)">
+    <rect x="70" y="-76" width="12" height="22" fill="#171114"/>
+    <circle class="puff puff-1" cx="76" cy="-84" r="6"/>
+    <circle class="puff puff-2" cx="76" cy="-84" r="8"/>
+    <circle class="puff puff-3" cx="76" cy="-84" r="10"/>
+    <rect x="0" y="-52" width="96" height="52" fill="#120a06"/>
+    <path d="M2,-44 H94 M2,-36 H94 M2,-28 H94 M2,-20 H94 M2,-12 H94" stroke="#241408" stroke-width="2"/>
+    <polygon points="-8,-52 48,-78 104,-52" fill="#0a0505"/>
+    <polygon class="snowcap" points="-8,-52 48,-78 104,-52 94,-52 48,-69 2,-52"/>
+    <rect class="cabin-window" x="14" y="-38" width="18" height="18"/>
+    <path d="M23,-38 V-20 M14,-29 H32" stroke="#120a06" stroke-width="2"/>
+    <rect x="58" y="-30" width="18" height="30" fill="#0a0503"/>
+  </g>
+
+  <!-- cabin B (smaller, farther right) + owl on its roof -->
+  <g class="cabin" transform="translate(1062,228) scale(.7)">
+    <rect x="70" y="-76" width="12" height="22" fill="#171114"/>
+    <circle class="puff puff-2" cx="76" cy="-84" r="8"/>
+    <circle class="puff puff-3" cx="76" cy="-84" r="10"/>
+    <rect x="0" y="-52" width="96" height="52" fill="#100806"/>
+    <path d="M2,-44 H94 M2,-36 H94 M2,-28 H94 M2,-20 H94 M2,-12 H94" stroke="#201106" stroke-width="2"/>
+    <polygon points="-8,-52 48,-78 104,-52" fill="#090505"/>
+    <polygon class="snowcap" points="-8,-52 48,-78 104,-52 94,-52 48,-69 2,-52"/>
+    <rect class="cabin-window" x="14" y="-38" width="18" height="18"/>
+    <path d="M23,-38 V-20 M14,-29 H32" stroke="#100806" stroke-width="2"/>
+    <rect x="58" y="-30" width="18" height="30" fill="#090503"/>
+  </g>
+  <g class="owl owl-tilt" transform="translate(1108,180) scale(.5)">
+    <use href="#owlbody" class="owl-body"/>
+    <g class="owl-eyes-blink owl-eyes-c"><circle class="owl-eye" cx="-4.5" cy="-20" r="2.1"/><circle class="owl-eye" cx="4.5" cy="-20" r="2.1"/></g>
+  </g>
+
+  <!-- campfire A, clearing left of cabin A -->
+  <g class="campfire" transform="translate(322,236)">
+    <ellipse class="fire-glow" cx="0" cy="2" rx="32" ry="9" fill="url(#fireGlowGrad)"/>
+    <ellipse cx="-16" cy="2" rx="4.5" ry="2.8" fill="#2a2226"/><ellipse cx="-8" cy="5" rx="4.5" ry="2.8" fill="#241d21"/>
+    <ellipse cx="0" cy="6" rx="4.5" ry="2.8" fill="#2a2226"/><ellipse cx="9" cy="5" rx="4.5" ry="2.8" fill="#241d21"/>
+    <ellipse cx="17" cy="2" rx="4.5" ry="2.8" fill="#2a2226"/><ellipse cx="-13" cy="-1" rx="4" ry="2.4" fill="#1e181c"/>
+    <ellipse cx="14" cy="-1" rx="4" ry="2.4" fill="#1e181c"/>
+    <rect x="-13" y="-4" width="26" height="5" rx="2" fill="#2a1608" transform="rotate(14)"/>
+    <rect x="-13" y="-6" width="26" height="5" rx="2" fill="#201006" transform="rotate(-12)"/>
+    <path class="flame flame-outer" d="M0,0 C-8,-7 -9,-16 0,-30 C9,-16 8,-7 0,0 Z"/>
+    <path class="flame flame-mid" d="M0,0 C-6,-5 -6,-12 0,-21 C6,-12 6,-5 0,0 Z"/>
+    <path class="flame flame-core" d="M0,0 C-3.5,-3 -4,-8 0,-13 C4,-8 3.5,-3 0,0 Z"/>
+    <circle class="spark spark-1" cx="-3" cy="-16" r="1.5"/>
+    <circle class="spark spark-2" cx="3" cy="-20" r="1.3"/>
+    <circle class="spark spark-3" cx="0" cy="-25" r="1.6"/>
+  </g>
+
+  <!-- near ground -->
+  <path fill="#020202" d="M0,242 Q240,232 480,240 T960,238 T1440,240 L1440,260 L0,260 Z"/>
+  <use href="#pine" class="pine pine-near" transform="translate(210,262) scale(1.35)"/>
+  <use href="#pine" class="pine pine-near" transform="translate(1235,262) scale(1.3)"/>
+
+  <!-- campfire B, center clearing on the near ground -->
+  <g class="campfire" transform="translate(742,248) scale(1.15)">
+    <ellipse class="fire-glow" cx="0" cy="2" rx="32" ry="9" fill="url(#fireGlowGrad)"/>
+    <ellipse cx="-16" cy="2" rx="4.5" ry="2.8" fill="#2a2226"/><ellipse cx="-8" cy="5" rx="4.5" ry="2.8" fill="#241d21"/>
+    <ellipse cx="0" cy="6" rx="4.5" ry="2.8" fill="#2a2226"/><ellipse cx="9" cy="5" rx="4.5" ry="2.8" fill="#241d21"/>
+    <ellipse cx="17" cy="2" rx="4.5" ry="2.8" fill="#2a2226"/><ellipse cx="-13" cy="-1" rx="4" ry="2.4" fill="#1e181c"/>
+    <ellipse cx="14" cy="-1" rx="4" ry="2.4" fill="#1e181c"/>
+    <rect x="-13" y="-4" width="26" height="5" rx="2" fill="#2a1608" transform="rotate(14)"/>
+    <rect x="-13" y="-6" width="26" height="5" rx="2" fill="#201006" transform="rotate(-12)"/>
+    <path class="flame flame-outer" d="M0,0 C-8,-7 -9,-16 0,-30 C9,-16 8,-7 0,0 Z"/>
+    <path class="flame flame-mid" d="M0,0 C-6,-5 -6,-12 0,-21 C6,-12 6,-5 0,0 Z"/>
+    <path class="flame flame-core" d="M0,0 C-3.5,-3 -4,-8 0,-13 C4,-8 3.5,-3 0,0 Z"/>
+    <circle class="spark spark-2" cx="-3" cy="-16" r="1.5"/>
+    <circle class="spark spark-3" cx="3" cy="-20" r="1.3"/>
+    <circle class="spark spark-1" cx="0" cy="-25" r="1.6"/>
+  </g>
+
+  <!-- big framing pines at the edges -->
+  <use href="#pine" class="pine pine-near" transform="translate(-6,264) scale(2.1)"/>
+  <use href="#pine" class="pine pine-near" transform="translate(1432,264) scale(1.9)"/>
+</svg><span class="wolf-eyes"><i></i><i></i></span></div>
 
 <header class="topbar">
   <div class="brand">
-    <img class="brand-wolf" src="/wolf.webp?v=forest11" alt="Vantahowl wolf">
+    <img class="brand-wolf" src="/wolf.webp?v=forest12" alt="Vantahowl wolf">
     <span class="brand-name" id="brandName">VANTAHOWL</span>
   </div>
   <div class="top-actions">
@@ -58,7 +188,7 @@
     <span class="leaf l7"></span>
   </div>
   <div class="hero-inner">
-    <div class="hero-wolf"><img src="/wolf.webp?v=forest11" alt="The Vantahowl wolf — Bludhound420's hellhound howling at the blood moon"></div>
+    <div class="hero-wolf"><img src="/wolf.webp?v=forest12" alt="The Vantahowl wolf — Bludhound420's hellhound howling at the blood moon"></div>
     <h1 id="heroTitle">VANTAHOWL</h1>
     <p class="tagline">ONE PACK. ONE HOWL.</p>
     <p class="announcement" id="announcement"></p>
@@ -518,6 +648,6 @@
 <div id="toasts"></div>
 
 <script src="/socket.io/socket.io.js"></script>
-<script src="/app.js?v=forest11"></script>
+<script src="/app.js?v=forest12"></script>
 </body>
 </html>

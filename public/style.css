@@ -40,11 +40,10 @@ body {
 }
 #stars { position: fixed; inset: 0; z-index: 0; pointer-events: none; }
 .forest-line {
-  position: fixed; left: 0; right: 0; bottom: 0; height: 170px; z-index: 0;
-  pointer-events: none; opacity: .55;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='140' viewBox='0 0 180 140'%3E%3Cg fill='%23040805'%3E%3Cpath d='M30 140V96H18l14-22H22l16-26 16 26H44l14 22H46v44z'/%3E%3Cpath d='M112 140V104h-9l11-18h-8l13-22 13 22h-8l11 18h-9v36z'/%3E%3Cpath d='M162 140V112h-7l9-14h-6l10-16 10 16h-6l9 14h-7v28z'/%3E%3C/g%3E%3C/svg%3E");
-  background-repeat: repeat-x; background-size: auto 100%; background-position: bottom center;
+  position: fixed; left: 0; right: 0; bottom: 0; height: 250px; z-index: 0;
+  pointer-events: none; opacity: .62;
 }
+.forest-line .scene { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .topbar, .hero, .layout, footer { position: relative; z-index: 1; }
 
 .topbar {
@@ -534,7 +533,7 @@ footer { text-align: center; color: var(--muted); padding: 26px 10px 60px; font-
   .hero::before { left: 0; }
   .hero::after { right: 0; }
   #feedList.gallery { grid-template-columns: 1fr; }
-  .forest-line { height: 110px; }
+  .forest-line { height: 140px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
@@ -900,7 +899,7 @@ body[data-tod="night"] .moon { box-shadow: 0 0 110px 40px rgba(255, 205, 92, .38
   background:
     linear-gradient(180deg, rgba(5, 0, 2, .62), rgba(5, 5, 5, .38) 46%, rgba(5, 5, 5, .88) 88%, #050505),
     radial-gradient(720px 340px at 50% 0%, rgba(255, 18, 38, .30), transparent 65%),
-    url("/wolf-banner.jpg?v=forest11") center 18% / cover no-repeat,
+    url("/wolf-banner.jpg?v=forest12") center 18% / cover no-repeat,
     #050505;
 }
 /* gate pillars become gothic ruin stone, cracked and crimson-lit */
@@ -1139,7 +1138,7 @@ footer { font-weight: 600; text-transform: uppercase; letter-spacing: 1.6px; fon
   content: ""; position: absolute; inset: 0; z-index: 0;
   background:
     linear-gradient(100deg, rgba(5, 2, 3, .58), rgba(5, 2, 3, .82) 62%, rgba(5, 2, 3, .92)),
-    url("/wolf-banner.jpg?v=forest11") center 30% / cover no-repeat;
+    url("/wolf-banner.jpg?v=forest12") center 30% / cover no-repeat;
 }
 .channel-banner > * { position: relative; z-index: 1; }
 
@@ -1360,4 +1359,91 @@ body[data-season="autumn"] .season-caption { color: rgba(255, 205, 150, .88); te
 }
 @media (max-width: 720px) {
   .wolf-eyes { display: none; }
+}
+
+
+/* ============================================================
+   EPIC FOREST SCENE — layered SVG landscape inside .forest-line:
+   cliff + ridge far layer, detailed mid pines, log cabins with
+   smoking chimneys, flickering campfires, blinking owls, and a
+   near ground with framing pines. Seasonal tints ride the
+   existing body[data-season]; the global reduced-motion rule
+   flattens every animation below.
+   ============================================================ */
+.forest-line .pine-mid { fill: #081008; }
+.forest-line .pine-accent { fill: #0a0d08; }
+.forest-line .pine-near { fill: #020302; }
+.forest-line .pine-cliff { fill: #0a0d0a; }
+
+/* snow caps exist in the SVG but only show in winter */
+.forest-line .snowcap { fill: #dfe8f5; opacity: 0; transition: opacity 1.2s ease; }
+body[data-season="winter"] .forest-line .snowcap { opacity: .88; }
+/* spring: the mid band greens up a touch */
+body[data-season="spring"] .forest-line .pine-mid { fill: #0a1407; }
+body[data-season="spring"] .forest-line .pine-accent { fill: #0d1508; }
+/* autumn: accent pines go rusty */
+body[data-season="autumn"] .forest-line .pine-accent { fill: #38190a; }
+/* summer: fires burn brightest */
+body[data-season="summer"] .forest-line .fire-glow { opacity: .9; }
+
+/* cabin windows: warm light, barely-there flicker */
+.forest-line .cabin-window { fill: #ffb35c; animation: window-flicker 3.4s ease-in-out infinite; }
+@keyframes window-flicker {
+  0%, 100% { opacity: 1; }
+  42% { opacity: .82; }
+  58% { opacity: .95; }
+  74% { opacity: .86; }
+}
+/* chimney smoke: soft puffs rising, swelling, fading */
+.forest-line .puff { fill: #cfd6dd; opacity: 0; transform-box: fill-box; transform-origin: center; animation: smoke-rise 6.5s linear infinite; }
+.forest-line .puff-2 { animation-delay: 2.2s; }
+.forest-line .puff-3 { animation-delay: 4.3s; }
+@keyframes smoke-rise {
+  0% { transform: translate(0, 0) scale(.65); opacity: 0; }
+  22% { opacity: .32; }
+  100% { transform: translate(11px, -48px) scale(1.55); opacity: 0; }
+}
+/* campfire flames: layered teardrops flickering from the base */
+.forest-line .flame { transform-box: fill-box; transform-origin: 50% 100%; }
+.forest-line .flame-outer { fill: #e1062c; opacity: .88; animation: flame-flick .52s ease-in-out infinite alternate; }
+.forest-line .flame-mid { fill: #ff7a2e; animation: flame-flick .38s ease-in-out infinite alternate-reverse; }
+.forest-line .flame-core { fill: #ffc46b; animation: flame-flick .3s ease-in-out infinite alternate; }
+@keyframes flame-flick {
+  from { transform: scaleY(1) skewX(-1.6deg); }
+  to { transform: scaleY(1.13) skewX(2.2deg); }
+}
+.forest-line .fire-glow { opacity: .6; animation: glow-pulse 2.6s ease-in-out infinite; }
+@keyframes glow-pulse {
+  0%, 100% { opacity: .5; }
+  50% { opacity: .78; }
+}
+/* sparks lifting off the fires */
+.forest-line .spark { fill: #ffb35c; opacity: 0; transform-box: fill-box; animation: spark-rise 2.8s linear infinite; }
+.forest-line .spark-2 { animation-delay: .9s; }
+.forest-line .spark-3 { animation-delay: 1.8s; }
+@keyframes spark-rise {
+  0% { transform: translate(0, 0); opacity: 0; }
+  18% { opacity: .95; }
+  100% { transform: translate(4px, -32px); opacity: 0; }
+}
+/* owls: amber eyes, long blink cycles, one slow head tilt */
+.forest-line .owl-body { fill: #0d0705; }
+.forest-line .owl-eye { fill: #ffc46b; filter: drop-shadow(0 0 3px rgba(255, 150, 50, .85)); }
+.forest-line .owl-eyes-blink { transform-box: fill-box; transform-origin: center; animation: owl-blink 11s linear infinite; }
+.forest-line .owl-eyes-b { animation-duration: 17s; animation-delay: -6s; }
+.forest-line .owl-eyes-c { animation-duration: 23s; animation-delay: -13s; }
+@keyframes owl-blink {
+  0%, 61%, 65%, 100% { transform: scaleY(1); }
+  63% { transform: scaleY(.08); }
+}
+.forest-line .owl-tilt { transform-box: fill-box; transform-origin: 50% 85%; animation: owl-tilt 21s ease-in-out infinite; }
+@keyframes owl-tilt {
+  0%, 38% { transform: rotate(0deg); }
+  44%, 52% { transform: rotate(-9deg); }
+  58% { transform: rotate(0deg); }
+  76%, 82% { transform: rotate(7deg); }
+  88%, 100% { transform: rotate(0deg); }
+}
+@media (max-width: 720px) {
+  .forest-line .owl-cliff { display: none; }
 }
