@@ -615,6 +615,45 @@ async function main() {
     check('other fields survive avatar clear', profAfter.data.user.bio === patched.data.user.bio &&
       profAfter.data.user.platform === 'PC');
   });
+  await test('profile expansion: TikTok/X links + gaming IDs', async () => {
+    const gamertags = {
+      steam: 'luna_wolf', xbox: 'LunaWolf420', psn: 'luna-wolf_99',
+      nintendo: 'SW-1234-5678-9012', epic: 'LunaWolf', discord: 'luna.wolf#0420',
+    };
+    const patched = await alice.patch('/api/me', {
+      links: { tiktok: 'https://tiktok.com/@luna.wolf', x: 'https://x.com/lunawolf' },
+      gamertags,
+    });
+    check('expansion patch ok', patched.status === 200, JSON.stringify(patched.data));
+    check('patch returns tiktok + x links', patched.data.user.links.tiktok === 'https://tiktok.com/@luna.wolf' &&
+      patched.data.user.links.x === 'https://x.com/lunawolf');
+    check('patch returns gamertags', patched.data.user.gamertags.steam === 'luna_wolf' &&
+      patched.data.user.gamertags.xbox === 'LunaWolf420' && patched.data.user.gamertags.psn === 'luna-wolf_99' &&
+      patched.data.user.gamertags.nintendo === 'SW-1234-5678-9012' && patched.data.user.gamertags.epic === 'LunaWolf' &&
+      patched.data.user.gamertags.discord === 'luna.wolf#0420');
+    const me = await alice.get('/api/me');
+    check('/api/me reads back gamertags + new links', me.data.user.gamertags.xbox === 'LunaWolf420' &&
+      me.data.user.gamertags.nintendo === 'SW-1234-5678-9012' && me.data.user.links.tiktok === 'https://tiktok.com/@luna.wolf');
+    const prof = await bob.get('/api/users/' + alice.userId);
+    check('public profile carries gamertags + tiktok/x', prof.data.user.gamertags.psn === 'luna-wolf_99' &&
+      prof.data.user.gamertags.epic === 'LunaWolf' && prof.data.user.gamertags.discord === 'luna.wolf#0420' &&
+      prof.data.user.links.x === 'https://x.com/lunawolf');
+    check('earlier links survive expansion', prof.data.user.links.kick === 'https://kick.com/luna_wolf' &&
+      prof.data.user.links.instagram === 'https://instagram.com/luna.wolf');
+    const badTiktok = await alice.patch('/api/me', { links: { tiktok: 'http://tiktok.com/@luna.wolf' } });
+    check('non-https tiktok link rejected (400)', badTiktok.status === 400);
+    const badTag = await alice.patch('/api/me', { gamertags: { steam: '<script>alert(1)</script>' } });
+    check('gamertag with HTML rejected (400)', badTag.status === 400);
+    const badTag2 = await alice.patch('/api/me', { gamertags: { discord: 'https://discord.gg/luna' } });
+    check('gamertag with URL rejected (400)', badTag2.status === 400);
+    const still = await alice.get('/api/me');
+    check('rejected patches left gamertags untouched', still.data.user.gamertags.steam === 'luna_wolf' &&
+      still.data.user.gamertags.discord === 'luna.wolf#0420' && still.data.user.links.tiktok === 'https://tiktok.com/@luna.wolf');
+    const cleared = await alice.patch('/api/me', { gamertags: { epic: '' } });
+    check('clearing one gamertag ok', cleared.status === 200 && cleared.data.user.gamertags.epic === '');
+    check('other gamertags survive clear', cleared.data.user.gamertags.steam === 'luna_wolf' &&
+      cleared.data.user.gamertags.nintendo === 'SW-1234-5678-9012' && cleared.data.user.links.x === 'https://x.com/lunawolf');
+  });
   await test('login streak is tracked and returned', async () => {
     const c = new Client();
     const r = await c.post('/api/login', { username: 'luna_wolf', password: 'moonlight99' });

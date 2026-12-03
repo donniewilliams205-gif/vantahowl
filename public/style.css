@@ -471,6 +471,19 @@ footer { text-align: center; color: var(--muted); padding: 26px 10px 60px; font-
   border-radius: 999px; padding: 5px 12px; font-size: 13px; font-weight: 700; text-decoration: none;
 }
 .social-link:hover { border-color: var(--gold); color: var(--gold); box-shadow: 0 0 12px rgba(216, 211, 200, .25); }
+.gamertags { margin: 10px 0; border-top: 1px dashed var(--line); }
+.gamertags-title { margin: 8px 0 2px; font-size: 14px; color: var(--gold); }
+.gamertag {
+  display: flex; align-items: center; gap: 12px; width: 100%; padding: 6px 2px;
+  background: none; border: none; border-bottom: 1px dashed var(--line);
+  color: var(--text); font: inherit; font-size: 14px; text-align: left; cursor: pointer;
+}
+.gamertag .pd-label { color: var(--muted); font-weight: 600; white-space: nowrap; }
+.gamertag .gamertag-id { margin-left: auto; font-weight: 600; word-break: break-all; }
+.gamertag .gamertag-copy { opacity: .55; font-size: 12px; }
+.gamertag:hover .gamertag-id { color: var(--gold); }
+.gamertag:hover .gamertag-copy { opacity: 1; }
+.gamertag:active .gamertag-id { color: var(--crimson-bright, #ff1226); }
 .profile-avatar-edit { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 10px 0; }
 .bio-count { text-align: right; font-size: 12px; margin: 2px 0 6px; }
 .profile-links-edit { border: 1px solid var(--line); border-radius: 10px; margin: 12px 0; padding: 6px 12px 10px; }
@@ -868,7 +881,7 @@ body[data-tod="night"] .moon { box-shadow: 0 0 110px 40px rgba(255, 205, 92, .38
   background:
     linear-gradient(180deg, rgba(5, 0, 2, .62), rgba(5, 5, 5, .38) 46%, rgba(5, 5, 5, .88) 88%, #050505),
     radial-gradient(720px 340px at 50% 0%, rgba(255, 18, 38, .30), transparent 65%),
-    url("/wolf-banner.jpg?v=forest9") center 18% / cover no-repeat,
+    url("/wolf-banner.jpg?v=forest10") center 18% / cover no-repeat,
     #050505;
 }
 /* gate pillars become gothic ruin stone, cracked and crimson-lit */
@@ -1107,7 +1120,7 @@ footer { font-weight: 600; text-transform: uppercase; letter-spacing: 1.6px; fon
   content: ""; position: absolute; inset: 0; z-index: 0;
   background:
     linear-gradient(100deg, rgba(5, 2, 3, .58), rgba(5, 2, 3, .82) 62%, rgba(5, 2, 3, .92)),
-    url("/wolf-banner.jpg?v=forest9") center 30% / cover no-repeat;
+    url("/wolf-banner.jpg?v=forest10") center 30% / cover no-repeat;
 }
 .channel-banner > * { position: relative; z-index: 1; }
 

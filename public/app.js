@@ -117,13 +117,51 @@ function avatarHtml(a, sizeClass) {
   const bg = a && a.accent ? esc(a.accent) : '#E1062C';
   return '<span class="' + cls + ' avatar-fallback"' + uid + ' style="background:' + bg + '">' + initial + '</span>';
 }
-const LINK_LABELS = { kick: '🟢 Kick', youtube: '▶️ YouTube', twitch: '🟣 Twitch', instagram: '📸 Instagram' };
+const LINK_LABELS = { kick: '🟢 Kick', youtube: '▶️ YouTube', twitch: '🟣 Twitch', instagram: '📸 Instagram', tiktok: '🎵 TikTok', x: '✖️ X' };
 function socialLinksHtml(u) {
   if (!u || !u.links) return '';
   const items = Object.keys(LINK_LABELS).filter((k) => u.links[k]);
   if (!items.length) return '';
   return '<div class="social-links">' + items.map((k) =>
     '<a class="social-link" href="' + esc(u.links[k]) + '" target="_blank" rel="noopener">' + LINK_LABELS[k] + '</a>').join('') + '</div>';
+}
+const GAMERTAG_LABELS = { steam: '🎮 Steam', xbox: '🟢 Xbox', psn: '🔵 PlayStation', nintendo: '🔴 Nintendo', epic: '⚫ Epic', discord: '💬 Discord' };
+function gamertagsHtml(u) {
+  if (!u || !u.gamertags) return '';
+  const items = Object.keys(GAMERTAG_LABELS).filter((k) => u.gamertags[k]);
+  if (!items.length) return '';
+  return '<div class="gamertags"><h4 class="gamertags-title">🎮 Gaming IDs — tap to copy</h4>' + items.map((k) =>
+    '<button type="button" class="gamertag" data-gamertag="' + esc(u.gamertags[k]) + '" data-gamertag-label="' + esc(GAMERTAG_LABELS[k]) + '">' +
+    '<span class="pd-label">' + GAMERTAG_LABELS[k] + '</span>' +
+    '<span class="gamertag-id">' + esc(u.gamertags[k]) + '</span>' +
+    '<span class="gamertag-copy" aria-hidden="true">📋</span></button>').join('') + '</div>';
+}
+async function copyGamertag(label, value) {
+  const done = () => toast('📋 Copied ' + label + ' ID: ' + value);
+  try {
+    await navigator.clipboard.writeText(value);
+    done();
+    return;
+  } catch (e) { /* clipboard blocked — fall back below */ }
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = value;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    ta.remove();
+    done();
+  } catch (e) {
+    toast(label + ' ID: ' + value);
+  }
+}
+function bindGamertagCopy(root) {
+  if (!root || !root.querySelectorAll) return;
+  root.querySelectorAll('[data-gamertag]').forEach((b) => {
+    b.onclick = () => copyGamertag(b.dataset.gamertagLabel, b.dataset.gamertag);
+  });
 }
 function profileDetailsHtml(u) {
   const rows = [];
@@ -1496,6 +1534,15 @@ function initProfileEdit() {
   $('#peLinkYoutube').value = links.youtube || '';
   $('#peLinkTwitch').value = links.twitch || '';
   $('#peLinkInstagram').value = links.instagram || '';
+  $('#peLinkTiktok').value = links.tiktok || '';
+  $('#peLinkX').value = links.x || '';
+  const tags = state.me.gamertags || {};
+  $('#peTagSteam').value = tags.steam || '';
+  $('#peTagXbox').value = tags.xbox || '';
+  $('#peTagPsn').value = tags.psn || '';
+  $('#peTagNintendo').value = tags.nintendo || '';
+  $('#peTagEpic').value = tags.epic || '';
+  $('#peTagDiscord').value = tags.discord || '';
   $('#pePlaying').value = state.me.nowPlaying || '';
   $('#peAccent').value = state.me.accent || '#E1062C';
   state.avatarUrl = state.me.avatar || '';
@@ -1543,6 +1590,12 @@ $('#peSave').addEventListener('click', async () => {
         links: {
           kick: $('#peLinkKick').value, youtube: $('#peLinkYoutube').value,
           twitch: $('#peLinkTwitch').value, instagram: $('#peLinkInstagram').value,
+          tiktok: $('#peLinkTiktok').value, x: $('#peLinkX').value,
+        },
+        gamertags: {
+          steam: $('#peTagSteam').value, xbox: $('#peTagXbox').value,
+          psn: $('#peTagPsn').value, nintendo: $('#peTagNintendo').value,
+          epic: $('#peTagEpic').value, discord: $('#peTagDiscord').value,
         },
         nowPlaying: $('#pePlaying').value, accent: $('#peAccent').value,
         banner: state.bannerUrl, avatar: state.avatarUrl,
@@ -1748,6 +1801,7 @@ async function showProfile(userId) {
       (u.bio ? '<p class="profile-bio">' + esc(u.bio) + '</p>' : '') +
       profileDetailsHtml(u) +
       socialLinksHtml(u) +
+      gamertagsHtml(u) +
       (u.nowPlaying ? '<p class="now-playing-big">🎮 Now playing: ' + esc(u.nowPlaying) + '</p>' : '') +
       (u.nickname ? '<p class="muted">🏷️ Pack nickname: <b class="nickname">"' + esc(u.nickname) + '"</b>' + (u.nicknameEquipped ? '' : ' (not equipped)') + '</p>' : '') +
       (u.createdAt ? '<p class="member-since">🐺 Pack member since ' + new Date(u.createdAt).toLocaleDateString([], { month: 'long', year: 'numeric' }) + '</p>' : '') +
@@ -1759,6 +1813,7 @@ async function showProfile(userId) {
         '<button class="btn gold small" id="kudosBtn">🌟 Kudos (' + (state.me.kudosLeft != null ? state.me.kudosLeft : 3) + ' left)</button>' +
         state.gifts.map((g) => '<button class="gift-btn" data-direct-gift="' + g.emoji + '" data-user="' + u.id + '">' + g.emoji + ' ' + g.price + '🪙</button>').join('') +
         '<button class="btn ghost small" id="blockBtn">🚫 Block</button></div>' : '');
+    bindGamertagCopy($('#profileBody'));
     $$('#profileBody [data-direct-gift]').forEach((b) => b.onclick = async () => {
       try {
         const d = await api('/api/gifts', { method: 'POST', body: { gift: b.dataset.directGift, toUserId: b.dataset.user } });
@@ -2252,10 +2307,12 @@ async function showQuickCard(userId, x, y) {
       (u.bio ? '<p class="profile-bio qc-bio">' + esc(u.bio) + '</p>' : '') +
       profileDetailsHtml(u) +
       socialLinksHtml(u) +
+      gamertagsHtml(u) +
       (u.nowPlaying ? '<p class="now-playing-big">🎮 ' + esc(u.nowPlaying) + '</p>' : '') +
       (u.createdAt ? '<p class="member-since">🐺 Pack member since ' + new Date(u.createdAt).toLocaleDateString([], { month: 'long', year: 'numeric' }) + '</p>' : '') +
       '<p class="muted tiny">🏅 ' + (u.badges ? u.badges.length : 0) + ' badges · 🌟 ' + (u.kudosReceived || 0) + ' kudos</p>' +
       (state.me && !isSelf ? '<div class="qc-actions"><button class="btn primary small" id="qcProfile">Profile</button><button class="btn ghost small" id="qcMsg">✉️ Message</button></div>' : '');
+    bindGamertagCopy(quickCard);
     quickCard.style.left = Math.min(x, innerWidth - 284) + 'px';
     quickCard.style.top = Math.min(y + 14, innerHeight - 240) + 'px';
     quickCard.hidden = false;

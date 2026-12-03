@@ -136,6 +136,12 @@ function publicUser(u, viewer) {
     links: {
       kick: (u.links && u.links.kick) || '', youtube: (u.links && u.links.youtube) || '',
       twitch: (u.links && u.links.twitch) || '', instagram: (u.links && u.links.instagram) || '',
+      tiktok: (u.links && u.links.tiktok) || '', x: (u.links && u.links.x) || '',
+    },
+    gamertags: {
+      steam: (u.gamertags && u.gamertags.steam) || '', xbox: (u.gamertags && u.gamertags.xbox) || '',
+      psn: (u.gamertags && u.gamertags.psn) || '', nintendo: (u.gamertags && u.gamertags.nintendo) || '',
+      epic: (u.gamertags && u.gamertags.epic) || '', discord: (u.gamertags && u.gamertags.discord) || '',
     },
     kudosReceived: (u.stats && u.stats.kudosReceived) || 0,
     createdAt: u.createdAt,
@@ -185,7 +191,8 @@ const SYSTEM_AUTHOR = {
   rank: { id: 'alpha', name: 'Alpha', icon: '🌕', next: null }, badges: [],
   statusLine: '', accent: '#FFB020', banner: '', nowPlaying: '', createdAt: 0,
   avatar: '', bio: '', pronouns: '', location: '', favoriteGame: '', platform: '',
-  links: { kick: '', youtube: '', twitch: '', instagram: '' },
+  links: { kick: '', youtube: '', twitch: '', instagram: '', tiktok: '', x: '' },
+  gamertags: { steam: '', xbox: '', psn: '', nintendo: '', epic: '', discord: '' },
 };
 function authorFor(authorId, viewer) {
   if (authorId === 'system') return SYSTEM_AUTHOR;
@@ -565,6 +572,23 @@ app.patch('/api/me', requireAuth, (req, res) => {
         return res.status(400).json({ error: 'Social links must be https:// URLs of 200 characters or less.' });
       }
       u.links[key] = value;
+    }
+  }
+  if ('gamertags' in req.body) {
+    if (!req.body.gamertags || typeof req.body.gamertags !== 'object' || Array.isArray(req.body.gamertags)) {
+      return res.status(400).json({ error: 'Gaming IDs must be an object.' });
+    }
+    for (const key of game.GAMERTAG_KEYS) {
+      if (!(key in req.body.gamertags)) continue;
+      const raw = req.body.gamertags[key];
+      if (typeof raw !== 'string') return res.status(400).json({ error: 'Gaming IDs must be text.' });
+      const value = raw.trim();
+      if (value === '') { u.gamertags[key] = ''; continue; }
+      // Handles/friend codes only: letters, numbers, spaces and . _ - # — no HTML, no URLs.
+      if (value.length > 40 || !/^[A-Za-z0-9 ._\-#]+$/.test(value)) {
+        return res.status(400).json({ error: 'Gaming IDs can only use letters, numbers, spaces and . _ - # (40 characters or less).' });
+      }
+      u.gamertags[key] = value;
     }
   }
   if ('banner' in req.body) {
