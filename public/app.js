@@ -156,7 +156,7 @@ function authorHtml(a) {
     let amb = 'low';
     try { amb = localStorage.getItem('vh_ambience') || 'low'; } catch (e) { /* private mode */ }
     const eCount = amb === 'off' ? 0 : amb === 'high' ? 52 : 26;
-    const fCount = amb === 'off' ? 0 : amb === 'high' ? 30 : 16;
+    const fCount = amb === 'off' ? 0 : amb === 'high' ? 13 : 7;
     /* keep phones smooth: scale the heavier layers down on small screens */
     const scale = cv.width < 720 ? .55 : 1;
     const lCount = Math.round((amb === 'off' ? 8 : amb === 'high' ? 26 : 15) * scale);
@@ -176,13 +176,13 @@ function authorHtml(a) {
     ctx.clearRect(0, 0, cv.width, cv.height);
     for (const s of pts) {
       ctx.globalAlpha = .35 + .35 * Math.sin(t / 900 + s.p);
-      ctx.fillStyle = '#ffe9b0';
+      ctx.fillStyle = '#e8e4da';
       ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, 7); ctx.fill();
     }
     /* embers drifting up off the forest floor */
     for (const e of embers) {
       ctx.globalAlpha = .35 + .3 * Math.sin(t / 700 + e.drift);
-      ctx.fillStyle = '#ff8a3c';
+      ctx.fillStyle = '#ff3b1f';
       ctx.beginPath(); ctx.arc(e.x, e.y, e.r, 0, 7); ctx.fill();
       if (!reduced) {
         e.y -= e.s; e.x += Math.sin(t / 1600 + e.drift) * .18;
@@ -193,7 +193,7 @@ function authorHtml(a) {
     for (const f of flies) {
       const glow = .25 + .55 * Math.max(0, Math.sin(t / 1300 + f.p));
       ctx.globalAlpha = glow;
-      ctx.fillStyle = '#cfe07a';
+      ctx.fillStyle = '#ff4a33';
       ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, 7); ctx.fill();
       if (!reduced) {
         f.x += f.vx + Math.sin(t / 2100 + f.p) * .12;
@@ -208,7 +208,7 @@ function authorHtml(a) {
       ctx.translate(l.x, l.y);
       ctx.rotate(l.rot);
       ctx.globalAlpha = .5 + .3 * Math.sin(t / 800 + l.p);
-      ctx.fillStyle = l.hue < .6 ? '#e1062c' : l.hue < .85 ? '#ff5a3c' : '#ff8a3c';
+      ctx.fillStyle = l.hue < .6 ? '#e1062c' : l.hue < .85 ? '#ff2e3c' : '#ff1226';
       ctx.beginPath(); ctx.ellipse(0, 0, l.r, l.r * .55, 0, 0, 7); ctx.fill();
       ctx.restore();
       if (!reduced) {
