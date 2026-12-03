@@ -276,6 +276,38 @@ async function main() {
     aliceSocket.emit('lounge:leave');
     bobSocket.emit('lounge:leave');
   });
+  await test('lounge join modes: voice reported in peers, default join is video', async () => {
+    /* Bob settles in voice-only first. */
+    const bobPeersP = waitEvent(bobSocket, 'lounge:peers', null);
+    bobSocket.emit('lounge:join', { mode: 'voice' });
+    const bobPeers = await bobPeersP;
+    check('voice joiner receives peers list', !!bobPeers && Array.isArray(bobPeers.peers));
+    /* Alice joins with NO payload — Bob's peer-joined must carry her as video (default). */
+    const bobSeesAliceP = waitEvent(bobSocket, 'lounge:peer-joined', (d) => d.username === 'luna_wolf');
+    const alicePeersP = waitEvent(aliceSocket, 'lounge:peers', (d) => d.peers.some((p) => p.username === 'rex_hound'));
+    aliceSocket.emit('lounge:join');
+    const bobSeesAlice = await bobSeesAliceP;
+    check('default join reported as video mode', bobSeesAlice.mode === 'video', JSON.stringify(bobSeesAlice));
+    const alicePeers = await alicePeersP;
+    const bobEntry = alicePeers.peers.find((p) => p.username === 'rex_hound');
+    check('voice joiner appears in peers list with mode voice', !!bobEntry && bobEntry.mode === 'voice', JSON.stringify(bobEntry));
+    /* Signaling still relays between a voice and a video peer. */
+    const offerEvt = waitEvent(aliceSocket, 'rtc:offer', (d) => d.from === bobSocket.id);
+    bobSocket.emit('rtc:offer', { to: aliceSocket.id, sdp: { type: 'offer', sdp: 'fake-voice-offer' } });
+    const offer = await offerEvt;
+    check('offer relay still works across modes', offer.sdp.sdp === 'fake-voice-offer');
+    const iceEvt = waitEvent(bobSocket, 'rtc:ice', (d) => d.from === aliceSocket.id);
+    aliceSocket.emit('rtc:ice', { to: bobSocket.id, candidate: { candidate: 'candidate:2 1 udp 1 1.2.3.4 9 typ host' } });
+    const ice = await iceEvt;
+    check('ice relay still works across modes', ice.candidate.candidate.includes('candidate:2'));
+    /* Restart-request relay (answerer -> offerer) is wired. */
+    const restartEvt = waitEvent(bobSocket, 'rtc:restart-request', (d) => d.from === aliceSocket.id);
+    aliceSocket.emit('rtc:restart-request', { to: bobSocket.id });
+    const restart = await restartEvt;
+    check('restart-request relayed', !!restart && restart.from === aliceSocket.id);
+    aliceSocket.emit('lounge:leave');
+    bobSocket.emit('lounge:leave');
+  });
 
   /* ---------- economy ---------- */
   console.log('\n[economy]');

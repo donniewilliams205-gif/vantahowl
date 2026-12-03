@@ -1609,15 +1609,26 @@ $('#peSave').addEventListener('click', async () => {
 });
 
 /* ---------------- lounge (WebRTC mesh, BETA) ---------------- */
-const lounge = { joined: false, stream: null, pcs: new Map(), presence: new Map() };
+const lounge = { joined: false, stream: null, mode: null, muted: false, cameraOff: false, pcs: new Map(), presence: new Map() };
+/* Per-peer WebRTC bookkeeping: who offered, ICE candidates that arrived too
+   early, whether an ICE restart was already tried, disconnect grace timer. */
+const peerMeta = new Map();
+const LOUNGE_ICE = {
+  iceServers: [
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' },
+    { urls: 'stun:stun2.l.google.com:19302' },
+  ],
+};
+const modeIcon = (m) => (m === 'voice' ? '🎤' : '📹');
 
 /* Who's-around-the-campfire presence chips. */
 function renderLoungePresence() {
   const bar = $('#loungePresence');
   if (!bar) return;
   const folks = [];
-  if (lounge.joined) folks.push({ name: 'You', self: true, role: state.me ? state.me.role : 'member' });
-  for (const p of lounge.presence.values()) folks.push({ name: p.name, self: false, role: p.role });
+  if (lounge.joined) folks.push({ name: 'You', self: true, role: state.me ? state.me.role : 'member', mode: lounge.mode });
+  for (const p of lounge.presence.values()) folks.push({ name: p.name, self: false, role: p.role, mode: p.mode });
   /* (22) warm empty state while the clearing is quiet */
   const empty = $('#loungeEmpty');
   if (empty) empty.hidden = folks.length > 0;
@@ -1627,7 +1638,8 @@ function renderLoungePresence() {
   }
   bar.innerHTML = folks.map((p) =>
     '<span class="presence-chip' + (p.self ? ' self' : '') + (p.role === 'founder' ? ' founder' : '') + '"><span class="presence-ava">' +
-    esc((p.name || '?').trim().charAt(0).toUpperCase() || '?') + '</span>' + esc(p.name) + '</span>').join('');
+    esc((p.name || '?').trim().charAt(0).toUpperCase() || '?') + '</span>' + esc(p.name) +
+    (p.mode ? ' <span class="presence-mode" title="' + (p.mode === 'voice' ? 'Voice only' : 'Video') + '">' + modeIcon(p.mode) + '</span>' : '') + '</span>').join('');
 }
 
 /* Speaking glow: watch a stream's real audio level, light the tile while it's loud. */
@@ -1661,38 +1673,97 @@ function unwatchSpeaking(key) {
   speakingWatchers.delete(key);
 }
 
+/* ICE candidates that arrive before the remote description land in a
+   per-peer queue instead of being dropped; flushed right after
+   setRemoteDescription succeeds. */
+async function flushPendingIce(socketId) {
+  const pc = lounge.pcs.get(socketId);
+  const meta = peerMeta.get(socketId);
+  if (!pc || !meta) return;
+  const queued = meta.pendingIce.splice(0);
+  for (const c of queued) {
+    try { await pc.addIceCandidate(new RTCIceCandidate(c)); } catch (e) { /* stale candidate */ }
+  }
+}
+async function queueIce(socketId, candidate) {
+  const pc = lounge.pcs.get(socketId);
+  const meta = peerMeta.get(socketId);
+  if (!pc || !candidate) return;
+  if (pc.remoteDescription && pc.remoteDescription.type) {
+    try { await pc.addIceCandidate(new RTCIceCandidate(candidate)); } catch (e) { /* late candidate */ }
+  } else if (meta) {
+    meta.pendingIce.push(candidate);
+  }
+}
+/* One ICE restart attempt per peer: the original offerer re-offers with
+   iceRestart; the answerer asks the offerer to do it instead. */
+async function restartPeer(socketId) {
+  const pc = lounge.pcs.get(socketId);
+  const meta = peerMeta.get(socketId);
+  if (!pc || !meta || !state.socket) return;
+  if (meta.offered) {
+    try {
+      const offer = await pc.createOffer({ iceRestart: true });
+      await pc.setLocalDescription(offer);
+      state.socket.emit('rtc:offer', { to: socketId, sdp: offer });
+    } catch (e) { closePeer(socketId); }
+  } else {
+    state.socket.emit('rtc:restart-request', { to: socketId });
+  }
+}
+
 function initLoungeSocket(socket) {
   socket.on('lounge:peers', async (data) => {
-    $('#loungeStatus').textContent = data.peers.length ? 'In the lounge: ' + data.peers.map((p) => p.displayName).join(', ') : 'You are the first one here — the pack will follow.';
+    $('#loungeStatus').textContent = data.peers.length ? 'In the lounge: ' + data.peers.map((p) => p.displayName + ' ' + modeIcon(p.mode || 'video')).join(', ') : 'You are the first one here — the pack will follow.';
     lounge.presence.clear();
-    for (const p of data.peers) lounge.presence.set(p.socketId, { name: p.displayName, role: p.role });
+    for (const p of data.peers) lounge.presence.set(p.socketId, { name: p.displayName, role: p.role, mode: p.mode || 'video' });
     renderLoungePresence();
   });
   socket.on('lounge:peer-joined', async (peer) => {
-    lounge.presence.set(peer.socketId, { name: peer.displayName, role: peer.role });
+    lounge.presence.set(peer.socketId, { name: peer.displayName, role: peer.role, mode: peer.mode || 'video' });
     renderLoungePresence();
     if (!lounge.joined) return;
-    $('#loungeStatus').textContent = peer.displayName + ' padded in 🐾';
+    $('#loungeStatus').textContent = peer.displayName + ' padded in 🐾 ' + modeIcon(peer.mode || 'video');
     const pc = makePeer(peer.socketId, peer.displayName);
+    const meta = peerMeta.get(peer.socketId);
+    if (meta) meta.offered = true;
     const offer = await pc.createOffer();
     await pc.setLocalDescription(offer);
     state.socket.emit('rtc:offer', { to: peer.socketId, sdp: offer });
   });
   socket.on('rtc:offer', async (data) => {
     if (!lounge.joined) return;
-    const pc = makePeer(data.from, data.username || 'Packmate');
-    await pc.setRemoteDescription(new RTCSessionDescription(data.sdp));
-    const answer = await pc.createAnswer();
-    await pc.setLocalDescription(answer);
-    state.socket.emit('rtc:answer', { to: data.from, sdp: answer });
+    /* Reuse the existing peer connection when one is live — a fresh offer on
+       it is a renegotiation / ICE restart, not a new call. */
+    let pc = lounge.pcs.get(data.from);
+    if (!pc) pc = makePeer(data.from, data.username || 'Packmate');
+    const meta = peerMeta.get(data.from);
+    if (meta) meta.offered = false;
+    try {
+      await pc.setRemoteDescription(new RTCSessionDescription(data.sdp));
+      await flushPendingIce(data.from);
+      const answer = await pc.createAnswer();
+      await pc.setLocalDescription(answer);
+      state.socket.emit('rtc:answer', { to: data.from, sdp: answer });
+    } catch (e) { /* glare / restart race — the next offer settles it */ }
   });
   socket.on('rtc:answer', async (data) => {
     const pc = lounge.pcs.get(data.from);
-    if (pc) await pc.setRemoteDescription(new RTCSessionDescription(data.sdp));
+    if (!pc) return;
+    try {
+      await pc.setRemoteDescription(new RTCSessionDescription(data.sdp));
+      await flushPendingIce(data.from);
+    } catch (e) { /* stale answer */ }
   });
   socket.on('rtc:ice', async (data) => {
+    if (data.candidate) queueIce(data.from, data.candidate);
+  });
+  socket.on('rtc:restart-request', async (data) => {
     const pc = lounge.pcs.get(data.from);
-    if (pc && data.candidate) { try { await pc.addIceCandidate(new RTCIceCandidate(data.candidate)); } catch (e) { /* late candidate */ } }
+    const meta = peerMeta.get(data.from);
+    if (!pc || !meta || !meta.offered || meta.restartTried) return;
+    meta.restartTried = true;
+    restartPeer(data.from);
   });
   socket.on('lounge:peer-left', (data) => {
     lounge.presence.delete(data.socketId);
@@ -1702,56 +1773,209 @@ function initLoungeSocket(socket) {
 }
 function makePeer(socketId, name) {
   closePeer(socketId);
-  const pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
+  const pc = new RTCPeerConnection(LOUNGE_ICE);
+  const meta = { offered: false, pendingIce: [], restartTried: false, dcTimer: null };
+  peerMeta.set(socketId, meta);
   lounge.pcs.set(socketId, pc);
   if (lounge.stream) lounge.stream.getTracks().forEach((t) => pc.addTrack(t, lounge.stream));
   pc.onicecandidate = (ev) => { if (ev.candidate) state.socket.emit('rtc:ice', { to: socketId, candidate: ev.candidate }); };
   pc.ontrack = (ev) => {
     let tile = $('#tile-' + socketId);
+    const peerInfo = lounge.presence.get(socketId);
+    const dispName = (peerInfo && peerInfo.name) || name;
     if (!tile) {
       tile = document.createElement('div');
       tile.className = 'video-tile';
       tile.id = 'tile-' + socketId;
-      tile.innerHTML = '<video autoplay playsinline></video><span class="video-name">' + esc(name) + '</span>';
+      tile.innerHTML = '<video autoplay playsinline></video>' +
+        '<div class="video-placeholder">' + avatarHtml({ displayName: dispName }, 'avatar-lg') + '</div>' +
+        '<span class="video-mode-badge" hidden>🎤</span>' +
+        '<span class="video-name">' + esc(dispName) + '</span>';
       $('#videoGrid').appendChild(tile);
+      /* Voice-only peers start in placeholder mode — no black video box. */
+      if (peerInfo && peerInfo.mode === 'voice') {
+        tile.classList.add('voice-only');
+        tile.querySelector('.video-mode-badge').hidden = false;
+      }
     }
-    tile.querySelector('video').srcObject = ev.streams[0];
+    const stream = ev.streams[0];
+    const videoEl = tile.querySelector('video');
+    if (stream && videoEl.srcObject !== stream) videoEl.srcObject = stream;
     /* (23) the Founder's tile carries the gold treatment */
-    const peerInfo = lounge.presence.get(socketId);
     if (peerInfo && peerInfo.role === 'founder') tile.classList.add('founder');
-    if (!speakingWatchers.has(socketId)) watchSpeaking(socketId, ev.streams[0], tile);
+    const badge = tile.querySelector('.video-mode-badge');
+    if (ev.track.kind === 'video') {
+      tile.classList.remove('voice-only');
+      if (badge) badge.hidden = true;
+      /* Camera toggled off remotely reads as a muted/ended video track:
+         fall back to the avatar tile until frames flow again. */
+      ev.track.onmute = () => { tile.classList.add('voice-only'); if (badge) badge.hidden = false; };
+      ev.track.onunmute = () => { tile.classList.remove('voice-only'); if (badge) badge.hidden = true; };
+      ev.track.onended = () => { tile.classList.add('voice-only'); if (badge) badge.hidden = false; };
+    } else if (ev.track.kind === 'audio') {
+      /* Audio arrived and the stream carries no video at all → voice-only. */
+      if (stream && stream.getVideoTracks && !stream.getVideoTracks().length) {
+        tile.classList.add('voice-only');
+        if (badge) badge.hidden = false;
+      }
+    }
+    if (stream && !speakingWatchers.has(socketId)) watchSpeaking(socketId, stream, tile);
   };
-  pc.onconnectionstatechange = () => { if (['failed', 'closed', 'disconnected'].includes(pc.connectionState)) closePeer(socketId); };
+  pc.onconnectionstatechange = () => {
+    const st = pc.connectionState;
+    if (st === 'connected' || st === 'completed') {
+      meta.restartTried = false;
+      if (meta.dcTimer) { clearTimeout(meta.dcTimer); meta.dcTimer = null; }
+    } else if (st === 'disconnected') {
+      /* 'disconnected' is often a passing network hiccup — give it ~5s. */
+      if (!meta.dcTimer) {
+        meta.dcTimer = setTimeout(() => {
+          meta.dcTimer = null;
+          if (lounge.pcs.get(socketId) === pc &&
+              (pc.connectionState === 'disconnected' || pc.connectionState === 'failed')) {
+            closePeer(socketId);
+          }
+        }, 5000);
+      }
+    } else if (st === 'failed') {
+      if (meta.dcTimer) { clearTimeout(meta.dcTimer); meta.dcTimer = null; }
+      if (!meta.restartTried) {
+        meta.restartTried = true;
+        restartPeer(socketId);
+      } else {
+        closePeer(socketId);
+      }
+    } else if (st === 'closed') {
+      closePeer(socketId);
+    }
+  };
   return pc;
 }
 function closePeer(socketId) {
   unwatchSpeaking(socketId);
+  const meta = peerMeta.get(socketId);
+  if (meta) {
+    if (meta.dcTimer) clearTimeout(meta.dcTimer);
+    peerMeta.delete(socketId);
+  }
   const pc = lounge.pcs.get(socketId);
   if (pc) { try { pc.close(); } catch (e) { /* already closed */ } lounge.pcs.delete(socketId); }
   const tile = $('#tile-' + socketId);
   if (tile) tile.remove();
 }
-$('#loungeJoin').addEventListener('click', async () => {
+/* Friendly, specific getUserMedia failure messages. */
+function gumErrorToast(e, wantVideo) {
+  const name = e && e.name;
+  if (name === 'NotAllowedError' || name === 'SecurityError') {
+    return toast('🚫 Permission blocked — tap Allow when your browser asks for the mic/camera. If it never asked, tap the lock / site-settings icon in the address bar, allow mic & camera for this site, then try again.');
+  }
+  if (name === 'NotFoundError' || name === 'OverconstrainedError') {
+    return toast(wantVideo
+      ? '🔍 No camera or mic found on this device. If you have a mic, Join Voice Only will still get you in. 🎤'
+      : '🔍 No mic found on this device — plug one in (or unmute it in your system settings) and try again.');
+  }
+  if (name === 'NotReadableError' || name === 'AbortError') {
+    return toast('📵 Your camera/mic is busy in another app or tab right now. Close that, then try joining again.');
+  }
+  return toast('Camera/mic could not be started — check your browser permissions and try again.');
+}
+
+function showLocalPlaceholder() {
+  const ph = $('#localPlaceholder');
+  ph.innerHTML = avatarHtml(state.me, 'avatar-lg');
+  ph.hidden = false;
+  $('#localVideo').hidden = true;
+  $('#localModeBadge').hidden = false;
+  $('#localTile').classList.add('voice-only');
+}
+function showLocalVideo() {
+  $('#localPlaceholder').hidden = true;
+  $('#localVideo').hidden = false;
+  $('#localModeBadge').hidden = true;
+  $('#localTile').classList.remove('voice-only');
+}
+
+async function joinLounge(mode) {
   if (!state.me) return toast('Sign in to join the lounge.');
   if (!state.socket) return toast('Connecting… try again in a second.');
-  try {
-    lounge.stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: true });
-  } catch (e) {
-    return toast('Camera/mic permission is needed for the lounge.');
+  if (lounge.joined) return;
+  let stream = null;
+  let joinedMode = mode;
+  if (mode === 'video') {
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: true });
+    } catch (e1) {
+      /* Camera denied / missing / busy must not lock the pack member out:
+         fall back to mic-only so they can still hang out. */
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+        joinedMode = 'voice';
+        toast('📷 Camera didn\'t start — you\'re in voice-only instead. 🎤');
+      } catch (e2) {
+        return gumErrorToast(e2, true);
+      }
+    }
+  } else {
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+    } catch (e) {
+      return gumErrorToast(e, false);
+    }
   }
-  $('#localVideo').srcObject = lounge.stream;
+  if (!stream) return;
+  lounge.stream = stream;
+  lounge.mode = joinedMode;
+  lounge.muted = false;
+  lounge.cameraOff = false;
+  $('#localVideo').srcObject = joinedMode === 'video' ? stream : null;
   $('#localTile').hidden = false;
-  $('#localTile').classList.toggle('founder', !!(state.me && state.me.role === 'founder')); // (23)
+  $('#localTile').classList.toggle('founder', state.me.role === 'founder'); // (23)
+  if (joinedMode === 'video') showLocalVideo(); else showLocalPlaceholder();
   lounge.joined = true;
   $('#loungeJoin').hidden = true;
+  $('#loungeJoinVoice').hidden = true;
   $('#loungeLeave').hidden = false;
-  state.socket.emit('lounge:join');
-  $('#loungeStatus').textContent = 'You are in the lounge 🎤';
+  const muteBtn = $('#loungeMute');
+  muteBtn.hidden = false;
+  muteBtn.textContent = '🎤 Mute';
+  muteBtn.classList.remove('active-toggle');
+  const camBtn = $('#loungeCamera');
+  camBtn.hidden = joinedMode !== 'video';
+  camBtn.textContent = '📹 Camera Off';
+  camBtn.classList.remove('active-toggle');
+  state.socket.emit('lounge:join', { mode: joinedMode });
+  $('#loungeStatus').textContent = joinedMode === 'video' ? 'You are in the lounge 📹' : 'You are in the lounge — voice only 🎤';
   renderLoungePresence();
-  watchSpeaking('local', lounge.stream, $('#localTile'));
+  watchSpeaking('local', stream, $('#localTile'));
+}
+$('#loungeJoin').addEventListener('click', () => joinLounge('video'));
+$('#loungeJoinVoice').addEventListener('click', () => joinLounge('voice'));
+$('#loungeMute').addEventListener('click', () => {
+  if (!lounge.stream) return;
+  const track = lounge.stream.getAudioTracks()[0];
+  if (!track) return;
+  lounge.muted = !lounge.muted;
+  track.enabled = !lounge.muted;
+  const btn = $('#loungeMute');
+  btn.textContent = lounge.muted ? '🔇 Unmute' : '🎤 Mute';
+  btn.classList.toggle('active-toggle', lounge.muted);
+});
+$('#loungeCamera').addEventListener('click', () => {
+  if (!lounge.stream) return;
+  const track = lounge.stream.getVideoTracks()[0];
+  if (!track) return;
+  lounge.cameraOff = !lounge.cameraOff;
+  track.enabled = !lounge.cameraOff;
+  const btn = $('#loungeCamera');
+  btn.textContent = lounge.cameraOff ? '📷 Camera On' : '📹 Camera Off';
+  btn.classList.toggle('active-toggle', lounge.cameraOff);
+  if (lounge.cameraOff) showLocalPlaceholder(); else showLocalVideo();
 });
 $('#loungeLeave').addEventListener('click', () => {
   lounge.joined = false;
+  lounge.mode = null;
+  lounge.muted = false;
+  lounge.cameraOff = false;
   if (state.socket) state.socket.emit('lounge:leave');
   for (const id of [...lounge.pcs.keys()]) closePeer(id);
   unwatchSpeaking('local');
@@ -1760,9 +1984,16 @@ $('#loungeLeave').addEventListener('click', () => {
   lounge.stream = null;
   lounge.presence.clear();
   renderLoungePresence();
+  $('#localVideo').srcObject = null;
+  $('#localPlaceholder').hidden = true;
+  $('#localModeBadge').hidden = true;
+  $('#localTile').classList.remove('voice-only');
   $('#localTile').hidden = true;
   $('#loungeJoin').hidden = false;
+  $('#loungeJoinVoice').hidden = false;
   $('#loungeLeave').hidden = true;
+  $('#loungeMute').hidden = true;
+  $('#loungeCamera').hidden = true;
   $('#loungeStatus').textContent = '';
 });
 

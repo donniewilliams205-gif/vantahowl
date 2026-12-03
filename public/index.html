@@ -16,11 +16,11 @@
 <meta name="twitter:image" content="https://vantahowl.onrender.com/wolf-banner.jpg">
 <meta name="twitter:title" content="Vantahowl — Where the Pack Lives">
 <meta name="twitter:description" content="The community home of Bludhound420 and the pack — channels, clips, live chat, a voice & video lounge, quests and Game Night Saturdays 8 PM CT. 🐺🌕">
-<link rel="icon" type="image/webp" href="/wolf.webp?v=forest10">
+<link rel="icon" type="image/webp" href="/wolf.webp?v=forest11">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Metal+Mania&family=Cinzel:wght@700;900&family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/style.css?v=forest10">
+<link rel="stylesheet" href="/style.css?v=forest11">
 </head>
 <body>
 <canvas id="stars"></canvas>
@@ -32,7 +32,7 @@
 
 <header class="topbar">
   <div class="brand">
-    <img class="brand-wolf" src="/wolf.webp?v=forest10" alt="Vantahowl wolf">
+    <img class="brand-wolf" src="/wolf.webp?v=forest11" alt="Vantahowl wolf">
     <span class="brand-name" id="brandName">VANTAHOWL</span>
   </div>
   <div class="top-actions">
@@ -58,7 +58,7 @@
     <span class="leaf l7"></span>
   </div>
   <div class="hero-inner">
-    <div class="hero-wolf"><img src="/wolf.webp?v=forest10" alt="The Vantahowl wolf — Bludhound420's hellhound howling at the blood moon"></div>
+    <div class="hero-wolf"><img src="/wolf.webp?v=forest11" alt="The Vantahowl wolf — Bludhound420's hellhound howling at the blood moon"></div>
     <h1 id="heroTitle">VANTAHOWL</h1>
     <p class="tagline">ONE PACK. ONE HOWL.</p>
     <p class="announcement" id="announcement"></p>
@@ -354,9 +354,13 @@
       <div class="card">
         <h3>🎤 Voice &amp; Video Lounge <span class="beta">BETA</span></h3>
         <p class="muted">Real peer-to-peer voice &amp; video through your browser. Camera and mic stay between you and the pack — nothing is recorded. First visit, your browser will ask permission.</p>
+        <p class="muted" id="loungeHint">Your browser will ask for mic/camera permission — tap Allow. Nothing is recorded. No camera? Join voice-only instead. 🎤</p>
         <p class="lounge-mood" id="loungeMood"></p>
         <div class="lounge-controls">
-          <button class="btn primary" id="loungeJoin">Join the lounge</button>
+          <button class="btn primary" id="loungeJoin">📹 Join with Video</button>
+          <button class="btn primary" id="loungeJoinVoice">🎤 Join Voice Only</button>
+          <button class="btn ghost" id="loungeMute" hidden>🎤 Mute</button>
+          <button class="btn ghost" id="loungeCamera" hidden>📹 Camera Off</button>
           <button class="btn ghost" id="loungeLeave" hidden>Leave</button>
           <button class="btn ghost small" id="emberBurstBtn">✨ Stoke the fire</button>
           <button class="btn ghost small" id="fireSoundBtn" aria-pressed="false">🔇 Fire sounds</button>
@@ -373,6 +377,8 @@
           <div class="video-grid" id="videoGrid">
             <div class="video-tile" id="localTile" hidden>
               <video id="localVideo" autoplay muted playsinline></video>
+              <div class="video-placeholder" id="localPlaceholder" hidden></div>
+              <span class="video-mode-badge" id="localModeBadge" hidden>🎤</span>
               <span class="video-name">You</span>
             </div>
           </div>
@@ -512,6 +518,6 @@
 <div id="toasts"></div>
 
 <script src="/socket.io/socket.io.js"></script>
-<script src="/app.js?v=forest10"></script>
+<script src="/app.js?v=forest11"></script>
 </body>
 </html>

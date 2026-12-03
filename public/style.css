@@ -386,6 +386,25 @@ textarea { resize: vertical; }
 }
 .video-tile.speaking .video-name { color: var(--gold); }
 
+/* Voice-only / camera-off tiles: avatar placeholder instead of a black box. */
+.video-placeholder {
+  width: 100%; aspect-ratio: 4/3; display: flex; align-items: center; justify-content: center;
+  background:
+    radial-gradient(320px 180px at 50% 110%, rgba(255, 122, 60, .22), transparent 65%),
+    linear-gradient(180deg, #17100c, #0a0605);
+}
+.video-placeholder[hidden] { display: none; }
+.video-tile.voice-only video { display: none; }
+.video-mode-badge {
+  position: absolute; top: 8px; right: 8px; font-size: 13px; line-height: 1;
+  background: rgba(0,0,0,.65); padding: 4px 7px; border-radius: 999px;
+  border: 1px solid rgba(216, 211, 200, .25);
+}
+.presence-mode { font-size: 13px; }
+.lounge-controls .btn.active-toggle {
+  border-color: var(--crimson); background: rgba(225,6,44,.22); color: #fff;
+}
+
 .modal { position: fixed; inset: 0; background: rgba(0,0,0,.78); display: flex; align-items: center; justify-content: center; z-index: 50; }
 .modal[hidden] { display: none; }
 .modal-box { width: min(420px, 92vw); position: relative; }
@@ -881,7 +900,7 @@ body[data-tod="night"] .moon { box-shadow: 0 0 110px 40px rgba(255, 205, 92, .38
   background:
     linear-gradient(180deg, rgba(5, 0, 2, .62), rgba(5, 5, 5, .38) 46%, rgba(5, 5, 5, .88) 88%, #050505),
     radial-gradient(720px 340px at 50% 0%, rgba(255, 18, 38, .30), transparent 65%),
-    url("/wolf-banner.jpg?v=forest10") center 18% / cover no-repeat,
+    url("/wolf-banner.jpg?v=forest11") center 18% / cover no-repeat,
     #050505;
 }
 /* gate pillars become gothic ruin stone, cracked and crimson-lit */
@@ -1120,7 +1139,7 @@ footer { font-weight: 600; text-transform: uppercase; letter-spacing: 1.6px; fon
   content: ""; position: absolute; inset: 0; z-index: 0;
   background:
     linear-gradient(100deg, rgba(5, 2, 3, .58), rgba(5, 2, 3, .82) 62%, rgba(5, 2, 3, .92)),
-    url("/wolf-banner.jpg?v=forest10") center 30% / cover no-repeat;
+    url("/wolf-banner.jpg?v=forest11") center 30% / cover no-repeat;
 }
 .channel-banner > * { position: relative; z-index: 1; }
 

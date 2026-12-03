@@ -1709,7 +1709,7 @@ io.use((socket, next) => {
   next();
 });
 
-const loungePeers = new Map(); // socketId -> {userId, username, displayName, role}
+const loungePeers = new Map(); // socketId -> {userId, username, displayName, role, mode}
 const onlineCounts = new Map(); // userId -> live socket count (presence for member dots)
 
 const partyChat = []; // in-memory Watch Party side-chat (last 50, not persisted)
@@ -1839,15 +1839,17 @@ io.on('connection', (socket) => {
   });
 
   /* --- Voice & Video Lounge (BETA): WebRTC signaling relay --- */
-  socket.on('lounge:join', () => {
-    loungePeers.set(socket.id, { userId: user.id, username: user.username, displayName: user.displayName, role: user.role });
+  socket.on('lounge:join', (payload) => {
+    /* Join mode: 'voice' (mic only) or 'video' (default, mic + camera). */
+    const mode = payload && payload.mode === 'voice' ? 'voice' : 'video';
+    loungePeers.set(socket.id, { userId: user.id, username: user.username, displayName: user.displayName, role: user.role, mode });
     socket.join('lounge');
     const others = [...loungePeers.entries()]
       .filter(([id]) => id !== socket.id)
       .map(([id, p]) => ({ socketId: id, ...p }));
     socket.emit('lounge:peers', { peers: others });
     socket.to('lounge').emit('lounge:peer-joined', {
-      socketId: socket.id, userId: user.id, username: user.username, displayName: user.displayName, role: user.role,
+      socketId: socket.id, userId: user.id, username: user.username, displayName: user.displayName, role: user.role, mode,
     });
   });
 
@@ -1858,6 +1860,8 @@ io.on('connection', (socket) => {
   socket.on('rtc:offer', relay('rtc:offer'));
   socket.on('rtc:answer', relay('rtc:answer'));
   socket.on('rtc:ice', relay('rtc:ice'));
+  /* Answerer asks the original offerer to re-offer with an ICE restart. */
+  socket.on('rtc:restart-request', relay('rtc:restart-request'));
 
   const leaveLounge = () => {
     if (loungePeers.delete(socket.id)) {
