@@ -2617,14 +2617,22 @@ document.addEventListener('keydown', (e) => {
   const NAMES = ['New Moon', 'Waxing Crescent', 'First Quarter', 'Waxing Gibbous', 'Full Moon', 'Waning Gibbous', 'Last Quarter', 'Waning Crescent'];
   const name = NAMES[Math.floor(((phase + .0625) % 1) * 8)];
   const shade = $('#moonShade'), moon = $('#moonEl'), cap = $('#moonCaption');
+  const sShade = $('#sceneMoonShade'), sMoon = $('#sceneMoon');
+  /* slide the night-shadow across the disc: waxing light grows from the
+     right, waning light retreats to the left — the same shade drives the
+     hero moon and the scene moon over the cliffs, so both always agree */
+  const off = phase <= .5 ? -110 * (phase * 2) : 110 * (1 - (phase - .5) * 2);
+  const shadeOpacity = phase < .03 || phase > .97 ? '.96' : '.88';
   if (shade) {
-    /* slide the night-shadow across the disc: waxing light grows from the
-       right, waning light retreats to the left */
-    const off = phase <= .5 ? -110 * (phase * 2) : 110 * (1 - (phase - .5) * 2);
     shade.style.transform = 'translateX(' + off.toFixed(1) + '%)';
-    shade.style.opacity = phase < .03 || phase > .97 ? '.96' : '.88';
+    shade.style.opacity = shadeOpacity;
+  }
+  if (sShade) {
+    sShade.style.transform = 'translateX(' + off.toFixed(1) + '%)';
+    sShade.style.opacity = shadeOpacity;
   }
   if (moon) moon.title = 'Tonight over the forest: ' + name.toLowerCase();
+  if (sMoon) sMoon.title = 'Tonight over the forest: ' + name.toLowerCase();
   if (cap) cap.textContent = '🌙 Tonight over the forest: ' + name;
   const scap = $('#seasonCaption');
   if (scap) {
