@@ -52,7 +52,7 @@ body {
   box-shadow: 0 6px 24px rgba(0, 0, 0, .45);
 }
 .brand { display: flex; align-items: center; gap: 10px; }
-.brand-wolf { font-size: 28px; filter: drop-shadow(0 0 8px rgba(225,6,44,.8)); }
+.brand-wolf { width: 36px; height: 36px; border-radius: 50%; object-fit: cover; border: 2px solid rgba(225,6,44,.85); box-shadow: 0 0 10px rgba(225,6,44,.8); }
 .brand-name {
   font-family: Cinzel, serif; font-weight: 900; letter-spacing: 3px; font-size: 22px;
   background: linear-gradient(90deg, #fff2d8, var(--crimson-bright));
@@ -96,7 +96,7 @@ body {
   opacity: .95;
 }
 .hero-inner { position: relative; padding-top: 120px; z-index: 1; }
-.hero-wolf { font-size: 54px; filter: drop-shadow(0 6px 22px rgba(0,0,0,.9)); }
+.hero-wolf img { width: 168px; height: 168px; border-radius: 50%; object-fit: cover; border: 3px solid rgba(225,6,44,.9); box-shadow: 0 0 34px rgba(225,6,44,.55), 0 10px 30px rgba(0,0,0,.9); }
 .hero h1 {
   font-family: Cinzel, serif; font-weight: 900; font-size: clamp(42px, 8vw, 84px);
   letter-spacing: 8px; margin: 6px 0 2px; color: #fff;
