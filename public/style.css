@@ -899,7 +899,7 @@ body[data-tod="night"] .moon { box-shadow: 0 0 110px 40px rgba(255, 205, 92, .38
   background:
     linear-gradient(180deg, rgba(5, 0, 2, .62), rgba(5, 5, 5, .38) 46%, rgba(5, 5, 5, .88) 88%, #050505),
     radial-gradient(720px 340px at 50% 0%, rgba(255, 18, 38, .30), transparent 65%),
-    url("/wolf-banner.jpg?v=forest15") center 18% / cover no-repeat,
+    url("/wolf-banner.jpg?v=forest16") center 18% / cover no-repeat,
     #050505;
 }
 /* gate pillars become gothic ruin stone, cracked and crimson-lit */
@@ -1138,7 +1138,7 @@ footer { font-weight: 600; text-transform: uppercase; letter-spacing: 1.6px; fon
   content: ""; position: absolute; inset: 0; z-index: 0;
   background:
     linear-gradient(100deg, rgba(5, 2, 3, .58), rgba(5, 2, 3, .82) 62%, rgba(5, 2, 3, .92)),
-    url("/wolf-banner.jpg?v=forest15") center 30% / cover no-repeat;
+    url("/wolf-banner.jpg?v=forest16") center 30% / cover no-repeat;
 }
 .channel-banner > * { position: relative; z-index: 1; }
 
@@ -1479,7 +1479,7 @@ body[data-season="summer"] .forest-line .fire-glow { opacity: .9; }
   .scene-moon { left: 5%; bottom: 150px; width: 54px; height: 54px; }
 }
 
-/* ============ improvement pack (forest15): notifications, search, pins,
+/* ============ improvement pack (forest16): notifications, search, pins,
    bookmarks, mentions, connection banner, a11y ============ */
 
 /* skip-to-content: invisible until keyboard focus lands on it */
@@ -1569,4 +1569,21 @@ body[data-season="summer"] .forest-line .fire-glow { opacity: .9; }
 @media (max-width: 720px) {
   .search-wrap input[type="search"] { width: 130px; }
   .search-wrap input[type="search"]:focus { width: 160px; }
+}
+
+/* ============ Pack Guardian (forest16): AI Mod settings + mod queue ============ */
+.verdict-chip {
+  display: inline-block; padding: 1px 9px; border-radius: 999px;
+  font-size: 12px; font-weight: 800; letter-spacing: .4px; vertical-align: middle;
+  border: 1px solid var(--line-soft);
+}
+.vq-high { background: rgba(225, 6, 44, .22); color: #ff8f9c; border-color: var(--crimson); }
+.vq-mid { background: rgba(255, 150, 40, .16); color: #ffb86b; border-color: rgba(255, 150, 40, .55); }
+.vq-low { background: rgba(70, 200, 120, .13); color: #7fe0a8; border-color: rgba(70, 200, 120, .45); }
+.modq-row { align-items: flex-start; }
+.modq-summary { font-weight: 600; word-break: break-word; }
+#guardianCard select {
+  background: rgba(255, 255, 255, .05); color: var(--text);
+  border: 1px solid var(--line-soft); border-radius: 8px; padding: 6px 10px;
+  font-family: Rajdhani, sans-serif; font-weight: 600;
 }

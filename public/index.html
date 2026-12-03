@@ -16,13 +16,13 @@
 <meta name="twitter:image" content="https://vantahowl.onrender.com/wolf-banner.jpg">
 <meta name="twitter:title" content="Vantahowl — Where the Pack Lives">
 <meta name="twitter:description" content="The community home of Bludhound420 and the pack — channels, clips, live chat, a voice & video lounge, quests and Game Night Saturdays 8 PM CT. 🐺🌕">
-<link rel="icon" type="image/webp" href="/wolf.webp?v=forest15">
+<link rel="icon" type="image/webp" href="/wolf.webp?v=forest16">
 <link rel="manifest" href="/manifest.json">
 <link rel="apple-touch-icon" href="/wolf-icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Metal+Mania&family=Cinzel:wght@700;900&family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/style.css?v=forest15">
+<link rel="stylesheet" href="/style.css?v=forest16">
 </head>
 <body>
 <a class="skip-link" href="#mainContent">Skip to content</a>
@@ -165,7 +165,7 @@
 
 <header class="topbar">
   <div class="brand">
-    <img class="brand-wolf" src="/wolf.webp?v=forest15" alt="Vantahowl wolf">
+    <img class="brand-wolf" src="/wolf.webp?v=forest16" alt="Vantahowl wolf">
     <span class="brand-name" id="brandName">VANTAHOWL</span>
   </div>
   <div class="top-actions">
@@ -207,7 +207,7 @@
     <span class="leaf l7"></span>
   </div>
   <div class="hero-inner">
-    <div class="hero-wolf"><img src="/wolf.webp?v=forest15" alt="The Vantahowl wolf — Bludhound420's hellhound howling at the blood moon"></div>
+    <div class="hero-wolf"><img src="/wolf.webp?v=forest16" alt="The Vantahowl wolf — Bludhound420's hellhound howling at the blood moon"></div>
     <h1 id="heroTitle">VANTAHOWL</h1>
     <p class="tagline">ONE PACK. ONE HOWL.</p>
     <p class="announcement" id="announcement"></p>
@@ -585,6 +585,21 @@
         <button class="btn ghost small" id="sodClear">Clear Song of the Day</button>
         <div><button class="btn primary" id="settingsSave">Save settings</button></div>
       </div>
+      <div class="card" id="guardianCard">
+        <h3>🛡️ Pack Guardian — AI Mod</h3>
+        <p class="muted tiny">A built-in auto-mod that runs entirely on this server — no outside AI, no keys, no cost. It scores posts, comments and chat for profanity (<span id="guardianWordCount">…</span> words watched), link spam, floods and mention spam. Flag mode queues risky content for staff; Strict mode blocks the worst on sight.</p>
+        <label class="check"><input type="checkbox" id="amEnabled"> Guardian on</label>
+        <label>Mode <select id="amMode">
+          <option value="flag">Flag only — send to the mod queue</option>
+          <option value="strict">Strict — block the worst, flag the rest</option>
+        </select></label>
+        <label class="check"><input type="checkbox" id="amProfanity"> Profanity &amp; slur filter</label>
+        <label class="check"><input type="checkbox" id="amLinkGuard"> Link spam guard</label>
+        <label class="check"><input type="checkbox" id="amFloodGuard"> Flood guard (caps / repeats / mention spam)</label>
+        <label class="check"><input type="checkbox" id="amAutoEmotes"> Auto-approve clean emote names</label>
+        <div><button class="btn primary" id="guardianSave">Save Guardian settings</button></div>
+        <p class="muted tiny" id="guardianStats"></p>
+      </div>
       <div class="card" id="channelAdminCard">
         <h3>📺 Channels</h3>
         <div id="channelAdminList"></div>
@@ -607,6 +622,10 @@
       <div class="card" id="emoteAdminCard">
         <h3>😀 Emote Approvals</h3>
         <div id="emoteAdminList"></div>
+      </div>
+      <div class="card" id="modQueueCard">
+        <h3>🛡️ Mod Queue <span class="muted" id="modQueueCount"></span></h3>
+        <div id="modQueueList"></div>
       </div>
       <div class="card">
         <h3>🛡️ Reports Queue</h3>
@@ -676,6 +695,6 @@
 <div id="toasts"></div>
 
 <script src="/socket.io/socket.io.js"></script>
-<script src="/app.js?v=forest15"></script>
+<script src="/app.js?v=forest16"></script>
 </body>
 </html>

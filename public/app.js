@@ -63,7 +63,7 @@ function setDmUnread(n) {
 }
 
 /* ---------------- notifications ---------------- */
-const NOTIF_ICONS = { kudos: '🌟', gift: '🎁', dm: '✉️', mention: '📣' };
+const NOTIF_ICONS = { kudos: '🌟', gift: '🎁', dm: '✉️', mention: '📣', mod: '🛡️', emote: '😀' };
 function setNotifUnread(n) {
   state.notifUnread = Math.max(0, n || 0);
   const badge = $('#notifBadge');
@@ -1039,6 +1039,7 @@ function connectSocket() {
     const el = $('#msg-' + data.messageId);
     if (el) el.remove();
   });
+  socket.on('chat:blocked', (data) => { if (data && data.error) toast(data.error); });
   socket.on('dm:new', (data) => {
     if (state.dmPartner === data.from.id && !$('#view-messages').hidden) {
       const box = $('#dmMessages');
@@ -2236,7 +2237,9 @@ async function loadConsole() {
   $('#settingsCard').hidden = !isFounder;
   $('#channelAdminCard').hidden = !isFounder;
   $('#secLogCard').hidden = !isFounder;
+  $('#guardianCard').hidden = !isFounder;
   if (isFounder) {
+    loadGuardian();
     try {
       const data = await api('/api/admin/settings');
       const s = data.settings;
@@ -2308,6 +2311,7 @@ async function loadConsole() {
       box.appendChild(row);
     }
   } catch (e) { /* mods+ only */ }
+  loadModQueue();
 }
 function renderChannelAdmin() {
   const box = $('#channelAdminList');
@@ -2439,11 +2443,12 @@ async function loadEmoteAdmin() {
   const box = $('#emoteAdminList');
   try {
     const data = await api('/api/admin/emotes');
-    box.innerHTML = data.pending.length ? '' : '<p class="muted">No emotes waiting. 😴</p>';
-    for (const e of data.pending) {
+    const pending = (data.emotes || []).filter((e) => e.status === 'pending');
+    box.innerHTML = pending.length ? '' : '<p class="muted">No emotes waiting. 😴</p>';
+    for (const e of pending) {
       const row = document.createElement('div');
       row.className = 'admin-row';
-      row.innerHTML = '<span><img class="emote-img" src="' + esc(e.image) + '" alt=""> <b>:' + esc(e.name) + ':</b> <span class="muted">by ' + esc(e.author ? e.author.displayName : '?') + '</span></span>';
+      row.innerHTML = '<span><img class="emote-img" src="' + esc(e.image) + '" alt=""> <b>:' + esc(e.name) + ':</b> <span class="muted">by ' + esc(e.submitter ? e.submitter.displayName : '?') + '</span></span>';
       const wrap = document.createElement('span');
       const ok = document.createElement('button');
       ok.className = 'btn gold small'; ok.textContent = 'Approve';
@@ -2466,6 +2471,136 @@ async function loadEmoteAdmin() {
     }
   } catch (e) { /* staff only */ }
 }
+/* Console: Pack Guardian (AI Mod) — settings (Founder) + unified mod queue (staff) */
+async function loadGuardian() {
+  try {
+    const data = await api('/api/admin/automod');
+    const s = data.automod;
+    $('#guardianWordCount').textContent = data.wordlistSize;
+    $('#amEnabled').checked = !!s.enabled;
+    $('#amMode').value = s.mode;
+    $('#amProfanity').checked = !!s.profanity;
+    $('#amLinkGuard').checked = !!s.linkGuard;
+    $('#amFloodGuard').checked = !!s.floodGuard;
+    $('#amAutoEmotes').checked = !!s.autoApproveEmotes;
+  } catch (e) { /* founder only */ }
+}
+$('#guardianSave').addEventListener('click', async () => {
+  try {
+    await api('/api/admin/automod', {
+      method: 'PUT',
+      body: {
+        enabled: $('#amEnabled').checked,
+        mode: $('#amMode').value,
+        profanity: $('#amProfanity').checked,
+        linkGuard: $('#amLinkGuard').checked,
+        floodGuard: $('#amFloodGuard').checked,
+        autoApproveEmotes: $('#amAutoEmotes').checked,
+      },
+    });
+    toast('Pack Guardian settings saved 🛡️');
+    loadModQueue();
+  } catch (e) { toast(e.message); }
+});
+
+const QUEUE_KIND_ICONS = { post: '📝', comment: '💬', chat: '🗨️', emote: '😀', report: '🚩' };
+function verdictChip(item) {
+  if (item.source === 'guardian') {
+    const cls = item.score >= 75 ? 'vq-high' : item.score >= 40 ? 'vq-mid' : 'vq-low';
+    return '<span class="verdict-chip ' + cls + '">🛡️ Risk ' + item.score + '</span>';
+  }
+  if (item.ai) {
+    const bad = item.ai.verdict === 'remove' || item.ai.verdict === 'reject';
+    const label = item.kind === 'emote'
+      ? (item.ai.verdict === 'approve' ? 'APPROVE' : 'REJECT')
+      : item.ai.verdict.toUpperCase();
+    return '<span class="verdict-chip ' + (bad ? 'vq-high' : 'vq-low') + '">🛡️ Guardian: ' + label +
+      ' · ' + esc(item.ai.confidence) + ' confidence</span>';
+  }
+  return '';
+}
+async function loadModQueue() {
+  const box = $('#modQueueList');
+  if (!box) return;
+  try {
+    const data = await api('/api/mod/queue');
+    const st = data.stats || { pending: 0, flagged: 0, blocked: 0 };
+    $('#modQueueCount').textContent = st.pending ? '— ' + st.pending + ' waiting' : '';
+    const statsEl = $('#guardianStats');
+    if (statsEl) {
+      statsEl.textContent = '🛡️ ' + st.pending + ' waiting · ' + st.flagged + ' flagged all-time · ' +
+        st.blocked + ' blocked in Strict mode';
+    }
+    const pending = data.items.filter((i) => i.status === 'pending');
+    const resolved = data.items.filter((i) => i.status !== 'pending').slice(0, 10);
+    box.innerHTML = '';
+    if (!pending.length && !resolved.length) {
+      box.innerHTML = '<p class="muted">🛡️ All clear — the Guardian has nothing waiting.</p>';
+      return;
+    }
+    for (const item of pending.concat(resolved)) {
+      const row = document.createElement('div');
+      row.className = 'report-row modq-row';
+      const reasons = (item.reasons || []).map(esc).join(' · ');
+      let head = '<span>' + (QUEUE_KIND_ICONS[item.kind] || '🛡️') + ' <b>' + esc(item.kind) + '</b> ' +
+        verdictChip(item) + '<br><span class="modq-summary">' + esc(item.summary || '') + '</span>' +
+        '<br><span class="muted">by ' + esc(item.author ? item.author.displayName : 'unknown') +
+        (item.kind === 'report' && item.reporter ? ' · reported by ' + esc(item.reporter.displayName) : '') +
+        ' · ' + new Date(item.createdAt).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + '</span>' +
+        (reasons ? '<br><span class="muted tiny">' + reasons + '</span>' : '');
+      if (item.status !== 'pending') {
+        head += '<br><span class="muted tiny">— ' + esc(item.status) + '</span>';
+      }
+      row.innerHTML = head + '</span>';
+      if (item.status === 'pending') {
+        const wrap = document.createElement('span');
+        const mkBtn = (label, cls, fn) => {
+          const b = document.createElement('button');
+          b.className = 'btn ' + cls + ' small'; b.textContent = label;
+          b.onclick = async () => { try { await fn(); } catch (e) { toast(e.message); } };
+          return b;
+        };
+        if (item.source === 'guardian') {
+          wrap.append(
+            mkBtn('Dismiss — keep content', 'ghost', async () => {
+              await api('/api/mod/queue/' + item.id + '/resolve', { method: 'POST', body: { action: 'dismiss' } });
+              toast('Dismissed — content stays 🛡️'); loadModQueue();
+            }),
+            mkBtn('Remove content', 'gold', async () => {
+              await api('/api/mod/queue/' + item.id + '/resolve', { method: 'POST', body: { action: 'remove' } });
+              toast('Content removed 🛡️'); loadModQueue(); loadFeed();
+            }));
+        } else if (item.source === 'emote') {
+          wrap.append(
+            mkBtn('Approve emote', 'gold', async () => {
+              await api('/api/admin/emotes/' + item.refId + '/approve', { method: 'POST' });
+              const bootData = await api('/api/bootstrap');
+              state.emotes = bootData.emotes || [];
+              renderEmoteBar();
+              toast('Emote approved 😀'); loadModQueue(); loadEmoteAdmin();
+            }),
+            mkBtn('Reject emote', 'ghost', async () => {
+              await api('/api/emotes/' + item.refId, { method: 'DELETE' });
+              toast('Emote rejected'); loadModQueue(); loadEmoteAdmin();
+            }));
+        } else if (item.source === 'report') {
+          wrap.append(
+            mkBtn('Delete content', 'gold', async () => {
+              await api('/api/admin/reports/' + item.refId + '/delete-content', { method: 'POST' });
+              toast('Reported content deleted 🛡️'); loadConsole(); loadFeed();
+            }),
+            mkBtn('Dismiss report', 'ghost', async () => {
+              await api('/api/admin/reports/' + item.refId + '/dismiss', { method: 'POST' });
+              toast('Report dismissed'); loadConsole();
+            }));
+        }
+        row.appendChild(wrap);
+      }
+      box.appendChild(row);
+    }
+  } catch (e) { /* staff only */ }
+}
+
 $('#gnClear').addEventListener('click', () => { $('#setGnAt').value = ''; $('#setGnLabel').value = ''; });
 $('#sodClear').addEventListener('click', () => { $('#setSodUrl').value = ''; $('#setSodTitle').value = ''; });
 

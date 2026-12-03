@@ -12,6 +12,7 @@ const path = require('path');
 const { io } = require('socket.io-client');
 const { QUESTIONS: TRIVIA_BANK } = require('../lib/trivia');
 const nicknames = require('../lib/nicknames');
+const automodLib = require('../lib/automod');
 const { BUILTIN_EMOTES } = require('../lib/emotes');
 
 const ROOT = path.join(__dirname, '..');
@@ -1042,6 +1043,191 @@ async function main() {
     check('post match found with channel name', !!hit && hit.channelName === 'The Lobby', JSON.stringify(byPost.data.posts.map((p) => p.id)));
     const byChan = await alice.get('/api/search?q=lobby');
     check('channel match found', byChan.data.channels.some((c) => c.name === 'The Lobby'));
+  });
+
+  /* ---------- Pack Guardian: built-in AI Mod ---------- */
+  console.log('\n[pack guardian: automod]');
+  await test('guardian engine: wordlist + scoring sanity', async () => {
+    check('wordlist is solid (>= 30 entries)', automodLib.PROFANITY.length >= 30, String(automodLib.PROFANITY.length));
+    check('wordlist includes core entries', automodLib.PROFANITY.includes('fuck') && automodLib.PROFANITY.includes('nigger'));
+    const clean = automodLib.analyze('gg pack, great games tonight');
+    check('clean text scores 0 / ok', clean.score === 0 && clean.action === 'ok', JSON.stringify(clean));
+    const prof = automodLib.analyze('well shit');
+    check('one listed profanity word flags (score >= 40)', prof.score >= 40 && prof.action !== 'ok', JSON.stringify(prof));
+    const leet = automodLib.analyze('sh1t happens');
+    check('leetspeak profanity detected', leet.score >= 40, JSON.stringify(leet));
+    const spam = automodLib.analyze('free money https://x.example/a https://y.example/b click here');
+    check('link spam reaches block level', spam.action === 'block', JSON.stringify(spam));
+    const off = automodLib.analyze('shit shit shit', { enabled: false });
+    check('disabled guardian is a no-op', off.score === 0 && off.action === 'ok');
+  });
+  await test('guardian settings: founder-only, validation, defaults', async () => {
+    const memberGet = await alice.get('/api/admin/automod');
+    check('member GET automod settings -> 403', memberGet.status === 403, 'got ' + memberGet.status);
+    const memberPut = await alice.req('PUT', '/api/admin/automod', { mode: 'strict' });
+    check('member PUT automod settings -> 403', memberPut.status === 403, 'got ' + memberPut.status);
+    const get = await founder.get('/api/admin/automod');
+    check('founder GET settings (defaults: enabled, flag mode)',
+      get.status === 200 && get.data.automod.enabled === true && get.data.automod.mode === 'flag' &&
+      get.data.automod.autoApproveEmotes === false, JSON.stringify(get.data));
+    check('wordlist size reported', get.data.wordlistSize >= 30, String(get.data.wordlistSize));
+    const bad = await founder.req('PUT', '/api/admin/automod', { mode: 'yolo' });
+    check('invalid mode -> 400', bad.status === 400, 'got ' + bad.status);
+    const badBool = await founder.req('PUT', '/api/admin/automod', { profanity: 'yes' });
+    check('non-boolean toggle -> 400', badBool.status === 400, 'got ' + badBool.status);
+    const okPut = await founder.req('PUT', '/api/admin/automod', {
+      enabled: true, mode: 'flag', profanity: true, linkGuard: true, floodGuard: true, autoApproveEmotes: false,
+    });
+    check('valid PUT saves', okPut.status === 200 && okPut.data.automod.mode === 'flag', JSON.stringify(okPut.data));
+  });
+  let flagItemId = null, flagPostId = null;
+  await test('flag mode: profanity post is created AND queued with score + reasons', async () => {
+    const p = await alice.post('/api/channels/' + lobbyId + '/posts', { text: 'guardian flag check: this is fucking great' });
+    check('flagged post still created (201)', p.status === 201, JSON.stringify(p.data));
+    flagPostId = p.data.post.id;
+    const q = await founder.get('/api/mod/queue');
+    const item = q.data.items.find((i) => i.source === 'guardian' && i.refId === flagPostId);
+    check('pending queue item exists for the post', !!item && item.status === 'pending',
+      JSON.stringify(q.data.items.map((i) => i.kind + ':' + i.status)));
+    check('queue item has score > 0 and reasons', !!item && item.score > 0 && item.reasons.length > 0,
+      item && JSON.stringify(item));
+    flagItemId = item && item.id;
+    const modInbox = await founder.get('/api/notifications');
+    check('founder got a mod notification', modInbox.data.notifications.some((n) => n.type === 'mod'),
+      JSON.stringify(modInbox.data.notifications.map((n) => n.type)));
+    const memberQ = await alice.get('/api/mod/queue');
+    check('member cannot read the mod queue (403)', memberQ.status === 403, 'got ' + memberQ.status);
+  });
+  await test('flag mode: link spam post is queued at block-level score', async () => {
+    const p = await bob.post('/api/channels/' + lobbyId + '/posts', {
+      text: 'free money crypto giveaway https://spam.example/a https://spam.example/b click here',
+    });
+    check('link spam post created in flag mode', p.status === 201, JSON.stringify(p.data));
+    const q = await founder.get('/api/mod/queue');
+    const item = q.data.items.find((i) => i.source === 'guardian' && i.refId === p.data.post.id);
+    check('link spam queue item score >= block threshold', !!item && item.score >= 75, item && String(item.score));
+  });
+  await test('queue resolve: dismiss keeps content, item marked dismissed', async () => {
+    const badAction = await founder.post('/api/mod/queue/' + flagItemId + '/resolve', { action: 'explode' });
+    check('bad resolve action -> 400', badAction.status === 400, 'got ' + badAction.status);
+    const r = await founder.post('/api/mod/queue/' + flagItemId + '/resolve', { action: 'dismiss' });
+    check('dismiss 200 + status dismissed', r.status === 200 && r.data.item.status === 'dismissed', JSON.stringify(r.data));
+    const feed = await alice.get('/api/channels/' + lobbyId + '/feed');
+    check('dismissed post still in feed', feed.data.posts.some((p) => p.id === flagPostId));
+    const again = await founder.post('/api/mod/queue/' + flagItemId + '/resolve', { action: 'dismiss' });
+    check('re-resolving a resolved item -> 400', again.status === 400, 'got ' + again.status);
+  });
+  await test('queue resolve: remove deletes the underlying post', async () => {
+    const q = await founder.get('/api/mod/queue');
+    const item = q.data.items.find((i) => i.source === 'guardian' && i.kind === 'post' && i.status === 'pending' && i.score >= 75);
+    check('found pending spam item', !!item, JSON.stringify(q.data.items.map((i) => i.kind + ':' + i.score)));
+    const r = await founder.post('/api/mod/queue/' + item.id + '/resolve', { action: 'remove' });
+    check('remove 200 + status removed', r.status === 200 && r.data.item.status === 'removed', JSON.stringify(r.data));
+    const feed = await alice.get('/api/channels/' + lobbyId + '/feed');
+    check('removed post gone from feed', !feed.data.posts.some((p) => p.id === item.refId));
+  });
+  await test('strict mode: block-level post rejected with Guardian error; mid-range still flags', async () => {
+    const put = await founder.req('PUT', '/api/admin/automod', { mode: 'strict' });
+    check('strict mode set', put.status === 200 && put.data.automod.mode === 'strict');
+    const blockedBefore = (await founder.get('/api/mod/queue')).data.stats.blocked;
+    const p = await alice.post('/api/channels/' + lobbyId + '/posts', { text: 'fucking bullshit spam hours' });
+    check('strict blocks profanity post (400)', p.status === 400, 'got ' + p.status);
+    check('error names the Pack Guardian', !!p.data.error && p.data.error.includes('Pack Guardian'), JSON.stringify(p.data));
+    const stats = (await founder.get('/api/mod/queue')).data.stats;
+    check('blocked counter incremented', stats.blocked === blockedBefore + 1, blockedBefore + ' -> ' + stats.blocked);
+    const feed = await alice.get('/api/channels/' + lobbyId + '/feed');
+    check('blocked post not in feed', !feed.data.posts.some((x) => x.text && x.text.includes('spam hours')));
+    const mild = await alice.post('/api/channels/' + lobbyId + '/posts', { text: 'well shit, gg anyway' });
+    check('mid-range score still posts in strict mode', mild.status === 201, 'got ' + mild.status);
+    const q = await founder.get('/api/mod/queue');
+    check('mid-range post flagged into queue in strict mode',
+      q.data.items.some((i) => i.source === 'guardian' && i.refId === mild.data.post.id && i.status === 'pending'));
+    const back = await founder.req('PUT', '/api/admin/automod', { mode: 'flag' });
+    check('mode restored to flag', back.status === 200 && back.data.automod.mode === 'flag');
+  });
+  await test('chat: profanity message creates a queue item via socket; remove deletes it', async () => {
+    await sleep(400);
+    aliceSocket.emit('chat:send', { channelId: lobbyId, text: 'chat guardian check fucking hell' });
+    await sleep(700);
+    const q = await founder.get('/api/mod/queue');
+    const item = q.data.items.find((i) => i.source === 'guardian' && i.kind === 'chat' && i.summary.includes('guardian check'));
+    check('chat queue item exists with score > 0', !!item && item.score > 0,
+      JSON.stringify(q.data.items.filter((i) => i.kind === 'chat').map((i) => i.summary)));
+    if (item) {
+      const r = await founder.post('/api/mod/queue/' + item.id + '/resolve', { action: 'remove' });
+      check('chat item remove resolves', r.status === 200 && r.data.item.status === 'removed', JSON.stringify(r.data));
+      const hist = await alice.get('/api/channels/' + lobbyId + '/messages');
+      check('chat message deleted from history', !hist.data.messages.some((m) => m.id === item.refId));
+    }
+  });
+  await test('chat flood: burst of messages feeds the flood signal into the queue', async () => {
+    for (let i = 0; i < 6; i++) {
+      aliceSocket.emit('chat:send', { channelId: lobbyId, text: 'floodcheck warm ' + i });
+      await sleep(300);
+    }
+    aliceSocket.emit('chat:send', { channelId: lobbyId, text: 'floodcheck fucking burst' });
+    await sleep(700);
+    const q = await founder.get('/api/mod/queue');
+    const item = q.data.items.find((i) => i.source === 'guardian' && i.kind === 'chat' && i.summary.includes('floodcheck'));
+    check('flood queue item exists', !!item,
+      JSON.stringify(q.data.items.filter((i) => i.kind === 'chat').map((i) => i.summary)));
+    check('flood reason recorded', !!item && item.reasons.some((r) => r.includes('Message flood')),
+      item && JSON.stringify(item.reasons));
+  });
+  await test('reports surface in the mod queue with a Guardian verdict', async () => {
+    const bad = await bob.post('/api/channels/' + lobbyId + '/posts', {
+      text: 'report target: free money https://spam.example/x https://spam.example/y click here',
+    });
+    check('report-target spam post created', bad.status === 201, JSON.stringify(bad.data));
+    const rep = await alice.post('/api/reports', { targetType: 'post', targetId: bad.data.post.id, reason: 'spam links' });
+    check('report filed 201', rep.status === 201, JSON.stringify(rep.data));
+    const q = await founder.get('/api/mod/queue');
+    const item = q.data.items.find((i) => i.source === 'report' && i.refId === rep.data.report.id);
+    check('report appears in queue', !!item, JSON.stringify(q.data.items.map((i) => i.source)));
+    check('guardian verdict on spam report is remove', !!item && item.ai && item.ai.verdict === 'remove',
+      item && JSON.stringify(item.ai));
+    const clean = await bob.post('/api/channels/' + lobbyId + '/posts', { text: 'report target two: wholesome pack pic soon' });
+    const rep2 = await alice.post('/api/reports', { targetType: 'post', targetId: clean.data.post.id, reason: 'just checking' });
+    const q2 = await founder.get('/api/mod/queue');
+    const item2 = q2.data.items.find((i) => i.source === 'report' && i.refId === rep2.data.report.id);
+    check('guardian verdict on clean report is keep', !!item2 && item2.ai && item2.ai.verdict === 'keep',
+      item2 && JSON.stringify(item2.ai));
+  });
+  const frank = new Client();
+  await test('emote auto-approve: ON approves clean names, profane stays pending; OFF keeps clean pending', async () => {
+    const f = await frank.post('/api/signup', { username: 'frank_paw', displayName: 'Frank', password: 'frankpass123', dob: '1998-03-03' });
+    check('frank 201', f.status === 201, JSON.stringify(f.data));
+    frank.userId = f.data.user.id;
+    const png = Buffer.concat([Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex'), Buffer.alloc(48, 5)]);
+    const fd = new FormData();
+    fd.append('image', new Blob([png], { type: 'image/png' }), 'emote.png');
+    const up = await frank.post('/api/upload', fd, { form: true });
+    check('frank upload ok', !!up.data.url, JSON.stringify(up.data));
+    const offClean = await frank.post('/api/emotes', { name: 'frankwave', image: up.data.url });
+    check('auto-approve OFF: clean emote stays pending',
+      offClean.status === 201 && offClean.data.emote.status === 'pending', JSON.stringify(offClean.data));
+    const on = await founder.req('PUT', '/api/admin/automod', { autoApproveEmotes: true });
+    check('auto-approve enabled', on.status === 200 && on.data.automod.autoApproveEmotes === true);
+    const onClean = await frank.post('/api/emotes', { name: 'frankhowl', image: up.data.url });
+    check('auto-approve ON: clean emote approved instantly',
+      onClean.status === 201 && onClean.data.emote.status === 'approved', JSON.stringify(onClean.data));
+    const inbox = await frank.get('/api/notifications');
+    check('submitter notified of auto-approval', inbox.data.notifications.some((n) => n.type === 'emote'),
+      JSON.stringify(inbox.data.notifications.map((n) => n.type)));
+    const boot = await ANON.get('/api/bootstrap');
+    check('auto-approved emote is public', boot.data.emotes.some((e) => e.name === 'frankhowl'));
+    const profane = await frank.post('/api/emotes', { name: 'frankfuck', image: up.data.url });
+    check('profane emote name stays pending with auto-approve ON',
+      profane.status === 201 && profane.data.emote.status === 'pending', JSON.stringify(profane.data));
+    const q = await founder.get('/api/mod/queue');
+    const eItem = q.data.items.find((i) => i.source === 'emote' && i.refId === profane.data.emote.id);
+    check('profane emote in queue with REJECT recommendation', !!eItem && eItem.ai.verdict === 'reject',
+      eItem && JSON.stringify(eItem.ai));
+    const cItem = q.data.items.find((i) => i.source === 'emote' && i.refId === offClean.data.emote.id);
+    check('clean pending emote in queue with APPROVE recommendation', !!cItem && cItem.ai.verdict === 'approve',
+      cItem && JSON.stringify(cItem.ai));
+    const off = await founder.req('PUT', '/api/admin/automod', { autoApproveEmotes: false });
+    check('auto-approve turned back off', off.status === 200 && off.data.automod.autoApproveEmotes === false);
   });
 
   /* ---------- nicknames ---------- */

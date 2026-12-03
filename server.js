@@ -20,6 +20,7 @@ const game = require('./lib/game');
 const trivia = require('./lib/trivia');
 const nicknames = require('./lib/nicknames');
 const emotesLib = require('./lib/emotes');
+const automod = require('./lib/automod');
 
 /* ---------------- config ---------------- */
 const PORT = process.env.PORT || 3000;
@@ -75,6 +76,11 @@ if (!Array.isArray(db.channels) || db.channels.length === 0) {
   if (changed) store.save();
 })();
 for (const u of db.users) game.ensureUserShape(u);
+
+/* Pack Guardian migration: settings + mod queue exist on older data too. */
+if (!db.automod || typeof db.automod !== 'object') db.automod = { ...automod.DEFAULT_SETTINGS };
+else db.automod = Object.assign({ ...automod.DEFAULT_SETTINGS }, db.automod);
+if (!Array.isArray(db.modQueue)) db.modQueue = [];
 
 /* ---------------- pack nicknames ----------------
  * Every member gets a random wolf/forest nickname. New signups are assigned
@@ -277,6 +283,83 @@ function notifyMentions(text, actor, refId, where) {
     notifyUser(u.id, 'mention',
       actor.displayName + ' mentioned you in ' + where + ': "' + String(text).slice(0, 80) + '"',
       actor.id, refId || null);
+  }
+}
+
+/* ---------------- Pack Guardian (built-in AI Mod) ----------------
+ * lib/automod.js scores content; these helpers enforce it. Flag mode:
+ * content goes through and a mod-queue item + staff notification are
+ * created. Strict mode: block-level scores are rejected up front and
+ * counted in db.automod.blockedCount; mid scores still flag. */
+function automodSettings() {
+  return Object.assign({ ...automod.DEFAULT_SETTINGS }, db.automod || {});
+}
+function trimModQueue() {
+  if (!Array.isArray(db.modQueue)) db.modQueue = [];
+  if (db.modQueue.length <= 200) return;
+  let excess = db.modQueue.length - 200;
+  db.modQueue = db.modQueue.filter((it) => {
+    if (excess > 0 && it.status !== 'pending') { excess--; return false; }
+    return true;
+  });
+  if (db.modQueue.length > 200) db.modQueue.splice(0, db.modQueue.length - 200);
+}
+function notifyMods(text, fromId, refId) {
+  for (const u of db.users) {
+    if (u.role === 'founder' || u.role === 'moderator') notifyUser(u.id, 'mod', text, fromId, refId);
+  }
+}
+/** Run the Guardian over a text. Returns the analysis (score/action/reasons). */
+function guardianCheck(text, opts) {
+  const s = automodSettings();
+  if (!s.enabled) return { score: 0, action: 'ok', reasons: [] };
+  return automod.analyze(text, s, opts || {});
+}
+/** Strict-mode gate for HTTP handlers: true (and response sent) = blocked. */
+function guardianBlockedHttp(req, res, result) {
+  const s = automodSettings();
+  if (result.action !== 'block' || s.mode !== 'strict') return false;
+  db.automod.blockedCount = (db.automod.blockedCount || 0) + 1;
+  store.save();
+  securityLog('automod_block', req.user.username + ' blocked (' + result.score + '): ' + result.reasons.join('; '));
+  res.status(400).json({ error: '🛡️ Pack Guardian blocked that — ' + (result.reasons[0] || 'it looks like spam or abuse.') });
+  return true;
+}
+/** Flag-mode follow-through: queue item + staff notification for a created item. */
+function guardianFlag(kind, refId, author, text, result) {
+  const s = automodSettings();
+  if (!s.enabled || result.score < s.flagThreshold) return null;
+  const item = {
+    id: uid('mod_'), kind, refId: refId || null, authorId: author.id,
+    summary: cleanText(String(text || ''), 160), score: result.score,
+    reasons: result.reasons, status: 'pending', createdAt: Date.now(),
+    resolvedBy: null, resolvedAt: null,
+  };
+  db.modQueue.push(item);
+  trimModQueue();
+  store.saveSoon();
+  notifyMods(
+    '🛡️ Pack Guardian flagged a ' + kind + ' by ' + author.displayName +
+    ' (risk ' + result.score + '): ' + (result.reasons[0] || 'suspicious content'),
+    author.id, item.id);
+  return item;
+}
+/** Delete the content behind a native queue item (post/comment/chat). */
+function deleteQueuedContent(item) {
+  if (item.kind === 'post') {
+    db.posts = db.posts.filter((p) => p.id !== item.refId);
+    db.comments = db.comments.filter((c) => c.postId !== item.refId);
+    if (db.settings.spotlightPostId === item.refId) db.settings.spotlightPostId = null;
+  } else if (item.kind === 'comment') {
+    db.comments = db.comments.filter((c) => c.id !== item.refId);
+  } else if (item.kind === 'chat') {
+    for (const cid of Object.keys(db.messages || {})) {
+      const before = db.messages[cid].length;
+      db.messages[cid] = db.messages[cid].filter((m) => m.id !== item.refId);
+      if (db.messages[cid].length !== before) {
+        io.to('chan:' + cid).emit('chat:deleted', { channelId: cid, messageId: item.refId });
+      }
+    }
   }
 }
 
@@ -756,6 +839,8 @@ app.post('/api/channels/:id/posts', requireAuth, (req, res) => {
   const channel = findChannel(req.params.id);
   if (!channel || !canSeeChannel(channel, req.user)) return res.status(404).json({ error: 'Channel not found.' });
   let text = cleanText(req.body.text, 2000);
+  const guardian = guardianCheck(text); // check the RAW text, before masking
+  if (guardianBlockedHttp(req, res, guardian)) return;
   if (db.settings.profanityMask) text = maskProfanity(text);
   const yt = youtubeId(req.body.youtube || '');
   let image = null;
@@ -772,6 +857,7 @@ app.post('/api/channels/:id/posts', requireAuth, (req, res) => {
   if (image) req.user.stats.imagePosts += 1;
   const { badges } = reward(store, req.user, { coins: 5, points: 10, reason: 'post', metric: 'posts' });
   store.save();
+  guardianFlag('post', post.id, req.user, post.text, guardian);
   notifyMentions(post.text, req.user, post.id, 'a post in ' + channel.name);
   const out = serializePost(post, req.user);
   out.newBadges = badges;
@@ -797,12 +883,15 @@ app.post('/api/posts/:id/comments', requireAuth, (req, res) => {
   if (!post) return res.status(404).json({ error: 'Post not found.' });
   let text = cleanText(req.body.text, 600);
   if (!text) return res.status(400).json({ error: 'Comment is empty.' });
+  const guardian = guardianCheck(text); // check the RAW text, before masking
+  if (guardianBlockedHttp(req, res, guardian)) return;
   if (db.settings.profanityMask) text = maskProfanity(text);
   const comment = { id: uid('com_'), postId: post.id, authorId: req.user.id, text, createdAt: Date.now() };
   db.comments.push(comment);
   req.user.stats.comments += 1;
   const { badges } = reward(store, req.user, { coins: 2, points: 4, reason: 'comment', metric: 'comments' });
   store.save();
+  guardianFlag('comment', comment.id, req.user, comment.text, guardian);
   notifyMentions(comment.text, req.user, post.id, 'a comment');
   res.status(201).json({
     comment: { id: comment.id, text: comment.text, createdAt: comment.createdAt, author: publicUser(req.user, req.user) },
@@ -1557,8 +1646,27 @@ app.post('/api/emotes', requireAuth, (req, res) => {
     id: uid('emo_'), name, image: req.body.image,
     submittedBy: req.user.id, status: 'pending', createdAt: Date.now(),
   };
+  /* Pack Guardian name check: clean names can be auto-approved when the
+   * Founder has enabled it; flagged names go to the queue with reasons. */
+  const chk = guardianEmoteCheck(emote);
+  emote.guardian = { verdict: chk.verdict, confidence: chk.confidence, reasons: chk.reasons };
+  let autoApproved = false;
+  if (automodSettings().autoApproveEmotes && chk.clean) {
+    emote.status = 'approved';
+    emote.autoApproved = true;
+    autoApproved = true;
+  }
   db.emotes.push(emote);
   store.save();
+  if (autoApproved) {
+    securityLog('emote_auto_approve', name + ' by Pack Guardian for ' + req.user.username);
+    notifyUser(req.user.id, 'emote',
+      '🛡️ Pack Guardian auto-approved your emote :' + name + ': — clean name, no waiting in the queue.',
+      null, emote.id);
+  } else if (!chk.clean) {
+    notifyMods('🛡️ Pack Guardian flagged the emote :' + name + ': from ' + req.user.displayName +
+      ' — ' + (chk.reasons[0] || 'name check failed'), req.user.id, emote.id);
+  }
   res.status(201).json({ emote });
 });
 
@@ -1671,6 +1779,120 @@ app.patch('/api/admin/settings', requireAuth, requireFounder, (req, res) => {
   store.save();
   securityLog('settings', req.user.username + ' updated site settings');
   res.json({ settings: s });
+});
+
+/* ---------------- Pack Guardian: settings + mod queue ---------------- */
+app.get('/api/admin/automod', requireAuth, requireFounder, (req, res) => {
+  res.json({ automod: automodSettings(), wordlistSize: automod.PROFANITY.length });
+});
+
+app.put('/api/admin/automod', requireAuth, requireFounder, (req, res) => {
+  const b = req.body || {};
+  const boolKeys = ['enabled', 'profanity', 'linkGuard', 'floodGuard', 'autoApproveEmotes'];
+  for (const k of boolKeys) {
+    if (k in b && typeof b[k] !== 'boolean') {
+      return res.status(400).json({ error: 'Setting "' + k + '" must be true or false.' });
+    }
+  }
+  if ('mode' in b && !['flag', 'strict'].includes(b.mode)) {
+    return res.status(400).json({ error: 'Mode must be "flag" or "strict".' });
+  }
+  for (const k of ['flagThreshold', 'blockThreshold']) {
+    if (k in b && (!Number.isInteger(b[k]) || b[k] < 0 || b[k] > 100)) {
+      return res.status(400).json({ error: 'Setting "' + k + '" must be a whole number 0–100.' });
+    }
+  }
+  const next = automodSettings();
+  for (const k of boolKeys) if (k in b) next[k] = b[k];
+  if ('mode' in b) next.mode = b.mode;
+  for (const k of ['flagThreshold', 'blockThreshold']) if (k in b) next[k] = b[k];
+  db.automod = next;
+  store.save();
+  securityLog('automod_settings', req.user.username + ' updated Pack Guardian settings');
+  res.json({ automod: automodSettings() });
+});
+
+/** Guardian recommendation for a pending emote (name checks). */
+function guardianEmoteCheck(emote) {
+  const taken = db.emotes.filter((e) => e.id !== emote.id).map((e) => e.name);
+  return automod.checkEmoteName(emote.name, taken);
+}
+/** The text behind a report target, for the Guardian to scan ('' if none). */
+function reportTargetText(report) {
+  if (report.targetType === 'post') {
+    const p = findPost(report.targetId);
+    return p ? { text: p.text, authorId: p.authorId } : { text: '', authorId: null };
+  }
+  if (report.targetType === 'comment') {
+    const c = db.comments.find((x) => x.id === report.targetId);
+    return c ? { text: c.text, authorId: c.authorId } : { text: '', authorId: null };
+  }
+  if (report.targetType === 'message') {
+    for (const cid of Object.keys(db.messages || {})) {
+      const m = db.messages[cid].find((x) => x.id === report.targetId);
+      if (m) return { text: m.text, authorId: m.authorId };
+    }
+  }
+  return { text: '', authorId: report.targetType === 'user' ? report.targetId : null };
+}
+function serializeQueueItem(item, viewer) {
+  return { ...item, author: item.authorId ? publicUser(findUser(item.authorId), viewer) : null };
+}
+
+/* Unified mod queue: native Guardian flags + pending emotes + open reports,
+ * the latter two merged live with a Guardian recommendation attached. */
+app.get('/api/mod/queue', requireAuth, requireMod, (req, res) => {
+  const s = automodSettings();
+  const items = db.modQueue.map((it) => serializeQueueItem({ ...it, source: 'guardian' }, req.user));
+  for (const e of db.emotes.filter((x) => x.status === 'pending')) {
+    const chk = guardianEmoteCheck(e);
+    items.push({
+      id: 'emote:' + e.id, source: 'emote', kind: 'emote', refId: e.id,
+      authorId: e.submittedBy, summary: ':' + e.name + ':', image: e.image, name: e.name,
+      score: null, reasons: chk.reasons, ai: chk, status: 'pending', createdAt: e.createdAt,
+      author: e.submittedBy ? publicUser(findUser(e.submittedBy), req.user) : null,
+    });
+  }
+  for (const r of db.reports.filter((x) => x.status === 'open')) {
+    const { text, authorId } = reportTargetText(r);
+    const a = s.enabled ? automod.analyze(text || '', s) : { score: 0, reasons: [] };
+    const verdict = !text ? 'keep'
+      : a.score >= s.blockThreshold ? 'remove' : a.score >= s.flagThreshold ? 'remove' : 'keep';
+    const confidence = !text ? 'medium' : a.score === 0 || a.score >= s.blockThreshold ? 'high' : 'medium';
+    items.push({
+      id: 'report:' + r.id, source: 'report', kind: 'report', refId: r.id,
+      authorId, summary: cleanText(text || r.reason || '', 160), score: text ? a.score : null,
+      reasons: text ? a.reasons : ['No content to scan — review manually'],
+      ai: { verdict, confidence, reasons: text ? a.reasons : ['No content to scan — review manually'] },
+      status: 'pending', createdAt: r.createdAt, targetType: r.targetType, reason: r.reason || '',
+      author: authorId ? publicUser(findUser(authorId), req.user) : null,
+      reporter: r.reporterId ? publicUser(findUser(r.reporterId), req.user) : null,
+    });
+  }
+  items.sort((a, b) => (a.status === 'pending' ? 0 : 1) - (b.status === 'pending' ? 0 : 1) || b.createdAt - a.createdAt);
+  const stats = {
+    pending: items.filter((i) => i.status === 'pending').length,
+    flagged: db.modQueue.length,
+    blocked: db.automod.blockedCount || 0,
+  };
+  res.json({ items, stats });
+});
+
+app.post('/api/mod/queue/:id/resolve', requireAuth, requireMod, (req, res) => {
+  const action = req.body && req.body.action;
+  if (!['dismiss', 'remove'].includes(action)) {
+    return res.status(400).json({ error: 'Action must be "dismiss" or "remove".' });
+  }
+  const item = db.modQueue.find((x) => x.id === req.params.id);
+  if (!item) return res.status(404).json({ error: 'Queue item not found.' });
+  if (item.status !== 'pending') return res.status(400).json({ error: 'That item is already resolved.' });
+  if (action === 'remove') deleteQueuedContent(item);
+  item.status = action === 'remove' ? 'removed' : 'dismissed';
+  item.resolvedBy = req.user.id;
+  item.resolvedAt = Date.now();
+  store.save();
+  securityLog('automod_resolve', req.user.username + ' ' + action + ' ' + item.kind + ' ' + item.id);
+  res.json({ ok: true, item: serializeQueueItem(item, req.user) });
 });
 
 app.post('/api/admin/channels', requireAuth, requireFounder, (req, res) => {
@@ -1873,6 +2095,7 @@ io.on('connection', (socket) => {
   });
 
   let lastChatAt = 0;
+  const chatBurst = []; // timestamps of this user's recent sends (Pack Guardian flood watch)
   socket.on('chat:send', (payload) => {
     const now = Date.now();
     if (now - lastChatAt < 250) return; // gentle anti-flood
@@ -1881,6 +2104,18 @@ io.on('connection', (socket) => {
     if (!channel || !canSeeChannel(channel, user)) return;
     let text = cleanText(payload && payload.text, 500);
     if (!text) return;
+    /* Pack Guardian: score the RAW text; >6 sends in 5s feeds a flood signal. */
+    while (chatBurst.length && now - chatBurst[0] > 5000) chatBurst.shift();
+    chatBurst.push(now);
+    const guardian = guardianCheck(text, { flood: chatBurst.length > 6 });
+    const gSettings = automodSettings();
+    if (gSettings.enabled && gSettings.mode === 'strict' && guardian.action === 'block') {
+      db.automod.blockedCount = (db.automod.blockedCount || 0) + 1;
+      store.save();
+      securityLog('automod_block', user.username + ' chat blocked (' + guardian.score + '): ' + guardian.reasons.join('; '));
+      socket.emit('chat:blocked', { error: '🛡️ Pack Guardian blocked that — ' + (guardian.reasons[0] || 'it looks like spam or abuse.') });
+      return;
+    }
     if (db.settings.profanityMask) text = maskProfanity(text);
     const msg = { id: uid('msg_'), authorId: user.id, text, createdAt: now };
     if (!db.messages[channel.id]) db.messages[channel.id] = [];
@@ -1893,6 +2128,7 @@ io.on('connection', (socket) => {
     store.saveSoon();
     const out = { id: msg.id, text: msg.text, createdAt: msg.createdAt, author: publicUser(user, user) };
     io.to('chan:' + channel.id).emit('chat:message', { channelId: channel.id, message: out });
+    guardianFlag('chat', msg.id, user, msg.text, guardian);
     notifyMentions(msg.text, user, channel.id, 'chat in ' + channel.name);
     triviaCheckAnswer(channel.id, user, text);
   });
