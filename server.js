@@ -130,6 +130,13 @@ function publicUser(u, viewer) {
     nicknameEquipped: !!u.nicknameEquipped,
     rank, badges: u.badges, statusLine: u.statusLine || '', accent: u.accent || '#E1062C',
     banner: u.banner || '', nowPlaying: u.nowPlaying || '',
+    avatar: u.avatar || '', bio: u.bio || '', pronouns: u.pronouns || '',
+    location: u.location || '', favoriteGame: u.favoriteGame || '',
+    platform: u.platform || '',
+    links: {
+      kick: (u.links && u.links.kick) || '', youtube: (u.links && u.links.youtube) || '',
+      twitch: (u.links && u.links.twitch) || '', instagram: (u.links && u.links.instagram) || '',
+    },
     kudosReceived: (u.stats && u.stats.kudosReceived) || 0,
     createdAt: u.createdAt,
   };
@@ -177,6 +184,8 @@ const SYSTEM_AUTHOR = {
   nickname: null, nicknameEquipped: false,
   rank: { id: 'alpha', name: 'Alpha', icon: '🌕', next: null }, badges: [],
   statusLine: '', accent: '#FFB020', banner: '', nowPlaying: '', createdAt: 0,
+  avatar: '', bio: '', pronouns: '', location: '', favoriteGame: '', platform: '',
+  links: { kick: '', youtube: '', twitch: '', instagram: '' },
 };
 function authorFor(authorId, viewer) {
   if (authorId === 'system') return SYSTEM_AUTHOR;
@@ -527,16 +536,48 @@ app.get('/api/me', requireAuth, (req, res) => {
 
 app.patch('/api/me', requireAuth, (req, res) => {
   const u = req.user;
+  game.ensureUserShape(u);
   if (typeof req.body.displayName === 'string') u.displayName = cleanText(req.body.displayName, 30) || u.displayName;
   if (typeof req.body.statusLine === 'string') u.statusLine = cleanText(req.body.statusLine, 80);
   if (typeof req.body.nowPlaying === 'string') u.nowPlaying = cleanText(req.body.nowPlaying, 60);
+  if (typeof req.body.bio === 'string') u.bio = cleanText(req.body.bio, 500);
+  if (typeof req.body.pronouns === 'string') u.pronouns = cleanText(req.body.pronouns, 30);
+  if (typeof req.body.location === 'string') u.location = cleanText(req.body.location, 60);
+  if (typeof req.body.favoriteGame === 'string') u.favoriteGame = cleanText(req.body.favoriteGame, 80);
   if (typeof req.body.nicknameEquipped === 'boolean') u.nicknameEquipped = req.body.nicknameEquipped;
   if (typeof req.body.accent === 'string' && /^#[0-9a-fA-F]{6}$/.test(req.body.accent)) u.accent = req.body.accent;
+  if ('platform' in req.body) {
+    if (typeof req.body.platform === 'string' && game.PLATFORMS.includes(req.body.platform)) {
+      u.platform = req.body.platform;
+    } else return res.status(400).json({ error: 'Platform must be one of the listed options.' });
+  }
+  if ('links' in req.body) {
+    if (!req.body.links || typeof req.body.links !== 'object' || Array.isArray(req.body.links)) {
+      return res.status(400).json({ error: 'Links must be an object.' });
+    }
+    for (const key of game.LINK_KEYS) {
+      if (!(key in req.body.links)) continue;
+      const raw = req.body.links[key];
+      if (typeof raw !== 'string') return res.status(400).json({ error: 'Social links must be text URLs.' });
+      const value = raw.trim();
+      if (value === '') { u.links[key] = ''; continue; }
+      if (value.length > 200 || !/^https:\/\//.test(value)) {
+        return res.status(400).json({ error: 'Social links must be https:// URLs of 200 characters or less.' });
+      }
+      u.links[key] = value;
+    }
+  }
   if ('banner' in req.body) {
     if (req.body.banner === '' || req.body.banner === null) u.banner = '';
     else if (typeof req.body.banner === 'string' && /^\/uploads\/[a-f0-9]{32}\.(jpg|png|gif|webp)$/.test(req.body.banner)) {
       u.banner = req.body.banner;
     } else return res.status(400).json({ error: 'Banner must be an uploaded image.' });
+  }
+  if ('avatar' in req.body) {
+    if (req.body.avatar === '' || req.body.avatar === null) u.avatar = '';
+    else if (typeof req.body.avatar === 'string' && /^\/uploads\/[a-f0-9]{32}\.(jpg|png|gif|webp)$/.test(req.body.avatar)) {
+      u.avatar = req.body.avatar;
+    } else return res.status(400).json({ error: 'Avatar must be an uploaded image.' });
   }
   store.save();
   res.json({ user: publicUser(u, u) });

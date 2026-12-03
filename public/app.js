@@ -10,7 +10,7 @@ const state = {
   gnTimer: null, uploadUrl: null,
   emotes: [], live: null, dmUnread: 0, dmPartner: null,
   party: { state: null, canHost: false },
-  emoteUploadUrl: null, bannerUrl: undefined,
+  emoteUploadUrl: null, bannerUrl: undefined, avatarUrl: undefined,
 };
 
 function esc(s) {
@@ -107,12 +107,39 @@ function setCoins(n) {
   coinAnim = requestAnimationFrame(step);
 }
 
+function avatarHtml(a, sizeClass) {
+  const cls = 'avatar ' + (sizeClass || 'avatar-sm');
+  const uid = a && a.id && a.id !== 'system' ? ' data-uid="' + esc(a.id) + '"' : '';
+  if (a && a.avatar) {
+    return '<img class="' + cls + '"' + uid + ' src="' + esc(a.avatar) + '" alt="">';
+  }
+  const initial = a && a.displayName ? esc(a.displayName.trim().charAt(0).toUpperCase() || '🐺') : '🐺';
+  const bg = a && a.accent ? esc(a.accent) : '#E1062C';
+  return '<span class="' + cls + ' avatar-fallback"' + uid + ' style="background:' + bg + '">' + initial + '</span>';
+}
+const LINK_LABELS = { kick: '🟢 Kick', youtube: '▶️ YouTube', twitch: '🟣 Twitch', instagram: '📸 Instagram' };
+function socialLinksHtml(u) {
+  if (!u || !u.links) return '';
+  const items = Object.keys(LINK_LABELS).filter((k) => u.links[k]);
+  if (!items.length) return '';
+  return '<div class="social-links">' + items.map((k) =>
+    '<a class="social-link" href="' + esc(u.links[k]) + '" target="_blank" rel="noopener">' + LINK_LABELS[k] + '</a>').join('') + '</div>';
+}
+function profileDetailsHtml(u) {
+  const rows = [];
+  if (u.pronouns) rows.push('<div class="profile-detail"><span class="pd-label">Pronouns</span><span>' + esc(u.pronouns) + '</span></div>');
+  if (u.location) rows.push('<div class="profile-detail"><span class="pd-label">📍 Location</span><span>' + esc(u.location) + '</span></div>');
+  if (u.favoriteGame) rows.push('<div class="profile-detail"><span class="pd-label">⭐ Favorite game</span><span>' + esc(u.favoriteGame) + '</span></div>');
+  if (u.platform) rows.push('<div class="profile-detail"><span class="pd-label">🕹️ Platform</span><span>' + esc(u.platform) + '</span></div>');
+  return rows.length ? '<div class="profile-details">' + rows.join('') + '</div>' : '';
+}
+
 function authorHtml(a) {
   if (!a) return '<span class="author">a departed wolf</span>';
   const crown = a.role === 'founder' ? ' <span class="founder-badge">👑 Founder</span>' : a.role === 'moderator' ? ' <span class="mod-badge">🛡️ Mod</span>' : '';
   const nick = a.nickname && a.nicknameEquipped ? ' <span class="nickname">"' + esc(a.nickname) + '"</span>' : '';
   const playing = a.nowPlaying ? ' <span class="now-playing">🎮 ' + esc(a.nowPlaying) + '</span>' : '';
-  return '<span class="author" data-uid="' + esc(a.id) + '" style="color:' + esc(a.accent || '#f2f0ea') + '">' + esc(a.displayName) +
+  return avatarHtml(a) + ' <span class="author" data-uid="' + esc(a.id) + '" style="color:' + esc(a.accent || '#f2f0ea') + '">' + esc(a.displayName) +
     '</span>' + nick + ' <span class="rank">' + esc(a.rank.icon) + ' ' + esc(a.rank.name) + '</span>' + crown + playing;
 }
 
@@ -271,6 +298,8 @@ function renderHeader() {
   $('#chatHint').hidden = !!me;
   $('#consoleNav').hidden = !(me && (me.role === 'founder' || me.role === 'moderator'));
   if (me) {
+    const chipAva = $('#userChipAvatar');
+    if (chipAva) chipAva.innerHTML = avatarHtml(me);
     $('#userChipName').textContent = me.displayName;
     $('#userChipBadge').innerHTML = me.role === 'founder' ? '<span class="founder-badge">👑 Founder</span>' : me.role === 'moderator' ? '<span class="mod-badge">🛡️ Mod</span>' : '';
     setCoins(me.coins);
@@ -1331,6 +1360,16 @@ $('#peNicknameToggle').addEventListener('click', async () => {
     loadPack();
   } catch (e) { toast(e.message); }
 });
+function renderAvatarPreview() {
+  const prev = $('#peAvatarPreview');
+  if (!prev) return;
+  const previewUser = Object.assign({}, state.me || {}, { avatar: state.avatarUrl || '' });
+  prev.innerHTML = avatarHtml(previewUser, 'avatar-lg');
+}
+function updateBioCount() {
+  const el = $('#peBioCount');
+  if (el) el.textContent = ($('#peBio').value || '').length;
+}
 function initProfileEdit() {
   const card = $('#profileEditCard');
   if (!state.me) { card.hidden = true; $('#emoteCard').hidden = true; return; }
@@ -1339,11 +1378,40 @@ function initProfileEdit() {
   $('#peDisplay').value = state.me.displayName;
   renderNicknameRow();
   $('#peStatus').value = state.me.statusLine || '';
+  $('#peBio').value = state.me.bio || '';
+  updateBioCount();
+  $('#pePronouns').value = state.me.pronouns || '';
+  $('#peLocation').value = state.me.location || '';
+  $('#peFavGame').value = state.me.favoriteGame || '';
+  $('#pePlatform').value = state.me.platform || '';
+  const links = state.me.links || {};
+  $('#peLinkKick').value = links.kick || '';
+  $('#peLinkYoutube').value = links.youtube || '';
+  $('#peLinkTwitch').value = links.twitch || '';
+  $('#peLinkInstagram').value = links.instagram || '';
   $('#pePlaying').value = state.me.nowPlaying || '';
   $('#peAccent').value = state.me.accent || '#E1062C';
+  state.avatarUrl = state.me.avatar || '';
+  $('#peAvatarName').textContent = state.me.avatar ? 'Profile picture set ✓' : '';
+  renderAvatarPreview();
   state.bannerUrl = state.me.banner || '';
   $('#peBannerName').textContent = state.me.banner ? 'Banner set ✓' : '';
 }
+$('#peBio').addEventListener('input', updateBioCount);
+$('#peAvatarFile').addEventListener('change', async (ev) => {
+  const file = ev.target.files[0];
+  if (!file) return;
+  try {
+    state.avatarUrl = await uploadImageFile(file);
+    $('#peAvatarName').textContent = '✓ ' + file.name;
+    renderAvatarPreview();
+  } catch (e) { toast(e.message); }
+});
+$('#peAvatarClear').addEventListener('click', () => {
+  state.avatarUrl = '';
+  $('#peAvatarName').textContent = 'Profile picture will be cleared on save';
+  renderAvatarPreview();
+});
 $('#peBannerFile').addEventListener('change', async (ev) => {
   const file = ev.target.files[0];
   if (!file) return;
@@ -1362,8 +1430,15 @@ $('#peSave').addEventListener('click', async () => {
       method: 'PATCH',
       body: {
         displayName: $('#peDisplay').value, statusLine: $('#peStatus').value,
+        bio: $('#peBio').value, pronouns: $('#pePronouns').value,
+        location: $('#peLocation').value, favoriteGame: $('#peFavGame').value,
+        platform: $('#pePlatform').value,
+        links: {
+          kick: $('#peLinkKick').value, youtube: $('#peLinkYoutube').value,
+          twitch: $('#peLinkTwitch').value, instagram: $('#peLinkInstagram').value,
+        },
         nowPlaying: $('#pePlaying').value, accent: $('#peAccent').value,
-        banner: state.bannerUrl,
+        banner: state.bannerUrl, avatar: state.avatarUrl,
       },
     });
     state.me = data.user;
@@ -1560,7 +1635,12 @@ async function showProfile(userId) {
     const s = u.stats || {};
     $('#profileBody').innerHTML =
       (u.banner ? '<img class="profile-banner" src="' + esc(u.banner) + '" alt="">' : '') +
-      '<p class="muted">' + esc(u.statusLine || '') + '</p>' +
+      '<div class="profile-head">' + avatarHtml(u, 'avatar-lg') +
+      '<div class="profile-head-text"><p class="muted">' + esc(u.statusLine || '') + '</p>' +
+      (u.pronouns ? '<p class="muted profile-pronouns">' + esc(u.pronouns) + '</p>' : '') + '</div></div>' +
+      (u.bio ? '<p class="profile-bio">' + esc(u.bio) + '</p>' : '') +
+      profileDetailsHtml(u) +
+      socialLinksHtml(u) +
       (u.nowPlaying ? '<p class="now-playing-big">🎮 Now playing: ' + esc(u.nowPlaying) + '</p>' : '') +
       (u.nickname ? '<p class="muted">🏷️ Pack nickname: <b class="nickname">"' + esc(u.nickname) + '"</b>' + (u.nicknameEquipped ? '' : ' (not equipped)') + '</p>' : '') +
       (u.createdAt ? '<p class="member-since">🐺 Pack member since ' + new Date(u.createdAt).toLocaleDateString([], { month: 'long', year: 'numeric' }) + '</p>' : '') +
@@ -2062,6 +2142,9 @@ async function showQuickCard(userId, x, y) {
     quickCard.innerHTML =
       '<div class="qc-head">' + authorHtml(u) + '</div>' +
       (u.statusLine ? '<p class="muted">' + esc(u.statusLine) + '</p>' : '') +
+      (u.bio ? '<p class="profile-bio qc-bio">' + esc(u.bio) + '</p>' : '') +
+      profileDetailsHtml(u) +
+      socialLinksHtml(u) +
       (u.nowPlaying ? '<p class="now-playing-big">🎮 ' + esc(u.nowPlaying) + '</p>' : '') +
       (u.createdAt ? '<p class="member-since">🐺 Pack member since ' + new Date(u.createdAt).toLocaleDateString([], { month: 'long', year: 'numeric' }) + '</p>' : '') +
       '<p class="muted tiny">🏅 ' + (u.badges ? u.badges.length : 0) + ' badges · 🌟 ' + (u.kudosReceived || 0) + ' kudos</p>' +
@@ -2082,7 +2165,7 @@ document.addEventListener('click', (e) => {
   if (fac) { fac.replaceWith(ytIframe(fac.dataset.yt, true)); return; }
   const img = t.closest('img.post-img');
   if (img) { $('#lightboxImg').src = img.src; $('#lightbox').hidden = false; return; }
-  const author = t.closest('.author[data-uid]');
+  const author = t.closest('.author[data-uid], .avatar[data-uid]');
   if (author) { showQuickCard(author.dataset.uid, e.clientX, e.clientY); return; }
   if (!t.closest('#quickCard')) hideQuickCard();
 });

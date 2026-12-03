@@ -18,7 +18,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700;900&family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/style.css?v=forest4">
+<link rel="stylesheet" href="/style.css?v=forest5">
 </head>
 <body>
 <canvas id="stars"></canvas>
@@ -37,6 +37,7 @@
     <span class="coin-pill" id="coinPill" hidden>🪙 <b id="coinCount">0</b> Howl Coins</span>
     <button class="btn ghost" id="navAuthBtn">Sign in</button>
     <div class="user-chip" id="userChip" hidden>
+      <span id="userChipAvatar"></span>
       <span id="userChipName"></span><span id="userChipBadge"></span>
       <button class="btn ghost small" id="logoutBtn">Log out</button>
     </div>
@@ -184,11 +185,41 @@
       <div class="card" id="profileEditCard" hidden>
         <h3>✨ Profile Glow-Up</h3>
         <label>Display name <input type="text" id="peDisplay" maxlength="30"></label>
+        <div class="profile-avatar-edit">
+          <span id="peAvatarPreview"></span>
+          <label class="btn ghost small file-label">📸 Upload profile picture<input type="file" id="peAvatarFile" accept="image/*" hidden></label>
+          <span class="file-name" id="peAvatarName"></span>
+          <button class="btn ghost small" id="peAvatarClear" type="button">Clear picture</button>
+        </div>
         <p class="muted">🏷️ Pack nickname: <b class="nickname" id="peNickname"></b> <span id="peNicknameState"></span></p>
         <div><button class="btn ghost small" id="peNicknameToggle" type="button">Equip nickname</button></div>
         <label>Status line <input type="text" id="peStatus" maxlength="80" placeholder="e.g. Night owl, clip gremlin"></label>
+        <label>Bio <textarea id="peBio" maxlength="500" rows="4" placeholder="Tell the pack about yourself…"></textarea></label>
+        <p class="muted bio-count"><span id="peBioCount">0</span>/500</p>
+        <label>Pronouns <input type="text" id="pePronouns" maxlength="30" placeholder="e.g. he/him"></label>
+        <label>📍 Location <input type="text" id="peLocation" maxlength="60" placeholder="e.g. Chicago, IL"></label>
+        <label>⭐ Favorite game <input type="text" id="peFavGame" maxlength="80" placeholder="e.g. Warzone"></label>
+        <label>🕹️ Platform
+          <select id="pePlatform">
+            <option value="">— Not set —</option>
+            <option value="PC">PC</option>
+            <option value="PlayStation">PlayStation</option>
+            <option value="Xbox">Xbox</option>
+            <option value="Nintendo">Nintendo</option>
+            <option value="PC + Console">PC + Console</option>
+            <option value="Mobile">Mobile</option>
+            <option value="Everything">Everything</option>
+          </select>
+        </label>
         <label>🎮 Now playing <input type="text" id="pePlaying" maxlength="60" placeholder="e.g. Warzone"></label>
         <label>Accent color <input type="color" id="peAccent"></label>
+        <fieldset class="profile-links-edit">
+          <legend>🔗 Social links (https:// only)</legend>
+          <label>🟢 Kick <input type="text" id="peLinkKick" maxlength="200" placeholder="https://kick.com/you"></label>
+          <label>▶️ YouTube <input type="text" id="peLinkYoutube" maxlength="200" placeholder="https://youtube.com/@you"></label>
+          <label>🟣 Twitch <input type="text" id="peLinkTwitch" maxlength="200" placeholder="https://twitch.tv/you"></label>
+          <label>📸 Instagram <input type="text" id="peLinkInstagram" maxlength="200" placeholder="https://instagram.com/you"></label>
+        </fieldset>
         <label class="btn ghost small file-label">🖼️ Upload banner<input type="file" id="peBannerFile" accept="image/*" hidden></label>
         <span class="file-name" id="peBannerName"></span>
         <button class="btn ghost small" id="peBannerClear">Clear banner</button>
@@ -467,6 +498,6 @@
 <div id="toasts"></div>
 
 <script src="/socket.io/socket.io.js"></script>
-<script src="/app.js?v=forest4"></script>
+<script src="/app.js?v=forest5"></script>
 </body>
 </html>

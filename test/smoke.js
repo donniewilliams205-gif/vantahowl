@@ -565,6 +565,56 @@ async function main() {
     const bad = await alice.patch('/api/me', { banner: 'https://evil.example/x.png' });
     check('external banner URL rejected (400)', bad.status === 400);
   });
+  await test('profile customization: avatar, bio, pronouns, location, favorite game, platform, links', async () => {
+    const png = Buffer.concat([Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex'), Buffer.alloc(64, 7)]);
+    const fd = new FormData();
+    fd.append('image', new Blob([png], { type: 'image/png' }), 'avatar.png');
+    const up = await alice.post('/api/upload', fd, { form: true });
+    check('avatar upload ok', up.status === 201);
+    const links = {
+      kick: 'https://kick.com/luna_wolf', youtube: 'https://youtube.com/@lunawolf',
+      twitch: 'https://twitch.tv/luna_wolf', instagram: 'https://instagram.com/luna.wolf',
+    };
+    const patched = await alice.patch('/api/me', {
+      avatar: up.data.url, bio: 'Night owl clip gremlin. Here for cozy games and loud Warzone drops.',
+      pronouns: 'she/her', location: 'Chicago, IL', favoriteGame: 'Warzone',
+      platform: 'PC', links,
+    });
+    check('profile customization patch ok', patched.status === 200, JSON.stringify(patched.data));
+    check('patch returns new fields', patched.data.user.avatar === up.data.url &&
+      patched.data.user.bio.startsWith('Night owl') && patched.data.user.pronouns === 'she/her' &&
+      patched.data.user.location === 'Chicago, IL' && patched.data.user.favoriteGame === 'Warzone' &&
+      patched.data.user.platform === 'PC' && patched.data.user.links.kick === links.kick &&
+      patched.data.user.links.instagram === links.instagram);
+    const me = await alice.get('/api/me');
+    check('/api/me reads back avatar + bio + links', me.data.user.avatar === up.data.url &&
+      me.data.user.favoriteGame === 'Warzone' && me.data.user.links.youtube === links.youtube);
+    const prof = await bob.get('/api/users/' + alice.userId);
+    check('public profile carries avatar, bio, pronouns, location, favorite game, platform, links',
+      prof.data.user.avatar === up.data.url && prof.data.user.bio === patched.data.user.bio &&
+      prof.data.user.pronouns === 'she/her' && prof.data.user.location === 'Chicago, IL' &&
+      prof.data.user.favoriteGame === 'Warzone' && prof.data.user.platform === 'PC' &&
+      prof.data.user.links.twitch === links.twitch);
+    const badAvatar = await alice.patch('/api/me', { avatar: 'https://evil.example/x.png' });
+    check('external avatar URL rejected (400)', badAvatar.status === 400);
+    const badAvatar2 = await alice.patch('/api/me', { avatar: '/uploads/not-a-real-upload.png' });
+    check('non-upload avatar path rejected (400)', badAvatar2.status === 400);
+    const badPlatform = await alice.patch('/api/me', { platform: 'Sega Genesis' });
+    check('bad platform rejected (400)', badPlatform.status === 400);
+    const badLink = await alice.patch('/api/me', { links: { kick: 'http://kick.com/luna_wolf' } });
+    check('non-https link rejected (400)', badLink.status === 400);
+    const badLink2 = await alice.patch('/api/me', { links: { youtube: 'youtube.com/@lunawolf' } });
+    check('bare-domain link rejected (400)', badLink2.status === 400);
+    const still = await alice.get('/api/me');
+    check('rejected patches left profile untouched', still.data.user.avatar === up.data.url &&
+      still.data.user.platform === 'PC' && still.data.user.links.kick === links.kick);
+    const cleared = await alice.patch('/api/me', { avatar: '' });
+    check('clearing avatar ok', cleared.status === 200 && cleared.data.user.avatar === '');
+    const profAfter = await bob.get('/api/users/' + alice.userId);
+    check('cleared avatar reads back empty on public profile', profAfter.data.user.avatar === '');
+    check('other fields survive avatar clear', profAfter.data.user.bio === patched.data.user.bio &&
+      profAfter.data.user.platform === 'PC');
+  });
   await test('login streak is tracked and returned', async () => {
     const c = new Client();
     const r = await c.post('/api/login', { username: 'luna_wolf', password: 'moonlight99' });
