@@ -941,6 +941,109 @@ async function main() {
     check('host can stop trivia early', stop.status === 200);
   });
 
+  /* ---------- improvement pack: notifications, mentions, pins, bookmarks, search ---------- */
+  console.log('\n[improvement pack: notifications & more]');
+  const dave = new Client();
+  const erin = new Client();
+  let erinsPostId = null;
+  await test('pack users sign up (dave + erin)', async () => {
+    const d = await dave.post('/api/signup', { username: 'dave_howl', displayName: 'Dave', password: 'davepass123', dob: '1997-05-05' });
+    check('dave 201', d.status === 201, JSON.stringify(d.data));
+    dave.userId = d.data.user.id;
+    const e = await erin.post('/api/signup', { username: 'erin_fang', displayName: 'Erin', password: 'erinpass123', dob: '1999-09-09' });
+    check('erin 201', e.status === 201, JSON.stringify(e.data));
+    erin.userId = e.data.user.id;
+  });
+  await test('notifications: kudos, gift and DM each create one; mark-read flow', async () => {
+    const anon = await ANON.get('/api/notifications');
+    check('notifications require auth (401)', anon.status === 401);
+    const k = await erin.post('/api/users/' + dave.userId + '/kudos', {});
+    check('erin kudos dave 201', k.status === 201, JSON.stringify(k.data));
+    let inbox = await dave.get('/api/notifications');
+    check('kudos notification created (unread 1)',
+      inbox.data.unreadCount === 1 && inbox.data.notifications.length === 1 &&
+      inbox.data.notifications[0].type === 'kudos' && inbox.data.notifications[0].read === false,
+      JSON.stringify(inbox.data));
+    const post = await erin.post('/api/channels/' + lobbyId + '/posts', { text: 'erin gift target post' });
+    check('erin post 201', post.status === 201, JSON.stringify(post.data));
+    erinsPostId = post.data.post.id;
+    const g = await dave.post('/api/gifts', { gift: '🌹', postId: erinsPostId });
+    check('dave gifts erin a rose 201', g.status === 201, JSON.stringify(g.data));
+    inbox = await erin.get('/api/notifications');
+    check('gift notification created for erin',
+      inbox.data.unreadCount === 1 && inbox.data.notifications[0].type === 'gift' &&
+      inbox.data.notifications[0].refId === erinsPostId, JSON.stringify(inbox.data));
+    const dm = await dave.post('/api/dms/' + erin.userId, { text: 'psst, notification check' });
+    check('dave DMs erin 201', dm.status === 201, JSON.stringify(dm.data));
+    inbox = await erin.get('/api/notifications');
+    check('DM notification created (newest first, unread 2)',
+      inbox.data.unreadCount === 2 && inbox.data.notifications[0].type === 'dm', JSON.stringify(inbox.data));
+    const read = await erin.post('/api/notifications/read', {});
+    check('mark-read returns unread 0', read.status === 200 && read.data.unreadCount === 0, JSON.stringify(read.data));
+    inbox = await erin.get('/api/notifications');
+    check('all notifications read after mark-read',
+      inbox.data.unreadCount === 0 && inbox.data.notifications.every((n) => n.read === true));
+  });
+  await test('mentions: post + chat notify the mentioned user; self-mention does not', async () => {
+    const before = (await dave.get('/api/notifications')).data.unreadCount;
+    const p = await erin.post('/api/channels/' + lobbyId + '/posts', { text: 'hey @dave_howl check this out' });
+    check('mention post 201', p.status === 201, JSON.stringify(p.data));
+    let inbox = await dave.get('/api/notifications');
+    check('mention in a post notifies dave',
+      inbox.data.unreadCount === before + 1 && inbox.data.notifications[0].type === 'mention' &&
+      inbox.data.notifications[0].refId === p.data.post.id, JSON.stringify(inbox.data.notifications[0]));
+    const self = await dave.post('/api/channels/' + lobbyId + '/posts', { text: '@dave_howl talking to myself' });
+    check('self-mention post 201', self.status === 201);
+    inbox = await dave.get('/api/notifications');
+    check('self-mention does NOT notify', inbox.data.unreadCount === before + 1, 'unread ' + inbox.data.unreadCount);
+    const bobBefore = (await bob.get('/api/notifications')).data.unreadCount;
+    await sleep(400); // chat anti-flood is 250ms
+    aliceSocket.emit('chat:send', { channelId: lobbyId, text: 'yo @rex_hound you around?' });
+    await sleep(600);
+    const bobInbox = await bob.get('/api/notifications');
+    check('mention in channel chat notifies bob',
+      bobInbox.data.unreadCount === bobBefore + 1 && bobInbox.data.notifications[0].type === 'mention',
+      JSON.stringify(bobInbox.data.notifications[0]));
+  });
+  let pinPostId = null;
+  await test('pins: member forbidden (403), founder pins, pinned leads the feed', async () => {
+    const pp = await alice.post('/api/channels/' + lobbyId + '/posts', { text: 'pinecone pin target post' });
+    check('pin target post 201', pp.status === 201, JSON.stringify(pp.data));
+    pinPostId = pp.data.post.id;
+    const no = await bob.post('/api/posts/' + pinPostId + '/pin', {});
+    check('regular member pin -> 403', no.status === 403, 'got ' + no.status);
+    const yes = await founder.post('/api/posts/' + pinPostId + '/pin', {});
+    check('founder pin 200 + pinned true', yes.status === 200 && yes.data.pinned === true && yes.data.post.pinned === true,
+      JSON.stringify(yes.data));
+    const feed = await alice.get('/api/channels/' + lobbyId + '/feed');
+    check('pinned post leads the channel feed',
+      feed.data.posts.length > 0 && feed.data.posts[0].id === pinPostId && feed.data.posts[0].pinned === true);
+    const off = await founder.post('/api/posts/' + pinPostId + '/pin', {});
+    check('pin toggles back off', off.status === 200 && off.data.pinned === false);
+  });
+  await test('bookmarks: toggle on/off + saved list contents', async () => {
+    const on = await alice.post('/api/posts/' + bobsPostId + '/bookmark', {});
+    check('bookmark on', on.status === 200 && on.data.bookmarked === true, JSON.stringify(on.data));
+    let saved = await alice.get('/api/me/bookmarks');
+    check('saved list contains the post (flagged bookmarked)',
+      saved.data.posts.some((p) => p.id === bobsPostId && p.bookmarked === true), JSON.stringify(saved.data.posts.map((p) => p.id)));
+    const off = await alice.post('/api/posts/' + bobsPostId + '/bookmark', {});
+    check('bookmark toggles off', off.status === 200 && off.data.bookmarked === false);
+    saved = await alice.get('/api/me/bookmarks');
+    check('saved list no longer contains it', !saved.data.posts.some((p) => p.id === bobsPostId));
+  });
+  await test('search: member + post + channel hits; q < 2 chars rejected', async () => {
+    const short = await alice.get('/api/search?q=a');
+    check('q of 1 char -> 400', short.status === 400, 'got ' + short.status);
+    const byMember = await alice.get('/api/search?q=luna');
+    check('member match found', byMember.data.members.some((u) => u.username === 'luna_wolf'), JSON.stringify(byMember.data.members));
+    const byPost = await alice.get('/api/search?q=pinecone');
+    const hit = byPost.data.posts.find((p) => p.id === pinPostId);
+    check('post match found with channel name', !!hit && hit.channelName === 'The Lobby', JSON.stringify(byPost.data.posts.map((p) => p.id)));
+    const byChan = await alice.get('/api/search?q=lobby');
+    check('channel match found', byChan.data.channels.some((c) => c.name === 'The Lobby'));
+  });
+
   /* ---------- nicknames ---------- */
   console.log('\n[nicknames]');
   const carol = new Client();

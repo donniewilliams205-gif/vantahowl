@@ -16,13 +16,16 @@
 <meta name="twitter:image" content="https://vantahowl.onrender.com/wolf-banner.jpg">
 <meta name="twitter:title" content="Vantahowl — Where the Pack Lives">
 <meta name="twitter:description" content="The community home of Bludhound420 and the pack — channels, clips, live chat, a voice & video lounge, quests and Game Night Saturdays 8 PM CT. 🐺🌕">
-<link rel="icon" type="image/webp" href="/wolf.webp?v=forest14">
+<link rel="icon" type="image/webp" href="/wolf.webp?v=forest15">
+<link rel="manifest" href="/manifest.json">
+<link rel="apple-touch-icon" href="/wolf-icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Metal+Mania&family=Cinzel:wght@700;900&family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/style.css?v=forest14">
+<link rel="stylesheet" href="/style.css?v=forest15">
 </head>
 <body>
+<a class="skip-link" href="#mainContent">Skip to content</a>
 <canvas id="stars"></canvas>
 <div class="aurora" aria-hidden="true"></div>
 <div class="mist mist-a" aria-hidden="true"></div>
@@ -162,10 +165,24 @@
 
 <header class="topbar">
   <div class="brand">
-    <img class="brand-wolf" src="/wolf.webp?v=forest14" alt="Vantahowl wolf">
+    <img class="brand-wolf" src="/wolf.webp?v=forest15" alt="Vantahowl wolf">
     <span class="brand-name" id="brandName">VANTAHOWL</span>
   </div>
   <div class="top-actions">
+    <div class="search-wrap">
+      <input type="search" id="searchInput" placeholder="🔍 Search the pack…  ( / )" aria-label="Search members, posts and channels" autocomplete="off">
+      <div class="search-results" id="searchResults" hidden></div>
+    </div>
+    <div class="notif-wrap" id="notifWrap" hidden>
+      <button class="btn ghost icon-btn" id="notifBtn" aria-label="Notifications">🔔<span class="notif-badge" id="notifBadge" hidden>0</span></button>
+      <div class="notif-panel" id="notifPanel" hidden>
+        <div class="notif-head">
+          <b>🔔 Notifications</b>
+          <button class="btn ghost small" id="notifReadBtn">Mark all read</button>
+        </div>
+        <div class="notif-list" id="notifList"></div>
+      </div>
+    </div>
     <span class="coin-pill" id="coinPill" hidden>🪙 <b id="coinCount">0</b> Howl Coins</span>
     <button class="btn ghost" id="navAuthBtn">Sign in</button>
     <div class="user-chip" id="userChip" hidden>
@@ -175,6 +192,8 @@
     </div>
   </div>
 </header>
+
+<div class="conn-banner" id="connBanner" hidden>🔴 Reconnecting…</div>
 
 <a class="live-banner" id="liveBanner" href="https://kick.com/bludhound420" target="_blank" rel="noopener" hidden>
   🔴 HOUNDY IS LIVE ON KICK — tap to watch the stream! 🐺
@@ -188,7 +207,7 @@
     <span class="leaf l7"></span>
   </div>
   <div class="hero-inner">
-    <div class="hero-wolf"><img src="/wolf.webp?v=forest14" alt="The Vantahowl wolf — Bludhound420's hellhound howling at the blood moon"></div>
+    <div class="hero-wolf"><img src="/wolf.webp?v=forest15" alt="The Vantahowl wolf — Bludhound420's hellhound howling at the blood moon"></div>
     <h1 id="heroTitle">VANTAHOWL</h1>
     <p class="tagline">ONE PACK. ONE HOWL.</p>
     <p class="announcement" id="announcement"></p>
@@ -201,12 +220,13 @@
   </div>
 </section>
 
-<main class="layout">
+<main class="layout" id="mainContent">
   <aside class="sidebar">
     <nav class="side-nav">
       <button data-nav="feed" class="active">🏠 Den Feed</button>
       <button data-nav="pack">🐺 The Pack</button>
       <button data-nav="messages">✉️ Messages <span class="nav-badge" id="dmBadge" hidden>0</span></button>
+      <button data-nav="saved">🔖 Saved</button>
       <button data-nav="watchparty">🎬 Watch Party</button>
       <button data-nav="battles">⚔️ Clip Battles</button>
       <button data-nav="arcade">🕹️ Arcade</button>
@@ -419,6 +439,14 @@
     </div>
 
     <!-- MESSAGES -->
+    <div class="view" id="view-saved" hidden>
+      <div class="card">
+        <h3>🔖 Saved Posts</h3>
+        <p class="muted">Your bookmarked posts live here — tap 🔖 Save on any post in the feed and it waits for you in this den.</p>
+      </div>
+      <div id="savedList"></div>
+    </div>
+
     <div class="view" id="view-messages" hidden>
       <div class="card">
         <h3>✉️ Direct Messages</h3>
@@ -613,7 +641,7 @@
 </footer>
 
 <button class="new-posts-pill" id="newPostsPill" hidden>✨ New posts ↓</button>
-<button class="back-top" id="backTop" hidden aria-label="Back to top">⬆</button>
+<button class="back-top" id="backTop" hidden aria-label="Back to top">🐺</button>
 <div class="lightbox" id="lightbox" hidden>
   <button class="lightbox-x" id="lightboxClose" aria-label="Close">✕</button>
   <img id="lightboxImg" alt="post image, enlarged">
@@ -648,6 +676,6 @@
 <div id="toasts"></div>
 
 <script src="/socket.io/socket.io.js"></script>
-<script src="/app.js?v=forest14"></script>
+<script src="/app.js?v=forest15"></script>
 </body>
 </html>

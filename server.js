@@ -219,7 +219,65 @@ function serializePost(p, viewer) {
     gifts: (p.gifts || []).map((g) => ({ ...g, from: publicUser(findUser(g.fromId), viewer) })),
     spotlight: db.settings.spotlightPostId === p.id,
     crowned: !!p.crowned,
+    pinned: !!p.pinned,
+    bookmarked: !!(viewer && Array.isArray(viewer.bookmarks) && viewer.bookmarks.includes(p.id)),
   };
+}
+
+/* ---------------- notifications ----------------
+ * Per-user inbox (kudos / gifts / DMs / @mentions), stored in
+ * db.notifications, capped at the latest 50 per user. Live copies are
+ * pushed to the recipient's personal socket room ('user:<id>', the same
+ * room DM alerts use); the REST endpoints below are the source of truth. */
+function serializeNotification(n, viewer) {
+  return {
+    id: n.id, type: n.type, text: n.text, createdAt: n.createdAt, read: !!n.read,
+    refId: n.refId || null,
+    from: n.fromId ? publicUser(findUser(n.fromId), viewer) : null,
+  };
+}
+function unreadNotifCount(user) {
+  if (!user || !Array.isArray(db.notifications)) return 0;
+  return db.notifications.filter((n) => n.userId === user.id && !n.read).length;
+}
+function notifyUser(recipientId, type, text, fromId, refId) {
+  if (!recipientId || (fromId && recipientId === fromId)) return null; // never notify yourself
+  const recipient = findUser(recipientId);
+  if (!recipient || recipient.banned) return null;
+  if (!Array.isArray(db.notifications)) db.notifications = [];
+  const n = {
+    id: uid('ntf_'), userId: recipientId, type, text: cleanText(text, 300),
+    fromId: fromId || null, refId: refId || null, createdAt: Date.now(), read: false,
+  };
+  db.notifications.push(n);
+  const mine = db.notifications.filter((x) => x.userId === recipientId);
+  if (mine.length > 50) {
+    const drop = new Set(mine.slice(0, mine.length - 50).map((x) => x.id));
+    db.notifications = db.notifications.filter((x) => !drop.has(x.id));
+  }
+  io.to('user:' + recipientId).emit('notif:new', { notification: serializeNotification(n, recipient) });
+  store.saveSoon();
+  return n;
+}
+
+/* @mentions: @username tokens with a word boundary (so emails don't match). */
+function mentionedUsers(text, exceptId) {
+  const found = [];
+  const seen = new Set();
+  const re = /(^|[^\w@])@([A-Za-z0-9_]{3,20})\b/g;
+  let m;
+  while ((m = re.exec(String(text || ''))) !== null) {
+    const u = findUserByName(m[2]);
+    if (u && u.id !== exceptId && !seen.has(u.id)) { seen.add(u.id); found.push(u); }
+  }
+  return found;
+}
+function notifyMentions(text, actor, refId, where) {
+  for (const u of mentionedUsers(text, actor.id)) {
+    notifyUser(u.id, 'mention',
+      actor.displayName + ' mentioned you in ' + where + ': "' + String(text).slice(0, 80) + '"',
+      actor.id, refId || null);
+  }
 }
 
 function serializePoll(poll, viewer) {
@@ -537,8 +595,38 @@ app.get('/api/me', requireAuth, (req, res) => {
     user: publicUser(req.user, req.user),
     csrfToken: req.cookies[CSRF_COOKIE] || null,
     dmUnread: dmUnreadCount(req.user),
+    notifUnread: unreadNotifCount(req.user),
     live: liveState(),
   });
+});
+
+/* ---------------- notifications ---------------- */
+app.get('/api/notifications', requireAuth, (req, res) => {
+  const list = (db.notifications || [])
+    .filter((n) => n.userId === req.user.id)
+    .sort((a, b) => b.createdAt - a.createdAt)
+    .slice(0, 50)
+    .map((n) => serializeNotification(n, req.user));
+  res.json({ notifications: list, unreadCount: unreadNotifCount(req.user) });
+});
+
+app.post('/api/notifications/read', requireAuth, (req, res) => {
+  let changed = false;
+  for (const n of db.notifications || []) {
+    if (n.userId === req.user.id && !n.read) { n.read = true; changed = true; }
+  }
+  if (changed) store.save();
+  res.json({ ok: true, unreadCount: 0 });
+});
+
+/* ---------------- bookmarks ---------------- */
+app.get('/api/me/bookmarks', requireAuth, (req, res) => {
+  game.ensureUserShape(req.user);
+  const posts = req.user.bookmarks.slice().reverse() // newest saved first
+    .map((id) => findPost(id))
+    .filter((p) => p && !isHiddenAuthor(p.authorId, req.user))
+    .map((p) => serializePost(p, req.user));
+  res.json({ posts });
 });
 
 app.patch('/api/me', requireAuth, (req, res) => {
@@ -641,7 +729,7 @@ app.get('/api/channels/:id/feed', optionalAuth, (req, res) => {
   const viewer = req.user && !req.user.banned ? req.user : null;
   let posts = db.posts
     .filter((p) => p.channelId === channel.id && !isHiddenAuthor(p.authorId, viewer))
-    .sort((a, b) => b.createdAt - a.createdAt)
+    .sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || b.createdAt - a.createdAt)
     .slice(0, 100)
     .map((p) => serializePost(p, viewer));
   // Founder Spotlight pins atop The Lobby.
@@ -684,6 +772,7 @@ app.post('/api/channels/:id/posts', requireAuth, (req, res) => {
   if (image) req.user.stats.imagePosts += 1;
   const { badges } = reward(store, req.user, { coins: 5, points: 10, reason: 'post', metric: 'posts' });
   store.save();
+  notifyMentions(post.text, req.user, post.id, 'a post in ' + channel.name);
   const out = serializePost(post, req.user);
   out.newBadges = badges;
   res.status(201).json({ post: out });
@@ -714,6 +803,7 @@ app.post('/api/posts/:id/comments', requireAuth, (req, res) => {
   req.user.stats.comments += 1;
   const { badges } = reward(store, req.user, { coins: 2, points: 4, reason: 'comment', metric: 'comments' });
   store.save();
+  notifyMentions(comment.text, req.user, post.id, 'a comment');
   res.status(201).json({
     comment: { id: comment.id, text: comment.text, createdAt: comment.createdAt, author: publicUser(req.user, req.user) },
     newBadges: badges,
@@ -729,6 +819,28 @@ app.delete('/api/comments/:id', requireAuth, (req, res) => {
   db.comments = db.comments.filter((c) => c.id !== comment.id);
   store.save();
   res.json({ ok: true });
+});
+
+/* Pin a post to the top of its channel — Founder / moderator only. */
+app.post('/api/posts/:id/pin', requireAuth, requireMod, (req, res) => {
+  const post = findPost(req.params.id);
+  if (!post) return res.status(404).json({ error: 'Post not found.' });
+  post.pinned = !post.pinned;
+  store.save();
+  res.json({ ok: true, pinned: post.pinned, post: serializePost(post, req.user) });
+});
+
+/* Bookmark (save) a post to your own list — toggles. */
+app.post('/api/posts/:id/bookmark', requireAuth, (req, res) => {
+  const post = findPost(req.params.id);
+  if (!post) return res.status(404).json({ error: 'Post not found.' });
+  game.ensureUserShape(req.user);
+  const i = req.user.bookmarks.indexOf(post.id);
+  let bookmarked;
+  if (i >= 0) { req.user.bookmarks.splice(i, 1); bookmarked = false; }
+  else { req.user.bookmarks.push(post.id); bookmarked = true; }
+  store.save();
+  res.json({ ok: true, bookmarked });
 });
 
 app.post('/api/posts/:id/react', requireAuth, (req, res) => {
@@ -822,6 +934,9 @@ app.post('/api/gifts', requireAuth, (req, res) => {
   const badges = game.checkBadges(sender);
   game.checkBadges(recipient);
   store.save();
+  notifyUser(recipient.id, 'gift',
+    sender.displayName + ' sent you a gift: ' + gift.emoji + ' ' + gift.name + (post ? ' on your post' : ''),
+    sender.id, post ? post.id : null);
   res.status(201).json({
     ok: true, gift: record, myCoins: sender.coins, newBadges: badges,
     post: post ? serializePost(post, sender) : null,
@@ -922,6 +1037,31 @@ app.get('/api/members', optionalAuth, (req, res) => {
   res.json({ members });
 });
 
+/* Global search: members, posts and channels in one call. */
+app.get('/api/search', optionalAuth, (req, res) => {
+  const q = cleanText(req.query.q, 60).toLowerCase();
+  if (q.length < 2) return res.status(400).json({ error: 'Search needs at least 2 characters.' });
+  const viewer = req.user && !req.user.banned ? req.user : null;
+  const posts = db.posts
+    .filter((p) => !isHiddenAuthor(p.authorId, viewer) && (p.text || '').toLowerCase().includes(q))
+    .sort((a, b) => b.createdAt - a.createdAt)
+    .slice(0, 10)
+    .map((p) => {
+      const s = serializePost(p, viewer);
+      const ch = findChannel(p.channelId);
+      s.channelName = ch ? ch.name : '';
+      return s;
+    });
+  const members = db.users
+    .filter((u) => !u.banned && (u.username.toLowerCase().includes(q) || u.displayName.toLowerCase().includes(q)))
+    .slice(0, 8)
+    .map((u) => publicUser(u, viewer));
+  const channels = db.channels
+    .filter((c) => canSeeChannel(c, viewer) && c.name.toLowerCase().includes(q))
+    .sort((a, b) => a.order - b.order);
+  res.json({ posts, members, channels });
+});
+
 app.get('/api/users/:id', optionalAuth, (req, res) => {
   const u = findUser(req.params.id);
   if (!u || u.banned) return res.status(404).json({ error: 'Member not found.' });
@@ -955,6 +1095,7 @@ app.post('/api/users/:id/kudos', requireAuth, (req, res) => {
   const myBadges = game.checkBadges(req.user);
   const theirBadges = game.checkBadges(target);
   store.save();
+  notifyUser(target.id, 'kudos', req.user.displayName + ' gave you kudos 🌟', req.user.id, null);
   res.status(201).json({
     ok: true, targetKudos: target.stats.kudosReceived,
     kudosLeft: game.kudosLeft(req.user), newBadges: myBadges, targetNewBadges: theirBadges,
@@ -1097,6 +1238,7 @@ app.post('/api/dms/:userId', requireAuth, (req, res) => {
     from: publicUser(req.user, partner),
     message: { id: dm.id, text: dm.text, createdAt: dm.createdAt, mine: false },
   });
+  notifyUser(partner.id, 'dm', req.user.displayName + ' sent you a message: "' + text.slice(0, 80) + '"', req.user.id, req.user.id);
   res.status(201).json({ message: { id: dm.id, text: dm.text, createdAt: dm.createdAt, mine: true } });
 });
 
@@ -1751,6 +1893,7 @@ io.on('connection', (socket) => {
     store.saveSoon();
     const out = { id: msg.id, text: msg.text, createdAt: msg.createdAt, author: publicUser(user, user) };
     io.to('chan:' + channel.id).emit('chat:message', { channelId: channel.id, message: out });
+    notifyMentions(msg.text, user, channel.id, 'chat in ' + channel.name);
     triviaCheckAnswer(channel.id, user, text);
   });
 

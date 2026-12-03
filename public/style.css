@@ -899,7 +899,7 @@ body[data-tod="night"] .moon { box-shadow: 0 0 110px 40px rgba(255, 205, 92, .38
   background:
     linear-gradient(180deg, rgba(5, 0, 2, .62), rgba(5, 5, 5, .38) 46%, rgba(5, 5, 5, .88) 88%, #050505),
     radial-gradient(720px 340px at 50% 0%, rgba(255, 18, 38, .30), transparent 65%),
-    url("/wolf-banner.jpg?v=forest14") center 18% / cover no-repeat,
+    url("/wolf-banner.jpg?v=forest15") center 18% / cover no-repeat,
     #050505;
 }
 /* gate pillars become gothic ruin stone, cracked and crimson-lit */
@@ -1138,7 +1138,7 @@ footer { font-weight: 600; text-transform: uppercase; letter-spacing: 1.6px; fon
   content: ""; position: absolute; inset: 0; z-index: 0;
   background:
     linear-gradient(100deg, rgba(5, 2, 3, .58), rgba(5, 2, 3, .82) 62%, rgba(5, 2, 3, .92)),
-    url("/wolf-banner.jpg?v=forest14") center 30% / cover no-repeat;
+    url("/wolf-banner.jpg?v=forest15") center 30% / cover no-repeat;
 }
 .channel-banner > * { position: relative; z-index: 1; }
 
@@ -1477,4 +1477,96 @@ body[data-season="summer"] .forest-line .fire-glow { opacity: .9; }
 }
 @media (max-width: 720px) {
   .scene-moon { left: 5%; bottom: 150px; width: 54px; height: 54px; }
+}
+
+/* ============ improvement pack (forest15): notifications, search, pins,
+   bookmarks, mentions, connection banner, a11y ============ */
+
+/* skip-to-content: invisible until keyboard focus lands on it */
+.skip-link {
+  position: absolute; left: 12px; top: -60px; z-index: 200;
+  background: var(--panel2); color: var(--text); border: 1px solid var(--crimson);
+  border-radius: 8px; padding: 8px 14px; font-weight: 700; text-decoration: none;
+  transition: top .15s ease;
+}
+.skip-link:focus { top: 10px; }
+
+/* crimson focus ring for keyboard users */
+:focus-visible { outline: 2px solid var(--crimson-bright); outline-offset: 2px; border-radius: 4px; }
+
+/* connection status banner */
+.conn-banner {
+  position: fixed; top: 0; left: 50%; transform: translateX(-50%); z-index: 300;
+  background: #2a050b; color: #ffb3ba; border: 1px solid var(--crimson);
+  border-top: none; border-radius: 0 0 10px 10px; padding: 5px 16px;
+  font-weight: 700; font-size: 13px; letter-spacing: .5px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, .5);
+}
+.conn-banner[hidden] { display: none; }
+
+/* topbar search */
+.search-wrap { position: relative; }
+.search-wrap input[type="search"] {
+  width: 210px; max-width: 34vw; padding: 7px 12px; border-radius: 999px;
+  background: rgba(255, 255, 255, .05); border: 1px solid var(--line-soft); color: var(--text);
+  font-family: Rajdhani, sans-serif; font-size: 14px; font-weight: 600;
+}
+.search-wrap input[type="search"]:focus { border-color: var(--crimson); width: 250px; }
+.search-results {
+  position: absolute; right: 0; top: calc(100% + 8px); width: 320px; max-width: 86vw;
+  max-height: 60vh; overflow-y: auto; z-index: 90;
+  background: var(--panel2); border: 1px solid var(--line); border-radius: 10px;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, .65); padding: 6px;
+}
+.search-results[hidden] { display: none; }
+.sr-group {
+  font-size: 11px; font-weight: 800; letter-spacing: 2px; color: var(--muted);
+  text-transform: uppercase; padding: 8px 8px 3px;
+}
+.sr-item {
+  display: flex; align-items: center; gap: 9px; width: 100%; text-align: left;
+  background: none; border: none; color: var(--text); cursor: pointer;
+  padding: 7px 8px; border-radius: 8px; font-family: Rajdhani, sans-serif; font-size: 14px;
+}
+.sr-item:hover { background: rgba(225, 6, 44, .12); }
+.sr-empty { color: var(--muted); padding: 10px; margin: 0; }
+
+/* notification bell + panel */
+.notif-wrap { position: relative; }
+.icon-btn { position: relative; font-size: 17px; padding: 6px 10px; }
+.notif-badge {
+  position: absolute; top: -5px; right: -5px; min-width: 19px; height: 19px;
+  background: var(--crimson); color: #fff; border-radius: 999px;
+  font-size: 11px; font-weight: 800; line-height: 19px; text-align: center; padding: 0 4px;
+  box-shadow: 0 0 10px rgba(225, 6, 44, .8);
+}
+.notif-badge[hidden] { display: none; }
+.notif-panel {
+  position: absolute; right: 0; top: calc(100% + 10px); width: 350px; max-width: 88vw;
+  z-index: 90; background: var(--panel2); border: 1px solid var(--line); border-radius: 10px;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, .65); padding: 10px;
+}
+.notif-panel[hidden] { display: none; }
+.notif-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+.notif-list { max-height: 55vh; overflow-y: auto; }
+.notif-item {
+  display: flex; gap: 9px; padding: 8px 6px; border-radius: 8px;
+  border-bottom: 1px solid var(--line-soft); font-size: 14px;
+}
+.notif-item:last-child { border-bottom: none; }
+.notif-item.unread { background: rgba(225, 6, 44, .09); }
+.notif-icon { font-size: 17px; }
+.notif-body { flex: 1; }
+.notif-text { font-weight: 600; }
+.notif-empty { color: var(--muted); padding: 8px 4px; margin: 0; }
+
+/* @mentions + pinned posts + bookmarks */
+.mention { color: var(--crimson-bright); font-weight: 800; text-shadow: 0 0 8px rgba(255, 18, 38, .35); }
+.post.pinned { border-color: var(--crimson); box-shadow: 0 0 18px rgba(225, 6, 44, .28); }
+.pinned-tag { color: var(--crimson-bright); }
+.bookmark-btn.saved { color: var(--crimson-bright); border-color: var(--crimson); }
+
+@media (max-width: 720px) {
+  .search-wrap input[type="search"] { width: 130px; }
+  .search-wrap input[type="search"]:focus { width: 160px; }
 }

@@ -11,6 +11,7 @@ const state = {
   emotes: [], live: null, dmUnread: 0, dmPartner: null,
   party: { state: null, canHost: false },
   emoteUploadUrl: null, bannerUrl: undefined, avatarUrl: undefined,
+  notifUnread: 0, notifications: [],
 };
 
 function esc(s) {
@@ -38,7 +39,10 @@ setInterval(() => {
   $$('.post-time[data-ts]').forEach((el) => { el.textContent = fmtRel(+el.dataset.ts); });
 }, 60000);
 
-/* Escape first, then swap :emote: tokens for approved pack emote images. */
+/* Escape first, then swap :emote: tokens for approved pack emote images,
+ * then highlight @mentions (regex runs on the already-escaped text, so the
+ * inserted span can never carry user markup; emails don't match thanks to
+ * the word-boundary lookbehind class). */
 function richText(s) {
   let out = esc(s);
   if (state.emotes.length) {
@@ -47,6 +51,7 @@ function richText(s) {
       return e ? '<img class="emote-img" src="' + esc(e.image) + '" alt=":' + esc(name) + ':" title=":' + esc(name) + ':">' : m;
     });
   }
+  out = out.replace(/(^|[^\w@])@([A-Za-z0-9_]{3,20})\b/g, '$1<span class="mention">@$2</span>');
   return out;
 }
 
@@ -55,6 +60,47 @@ function setDmUnread(n) {
   const badge = $('#dmBadge');
   badge.hidden = state.dmUnread === 0;
   badge.textContent = state.dmUnread;
+}
+
+/* ---------------- notifications ---------------- */
+const NOTIF_ICONS = { kudos: '🌟', gift: '🎁', dm: '✉️', mention: '📣' };
+function setNotifUnread(n) {
+  state.notifUnread = Math.max(0, n || 0);
+  const badge = $('#notifBadge');
+  if (!badge) return;
+  badge.hidden = state.notifUnread === 0;
+  badge.textContent = state.notifUnread;
+}
+function renderNotifications() {
+  const list = $('#notifList');
+  if (!list) return;
+  if (!state.notifications.length) {
+    list.innerHTML = '<p class="notif-empty">All quiet in the forest — no notifications yet. 🌲</p>';
+    return;
+  }
+  list.innerHTML = state.notifications.map((n) =>
+    '<div class="notif-item' + (n.read ? '' : ' unread') + '">' +
+    '<span class="notif-icon">' + (NOTIF_ICONS[n.type] || '🔔') + '</span>' +
+    '<span class="notif-body"><span class="notif-text">' + esc(n.text) + '</span> ' + timeHtml(n.createdAt) + '</span>' +
+    '</div>').join('');
+}
+async function loadNotifications() {
+  if (!state.me) return;
+  try {
+    const data = await api('/api/notifications');
+    state.notifications = data.notifications || [];
+    setNotifUnread(data.unreadCount);
+    renderNotifications();
+  } catch (e) { /* badge just stays stale until next load */ }
+}
+async function markNotificationsRead() {
+  if (!state.me) return;
+  try {
+    await api('/api/notifications/read', { method: 'POST', body: {} });
+    state.notifications.forEach((n) => { n.read = true; });
+    setNotifUnread(0);
+    renderNotifications();
+  } catch (e) { toast(e.message); }
 }
 
 function applyLive() {
@@ -111,7 +157,7 @@ function avatarHtml(a, sizeClass) {
   const cls = 'avatar ' + (sizeClass || 'avatar-sm');
   const uid = a && a.id && a.id !== 'system' ? ' data-uid="' + esc(a.id) + '"' : '';
   if (a && a.avatar) {
-    return '<img class="' + cls + '"' + uid + ' src="' + esc(a.avatar) + '" alt="">';
+    return '<img class="' + cls + '"' + uid + ' src="' + esc(a.avatar) + '" alt="" loading="lazy">';
   }
   const initial = a && a.displayName ? esc(a.displayName.trim().charAt(0).toUpperCase() || '🐺') : '🐺';
   const bg = a && a.accent ? esc(a.accent) : '#E1062C';
@@ -444,7 +490,7 @@ async function boot() {
   loadHowl();
   const lobby = state.channels.find((c) => c.name === 'The Lobby') || state.channels[0];
   if (lobby) selectChannel(lobby.id);
-  if (state.me) connectSocket();
+  if (state.me) { connectSocket(); loadNotifications(); }
   renderVibes();
 }
 
@@ -476,6 +522,7 @@ function renderHeader() {
   $('#navAuthBtn').hidden = !!me;
   $('#userChip').hidden = !me;
   $('#coinPill').hidden = !me;
+  $('#notifWrap').hidden = !me;
   $('#composer').hidden = !me;
   $('#signinHint').hidden = !!me;
   $('#lfgFormCard').hidden = !me;
@@ -528,6 +575,31 @@ function selectChannel(id) {
   loadFeed();
   if (state.socket) state.socket.emit('chat:join', id);
   else loadChatHistory(id);
+}
+
+/* ---------------- saved posts ---------------- */
+function refreshPosts() {
+  const savedView = $('#view-saved');
+  if (savedView && !savedView.hidden) loadBookmarks();
+  else loadFeed();
+}
+async function loadBookmarks() {
+  const list = $('#savedList');
+  if (!list) return;
+  if (!state.me) {
+    list.innerHTML = '<div class="card"><p class="muted">Sign in to save posts — your den of bookmarks waits for you here. 🔖</p></div>';
+    return;
+  }
+  try {
+    const data = await api('/api/me/bookmarks');
+    list.innerHTML = '';
+    if (!data.posts.length) {
+      list.innerHTML = '<div class="card"><p class="muted">Nothing saved yet — tap 🔖 Save on any post and it will wait for you here.</p></div>';
+      return;
+    }
+    for (const p of data.posts) list.appendChild(postEl(p));
+    bindPostEvents(list);
+  } catch (e) { toast(e.message); }
 }
 
 /* ---------------- feed ---------------- */
@@ -692,18 +764,21 @@ function postHtml(p, isSpotlight) {
   const staff = state.me && (state.me.role === 'founder' || state.me.role === 'moderator');
   const gifts = (p.gifts || []).length
     ? '<div class="gifts-line">🎁 ' + p.gifts.map((g) => esc(g.emoji) + ' from ' + esc(g.from ? g.from.displayName : 'someone')).join(' · ') + '</div>' : '';
-  return '<article class="card post' + (isSpotlight || p.spotlight ? ' spotlight' : '') + '" id="post-' + p.id + '">' +
+  return '<article class="card post' + (isSpotlight || p.spotlight ? ' spotlight' : '') + (p.pinned ? ' pinned' : '') + '" id="post-' + p.id + '">' +
     (isSpotlight || p.spotlight ? '<div class="spotlight-tag">👑 FOUNDER SPOTLIGHT</div>' : '') +
     (p.crowned ? '<div class="spotlight-tag">👑 CLIP BATTLE CHAMPION</div>' : '') +
+    (p.pinned ? '<div class="spotlight-tag pinned-tag">📌 PINNED</div>' : '') +
     '<div class="post-head"><div>' + authorHtml(p.author) + '</div>' + timeHtml(p.createdAt) + '</div>' +
     (p.text ? '<div class="post-text">' + richText(p.text) + '</div>' : '') +
-    (p.image ? '<img class="post-img" src="' + esc(p.image) + '" alt="post image">' : '') +
+    (p.image ? '<img class="post-img" src="' + esc(p.image) + '" alt="post image" loading="lazy">' : '') +
     (p.youtubeId ? ytFacade(p.youtubeId) : '') +
     gifts +
     '<div class="reactions">' + reactionsHtml(p) + '</div>' +
     '<div class="post-actions">' +
       '<button class="btn ghost small" data-act="gift" data-post="' + p.id + '">🎁 Gift</button>' +
       '<button class="btn ghost small" data-act="share" data-post="' + p.id + '">🔗 Share</button>' +
+      (state.me ? '<button class="btn ghost small bookmark-btn' + (p.bookmarked ? ' saved' : '') + '" data-act="bookmark" data-post="' + p.id + '" aria-label="Save this post">' + (p.bookmarked ? '🔖 Saved' : '🔖 Save') + '</button>' : '') +
+      (staff ? '<button class="btn ghost small" data-act="pin" data-post="' + p.id + '" aria-label="Pin or unpin this post">' + (p.pinned ? '📌 Unpin' : '📌 Pin') + '</button>' : '') +
       (state.me && state.me.role === 'founder' && !p.spotlight ? '<button class="btn ghost small" data-act="spotlight" data-post="' + p.id + '">👑 Spotlight</button>' : '') +
       (mine || staff ? '<button class="btn ghost small" data-act="delete" data-post="' + p.id + '">🗑️ Delete</button>' : '') +
       (state.me && p.author && !mine ? '<button class="btn ghost small" data-act="report" data-post="' + p.id + '">🚩 Report</button>' : '') +
@@ -799,6 +874,21 @@ function bindPostEvents(root) {
   });
   root.querySelectorAll('[data-act="spotlight"]').forEach((b) => b.onclick = async () => {
     try { await api('/api/admin/posts/' + b.dataset.post + '/spotlight', { method: 'POST' }); toast('Pinned as Founder Spotlight 👑'); loadFeed(); } catch (e) { toast(e.message); }
+  });
+  root.querySelectorAll('[data-act="pin"]').forEach((b) => b.onclick = async () => {
+    try {
+      const data = await api('/api/posts/' + b.dataset.post + '/pin', { method: 'POST', body: {} });
+      toast(data.pinned ? 'Post pinned to the top 📌' : 'Post unpinned');
+      refreshPosts();
+    } catch (e) { toast(e.message); }
+  });
+  root.querySelectorAll('[data-act="bookmark"]').forEach((b) => b.onclick = async () => {
+    if (!state.me) return toast('Sign in to save posts.');
+    try {
+      const data = await api('/api/posts/' + b.dataset.post + '/bookmark', { method: 'POST', body: {} });
+      toast(data.bookmarked ? 'Saved to your den 🔖' : 'Removed from Saved');
+      refreshPosts();
+    } catch (e) { toast(e.message); }
   });
   root.querySelectorAll('[data-act="report"]').forEach((b) => b.onclick = async () => {
     const reason = prompt('Why are you reporting this post?');
@@ -920,7 +1010,24 @@ function connectSocket() {
   if (state.socket) { state.socket.disconnect(); }
   const socket = io({ withCredentials: true });
   state.socket = socket;
-  socket.on('connect', () => { if (state.currentChannel) socket.emit('chat:join', state.currentChannel); });
+  let wasConnected = false;
+  socket.on('connect', () => {
+    if (state.currentChannel) socket.emit('chat:join', state.currentChannel);
+    if (wasConnected) { // a reconnect, not the first connect
+      $('#connBanner').hidden = true;
+      toast('🟢 Back online');
+      loadNotifications();
+    }
+    wasConnected = true;
+  });
+  socket.on('disconnect', () => { $('#connBanner').hidden = false; });
+  socket.on('notif:new', (data) => {
+    if (!data || !data.notification) return;
+    state.notifications.unshift(data.notification);
+    state.notifications = state.notifications.slice(0, 50);
+    setNotifUnread(state.notifUnread + 1);
+    renderNotifications();
+  });
   socket.on('chat:history', (data) => { if (data.channelId === state.currentChannel) renderChat(data.messages); });
   socket.on('chat:message', (data) => {
     if (data.channelId !== state.currentChannel) return;
@@ -978,6 +1085,7 @@ $$('.side-nav button').forEach((b) => b.addEventListener('click', () => {
   if (b.dataset.nav === 'members') loadMembers();
   if (b.dataset.nav === 'console') loadConsole();
   if (b.dataset.nav === 'messages') loadDmList();
+  if (b.dataset.nav === 'saved') loadBookmarks();
   if (b.dataset.nav === 'watchparty') openParty();
   if (b.dataset.nav === 'battles') loadBattles();
   if (b.dataset.nav === 'ideas') loadIdeas();
@@ -2064,7 +2172,7 @@ async function showProfile(userId) {
     $('#profileName').innerHTML = authorHtml(u);
     const s = u.stats || {};
     $('#profileBody').innerHTML =
-      (u.banner ? '<img class="profile-banner" src="' + esc(u.banner) + '" alt="">' : '') +
+      (u.banner ? '<img class="profile-banner" src="' + esc(u.banner) + '" alt="" loading="lazy">' : '') +
       '<div class="profile-head">' + avatarHtml(u, 'avatar-lg') +
       '<div class="profile-head-text"><p class="muted">' + esc(u.statusLine || '') + '</p>' +
       (u.pronouns ? '<p class="muted profile-pronouns">' + esc(u.pronouns) + '</p>' : '') + '</div></div>' +
@@ -2382,6 +2490,7 @@ function afterAuth(data) {
   checkNewBadges(); // (28)
   renderHeader();
   connectSocket();
+  loadNotifications();
   renderVibes();
   loadFeed();
   toast('Welcome to Vantahowl, ' + data.user.displayName + ' 🐺');
@@ -2605,8 +2714,90 @@ document.addEventListener('click', (e) => {
 });
 $('#lightbox').addEventListener('click', () => { $('#lightbox').hidden = true; });
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') { $('#lightbox').hidden = true; hideQuickCard(); }
+  if (e.key === 'Escape') {
+    $('#lightbox').hidden = true;
+    hideQuickCard();
+    const pc = $('#profileCard'); if (pc) pc.hidden = true;
+    const np = $('#notifPanel'); if (np) np.hidden = true;
+    const sr = $('#searchResults'); if (sr) sr.hidden = true;
+  }
+  /* "/" jumps to global search from anywhere except a text field */
+  if (e.key === '/' && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) {
+    e.preventDefault();
+    const si = $('#searchInput');
+    if (si) si.focus();
+  }
 });
+
+/* ---------------- notifications panel + global search ---------------- */
+$('#notifBtn').addEventListener('click', (e) => {
+  e.stopPropagation();
+  const panel = $('#notifPanel');
+  const opening = panel.hidden;
+  panel.hidden = !opening;
+  if (opening) loadNotifications();
+});
+$('#notifReadBtn').addEventListener('click', () => markNotificationsRead());
+document.addEventListener('click', (e) => {
+  const panel = $('#notifPanel');
+  if (panel && !panel.hidden && !e.target.closest('.notif-wrap')) panel.hidden = true;
+  const sr = $('#searchResults');
+  if (sr && !sr.hidden && !e.target.closest('.search-wrap')) sr.hidden = true;
+});
+
+let searchTimer = null;
+$('#searchInput').addEventListener('input', (e) => {
+  clearTimeout(searchTimer);
+  const q = e.target.value.trim();
+  const box = $('#searchResults');
+  if (q.length < 2) { box.hidden = true; return; }
+  searchTimer = setTimeout(async () => {
+    try {
+      const data = await api('/api/search?q=' + encodeURIComponent(q));
+      renderSearchResults(data);
+    } catch (err) { box.hidden = true; }
+  }, 200);
+});
+$('#searchInput').addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') { $('#searchResults').hidden = true; e.target.blur(); }
+});
+function renderSearchResults(data) {
+  const box = $('#searchResults');
+  const parts = [];
+  if (data.members.length) {
+    parts.push('<div class="sr-group">Members</div>' + data.members.map((u) =>
+      '<button class="sr-item" data-sr-member="' + u.id + '">' + avatarHtml(u) +
+      '<span><b>' + esc(u.displayName) + '</b> <span class="muted">@' + esc(u.username) + '</span></span></button>').join(''));
+  }
+  if (data.channels.length) {
+    parts.push('<div class="sr-group">Channels</div>' + data.channels.map((c) =>
+      '<button class="sr-item" data-sr-channel="' + c.id + '"><span>' + esc(c.emoji) + ' <b>' + esc(c.name) + '</b></span></button>').join(''));
+  }
+  if (data.posts.length) {
+    parts.push('<div class="sr-group">Posts</div>' + data.posts.map((p) =>
+      '<button class="sr-item" data-sr-post="' + p.id + '" data-sr-chan="' + p.channelId + '">' +
+      '<span><b>' + esc(p.author ? p.author.displayName : 'Someone') + '</b> in ' + esc(p.channelName || '') +
+      '<br><span class="muted">' + esc((p.text || '').slice(0, 90)) + '</span></span></button>').join(''));
+  }
+  box.innerHTML = parts.length ? parts.join('') : '<p class="sr-empty">Nothing in the forest matches that. 🌲</p>';
+  box.hidden = false;
+  box.querySelectorAll('[data-sr-member]').forEach((b) => b.onclick = () => {
+    box.hidden = true;
+    document.querySelector('[data-nav="members"]').click();
+    showProfile(b.dataset.srMember);
+  });
+  box.querySelectorAll('[data-sr-channel]').forEach((b) => b.onclick = () => {
+    box.hidden = true;
+    document.querySelector('[data-nav="feed"]').click();
+    selectChannel(b.dataset.srChannel);
+  });
+  box.querySelectorAll('[data-sr-post]').forEach((b) => b.onclick = () => {
+    box.hidden = true;
+    document.querySelector('[data-nav="feed"]').click();
+    location.hash = 'post-' + b.dataset.srPost;
+    selectChannel(b.dataset.srChan);
+  });
+}
 
 /* ---------------- living forest: the real moon + time of day ---------------- */
 (function livingSky() {
