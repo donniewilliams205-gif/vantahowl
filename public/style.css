@@ -27,7 +27,8 @@
 html, body { margin: 0; padding: 0; }
 body {
   color: var(--text);
-  font-family: Inter, system-ui, -apple-system, sans-serif;
+  font-family: Rajdhani, 'Segoe UI', system-ui, sans-serif;
+  font-size: 17px; font-weight: 500; letter-spacing: .3px;
   min-height: 100vh;
   background:
     radial-gradient(1200px 620px at 50% -10%, rgba(216, 211, 200, .10), transparent 60%),
@@ -867,7 +868,7 @@ body[data-tod="night"] .moon { box-shadow: 0 0 110px 40px rgba(255, 205, 92, .38
   background:
     linear-gradient(180deg, rgba(5, 0, 2, .62), rgba(5, 5, 5, .38) 46%, rgba(5, 5, 5, .88) 88%, #050505),
     radial-gradient(720px 340px at 50% 0%, rgba(255, 18, 38, .30), transparent 65%),
-    url("/wolf-banner.jpg?v=forest7") center 18% / cover no-repeat,
+    url("/wolf-banner.jpg?v=forest8") center 18% / cover no-repeat,
     #050505;
 }
 /* gate pillars become gothic ruin stone, cracked and crimson-lit */
@@ -983,3 +984,258 @@ input[type="text"], input[type="password"], input[type="date"], input[type="date
 .howl-btn { background: radial-gradient(circle at 50% 35%, #3d0a14, #0d0306 72%); }
 .poll-fill { background: linear-gradient(90deg, var(--crimson), var(--crimson-bright)); }
 .rank-progress-fill { background: linear-gradient(90deg, var(--crimson), var(--ember), var(--bone)); box-shadow: 0 0 10px rgba(255, 60, 30, .5); }
+
+/* ============================================================
+   EMBLEM LAYOUT + RAJDHANI — Donnie's banner composition
+   Centered wolf medallion, jagged title overlapping it, italic
+   brush tagline, metal-plate sidebar, angled cuts everywhere.
+   Rajdhani is THE text font now (esports condensed); Metal
+   Mania stays display-only. All hooks/IDs/classes unchanged.
+   ============================================================ */
+
+/* ---- text fonts: Rajdhani everywhere, esports voice ---- */
+button, input, textarea, select { font-family: Rajdhani, 'Segoe UI', system-ui, sans-serif; }
+.btn, .tabs button, .react-btn, .gift-btn, .poll-opt-btn, .emote-chip,
+.side-nav button, .channel-list button {
+  font-family: Rajdhani, sans-serif; font-weight: 700;
+  text-transform: uppercase; letter-spacing: 1.8px;
+}
+.side-nav button, .channel-list button { font-size: 15.5px; }
+.channel-topic {
+  text-transform: none; letter-spacing: .3px; font-weight: 500;
+  font-style: italic; font-size: 12.5px;
+}
+label, .side-h, .amb-label, .gn-side-label, .gn-label, .cb-gate, .beta,
+.spotlight-tag, .file-name, .profile-links-edit legend {
+  font-family: Rajdhani, sans-serif; font-weight: 700;
+  text-transform: uppercase; letter-spacing: 2px;
+}
+.coin-pill {
+  font-family: Rajdhani, sans-serif; font-weight: 700;
+  text-transform: uppercase; letter-spacing: 2px; font-size: 13.5px;
+}
+.nav-badge { font-family: Rajdhani, sans-serif; font-weight: 700; letter-spacing: 1px; }
+.author { font-weight: 700; text-transform: uppercase; letter-spacing: .8px; }
+.post-text { font-size: 16.5px; font-weight: 500; line-height: 1.55; letter-spacing: .2px; }
+.chat-msg { font-size: 15.5px; font-weight: 500; }
+.comment, .dm-msg { font-weight: 500; }
+.profile-bio { font-size: 16.5px; font-weight: 500; }
+input[type="text"], input[type="password"], input[type="date"],
+input[type="datetime-local"], textarea, .amb-select { font-weight: 600; font-size: 16px; }
+.gn-count, .rank-big, .howl-stats { font-family: Rajdhani, sans-serif; font-weight: 700; letter-spacing: 1px; }
+.toast { font-weight: 600; letter-spacing: .4px; }
+footer { font-weight: 600; text-transform: uppercase; letter-spacing: 1.6px; font-size: 13px; }
+.cb-name { font-size: 27px; }
+.cb-topic { font-style: italic; font-weight: 600; letter-spacing: 1px; text-transform: uppercase; font-size: 12.5px; }
+
+/* ---- hero: the banner composition ---- */
+.hero {
+  padding-bottom: 58px;
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 18px), 92% 100%, 78% calc(100% - 10px),
+    63% 100%, 47% calc(100% - 14px), 31% 100%, 16% calc(100% - 9px), 0 calc(100% - 16px));
+}
+.hero-wolf { position: relative; z-index: 1; }
+.hero-wolf img {
+  width: 232px; height: 232px;
+  border-width: 4px;
+  box-shadow: 0 0 54px rgba(255, 18, 38, .65), 0 0 110px rgba(122, 2, 21, .5), 0 14px 40px rgba(0,0,0,.95);
+}
+.hero h1 {
+  position: relative; z-index: 2;
+  font-size: clamp(54px, 9.5vw, 96px);
+  letter-spacing: 7px; margin: -56px 0 0;
+  text-shadow:
+    0 0 18px rgba(255, 18, 38, .95), 0 0 46px rgba(255, 18, 38, .8),
+    0 4px 0 #4d0210, 0 8px 0 rgba(30, 1, 7, .9), 0 16px 44px rgba(0,0,0,.95);
+}
+.tagline {
+  font-style: italic; font-weight: 600; font-size: 19px;
+  letter-spacing: 5.5px; margin-top: 10px;
+}
+.announcement { font-style: italic; font-weight: 600; letter-spacing: 1.6px; text-transform: uppercase; font-size: 14.5px; }
+.moon-caption { font-style: italic; font-weight: 600; text-transform: uppercase; letter-spacing: 2.4px; }
+
+/* ---- topbar: bigger metal brand + jagged crimson edge ---- */
+.brand-name { font-size: 28px; letter-spacing: 3px; }
+.brand-wolf { width: 42px; height: 42px; }
+.topbar { border-bottom: 2px solid rgba(255, 18, 38, .55); }
+.topbar::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: -8px; height: 8px;
+  background: linear-gradient(180deg, rgba(143, 4, 32, .9), rgba(77, 2, 16, .9));
+  clip-path: polygon(0 0, 100% 0, 97% 100%, 88% 30%, 76% 100%, 64% 30%, 52% 100%,
+    40% 30%, 28% 100%, 16% 30%, 7% 100%);
+  pointer-events: none;
+}
+
+/* ---- layout: centered plate grid ---- */
+.layout { grid-template-columns: 242px minmax(0, 1fr) 320px; max-width: 1320px; gap: 20px; padding: 24px 18px; }
+.sidebar {
+  background: linear-gradient(180deg, rgba(24, 8, 12, .96), rgba(7, 3, 4, .97));
+  border: 1px solid #57101f;
+  padding: 16px 14px;
+  box-shadow: inset 0 1px 0 rgba(216, 211, 200, .06), inset 3px 0 0 rgba(225, 6, 44, .3), 0 14px 34px rgba(0, 0, 0, .5);
+  clip-path: polygon(0 0, calc(100% - 18px) 0, 100% 18px, 100% 100%, 18px 100%, 0 calc(100% - 18px));
+}
+.side-nav button, .channel-list button {
+  border-radius: 0;
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%);
+}
+.side-nav button.active, .channel-list button.active {
+  box-shadow: inset 4px 0 0 var(--crimson-bright), inset 0 0 18px rgba(255, 18, 38, .28);
+  filter: drop-shadow(0 0 9px rgba(255, 18, 38, .35));
+}
+
+/* ---- cards & posts: angled cuts, crimson top slash ---- */
+.card {
+  border-radius: 0;
+  clip-path: polygon(12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%, 0 12px);
+  filter: drop-shadow(0 10px 16px rgba(0, 0, 0, .45));
+}
+.post::before {
+  content: ""; position: absolute; top: 0; left: 16px; width: 46%; height: 3px;
+  background: linear-gradient(90deg, var(--crimson-bright), rgba(255, 18, 38, 0));
+  clip-path: polygon(0 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
+  pointer-events: none;
+}
+
+/* ---- channel banner: cinematic wolf strip ---- */
+.channel-banner {
+  overflow: hidden; isolation: isolate;
+  padding: 24px 20px; min-height: 96px;
+}
+.channel-banner::before {
+  content: ""; position: absolute; inset: 0; z-index: 0;
+  background:
+    linear-gradient(100deg, rgba(5, 2, 3, .58), rgba(5, 2, 3, .82) 62%, rgba(5, 2, 3, .92)),
+    url("/wolf-banner.jpg?v=forest8") center 30% / cover no-repeat;
+}
+.channel-banner > * { position: relative; z-index: 1; }
+
+/* ---- buttons: angled metal plates ---- */
+.btn {
+  border-radius: 0;
+  clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
+}
+.btn.primary { filter: drop-shadow(0 0 10px rgba(255, 18, 38, .35)); }
+.btn.primary:hover { filter: drop-shadow(0 0 16px rgba(255, 18, 38, .55)); }
+
+/* ---- keep the grid breakpoints working under the new widths ---- */
+@media (max-width: 1100px) {
+  .layout { grid-template-columns: 212px minmax(0, 1fr); }
+}
+@media (max-width: 720px) {
+  .layout { grid-template-columns: 1fr; padding: 14px 12px; }
+  .hero-wolf img { width: 172px; height: 172px; }
+  .hero h1 { margin-top: -40px; letter-spacing: 4px; }
+  .tagline { font-size: 16px; letter-spacing: 3.5px; }
+  .brand-name { font-size: 23px; }
+  .sidebar { padding: 12px 10px; }
+  .side-nav button { clip-path: none; }
+}
+
+/* ============================================================
+   SEASONS — the background follows the real-world season
+   app.js sets body[data-season] from the visitor's local date.
+   The black / blood-crimson brand never changes; seasons only
+   shift the ambience: particle palettes (in app.js), moon glow,
+   mist, aurora, and the body wash below.
+   ============================================================ */
+.season-caption {
+  margin: 4px auto 0; font-size: 13px; font-style: italic; font-weight: 600;
+  text-transform: uppercase; letter-spacing: 2.4px;
+  color: rgba(236, 229, 216, .78); text-shadow: 0 0 12px rgba(255, 18, 38, .4);
+}
+
+/* --- WINTER (live in December): colder, darker, frost on the moon --- */
+body[data-season="winter"] {
+  background:
+    radial-gradient(1200px 620px at 50% -10%, rgba(185, 205, 235, .09), transparent 60%),
+    radial-gradient(900px 520px at 88% 0%, rgba(225, 6, 44, .12), transparent 55%),
+    radial-gradient(1000px 720px at 8% 100%, rgba(30, 10, 40, .25), transparent 62%),
+    linear-gradient(180deg, #04060a 0%, #030304 45%, #020203 100%);
+}
+body[data-season="winter"] .moon { filter: drop-shadow(0 0 26px rgba(190, 215, 255, .5)); }
+body[data-season="winter"] .leaf {
+  background: radial-gradient(circle at 40% 40%, #ffffff, #bcd2f5 55%, rgba(160, 190, 235, 0) 78%);
+  box-shadow: 0 0 10px rgba(190, 215, 255, .8), 0 0 18px rgba(140, 170, 220, .35);
+}
+body[data-season="winter"] .mist-a { background: radial-gradient(ellipse 60% 100% at 50% 50%, rgba(185, 205, 235, .10), transparent 70%); }
+body[data-season="winter"] .mist-b { background: radial-gradient(ellipse 55% 100% at 50% 50%, rgba(140, 160, 200, .08), transparent 70%); }
+body[data-season="winter"] .aurora {
+  background:
+    radial-gradient(46% 34% at 24% 18%, rgba(150, 180, 235, .10), transparent 70%),
+    radial-gradient(38% 30% at 76% 10%, rgba(122, 2, 21, .16), transparent 70%),
+    radial-gradient(52% 38% at 58% 30%, rgba(60, 10, 30, .12), transparent 72%);
+}
+body[data-season="winter"] .season-caption { color: rgba(205, 222, 248, .85); text-shadow: 0 0 12px rgba(160, 195, 245, .45); }
+
+/* --- SPRING: rain-green dark, blossom petals on the drift --- */
+body[data-season="spring"] {
+  background:
+    radial-gradient(1200px 620px at 50% -10%, rgba(140, 220, 140, .07), transparent 60%),
+    radial-gradient(900px 520px at 88% 0%, rgba(225, 6, 44, .13), transparent 55%),
+    radial-gradient(1000px 720px at 8% 100%, rgba(20, 60, 30, .20), transparent 62%),
+    linear-gradient(180deg, #050805 0%, #040503 45%, #020302 100%);
+}
+body[data-season="spring"] .moon { filter: drop-shadow(0 0 24px rgba(255, 165, 195, .45)); }
+body[data-season="spring"] .leaf {
+  width: 12px; height: 12px;
+  border-radius: 2px 62% 4px 62%;
+  background: linear-gradient(135deg, #ffd3e4, #ff9ec4 60%, #e87aa5);
+  box-shadow: 0 0 9px rgba(255, 158, 196, .55);
+}
+body[data-season="spring"] .mist-a { background: radial-gradient(ellipse 60% 100% at 50% 50%, rgba(150, 210, 150, .10), transparent 70%); }
+body[data-season="spring"] .aurora {
+  background:
+    radial-gradient(46% 34% at 24% 18%, rgba(120, 200, 110, .11), transparent 70%),
+    radial-gradient(38% 30% at 76% 10%, rgba(255, 150, 185, .09), transparent 70%),
+    radial-gradient(52% 38% at 58% 30%, rgba(122, 2, 21, .12), transparent 72%);
+}
+body[data-season="spring"] .season-caption { color: rgba(255, 205, 226, .85); text-shadow: 0 0 12px rgba(255, 158, 196, .4); }
+
+/* --- SUMMER: hot embers, sunset burning at the floor, hard stars --- */
+body[data-season="summer"] {
+  background:
+    radial-gradient(1200px 620px at 50% -10%, rgba(216, 211, 200, .08), transparent 60%),
+    radial-gradient(900px 520px at 88% 0%, rgba(255, 18, 38, .16), transparent 55%),
+    radial-gradient(1100px 620px at 50% 112%, rgba(255, 90, 40, .17), transparent 62%),
+    linear-gradient(180deg, #0a0506 0%, #050505 42%, #040202 100%);
+}
+body[data-season="summer"] .moon { filter: drop-shadow(0 0 28px rgba(255, 110, 40, .6)); }
+body[data-season="summer"] .leaf {
+  background: radial-gradient(circle at 40% 40%, #ffd9b0, #ff5a2e 55%, rgba(255, 18, 38, 0) 78%);
+  box-shadow: 0 0 12px rgba(255, 90, 40, .9), 0 0 22px rgba(255, 18, 38, .45);
+}
+body[data-season="summer"] .mist { opacity: .22; }
+body[data-season="summer"] .aurora {
+  background:
+    radial-gradient(46% 34% at 24% 18%, rgba(255, 60, 30, .16), transparent 70%),
+    radial-gradient(38% 30% at 76% 10%, rgba(255, 130, 40, .11), transparent 70%),
+    radial-gradient(52% 38% at 58% 30%, rgba(122, 2, 21, .16), transparent 72%);
+}
+body[data-season="summer"] .season-caption { color: rgba(255, 196, 160, .88); text-shadow: 0 0 12px rgba(255, 110, 40, .5); }
+
+/* --- AUTUMN: fall leaves, low fog, harvest moon --- */
+body[data-season="autumn"] {
+  background:
+    radial-gradient(1200px 620px at 50% -10%, rgba(255, 170, 80, .08), transparent 60%),
+    radial-gradient(900px 520px at 88% 0%, rgba(225, 6, 44, .14), transparent 55%),
+    radial-gradient(1000px 720px at 8% 100%, rgba(90, 40, 8, .20), transparent 62%),
+    linear-gradient(180deg, #090503 0%, #050403 45%, #030202 100%);
+}
+body[data-season="autumn"] .moon { filter: drop-shadow(0 0 27px rgba(255, 165, 60, .55)); }
+body[data-season="autumn"] .leaf {
+  width: 13px; height: 13px;
+  border-radius: 2px 62% 4px 62%;
+  background: linear-gradient(135deg, #ff7a2e, #e1062c 65%, #8f0420);
+  box-shadow: 0 0 8px rgba(255, 122, 46, .5);
+}
+body[data-season="autumn"] .mist-a { opacity: .68; background: radial-gradient(ellipse 60% 100% at 50% 50%, rgba(200, 150, 100, .12), transparent 70%); }
+body[data-season="autumn"] .mist-b { opacity: .5; }
+body[data-season="autumn"] .aurora {
+  background:
+    radial-gradient(46% 34% at 24% 18%, rgba(255, 130, 50, .12), transparent 70%),
+    radial-gradient(38% 30% at 76% 10%, rgba(160, 50, 20, .12), transparent 70%),
+    radial-gradient(52% 38% at 58% 30%, rgba(122, 2, 21, .13), transparent 72%);
+}
+body[data-season="autumn"] .season-caption { color: rgba(255, 205, 150, .88); text-shadow: 0 0 12px rgba(255, 150, 60, .45); }

@@ -148,20 +148,35 @@ function authorHtml(a) {
   const cv = $('#stars'), ctx = cv.getContext('2d');
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
   let pts = [], embers = [], flies = [], snow = [], fallLeaves = [];
-  /* living-forest pack: snow only in the winter months (Dec–Feb) */
-  const winter = [11, 0, 1].includes(new Date().getMonth());
+  /* seasons: the background follows the real-world season (visitor's local
+     date, northern hemisphere, meteorological seasons). Winter Dec–Feb,
+     Spring Mar–May, Summer Jun–Aug, Autumn Sep–Nov. Published as
+     body[data-season] so the CSS can retint the whole scene. */
+  const _now = new Date();
+  const _mo = _now.getMonth();
+  const season = _mo === 11 || _mo <= 1 ? 'winter' : _mo <= 4 ? 'spring' : _mo <= 7 ? 'summer' : 'autumn';
+  if (document.body) document.body.dataset.season = season;
+  const winter = season === 'winter';
+  /* per-season particle palettes (embers/fireflies stay brand-crimson kin) */
+  const LEAF_COLORS = {
+    winter: ['#dfe8f5', '#b9cadd', '#eef3fa'],
+    spring: ['#ff9ec4', '#ffc7da', '#8fce62'],
+    summer: ['#ff5a2e', '#ff1226', '#ffb37a'],
+    autumn: ['#e1062c', '#ff7a2e', '#d8a03c'],
+  }[season];
+  const FLY_COLOR = { winter: '#9fc4ff', spring: '#a8e063', summer: '#ff4a33', autumn: '#ff9a3c' }[season];
   function size() {
     cv.width = innerWidth; cv.height = innerHeight;
     /* (1) ember/firefly density follows the ambience setting */
     let amb = 'low';
     try { amb = localStorage.getItem('vh_ambience') || 'low'; } catch (e) { /* private mode */ }
-    const eCount = amb === 'off' ? 0 : amb === 'high' ? 52 : 26;
-    const fCount = amb === 'off' ? 0 : amb === 'high' ? 13 : 7;
+    const eCount = Math.round((amb === 'off' ? 0 : amb === 'high' ? 52 : 26) * (season === 'summer' ? 1.4 : season === 'winter' ? .7 : 1));
+    const fCount = Math.round((amb === 'off' ? 0 : amb === 'high' ? 13 : 7) * (season === 'winter' ? .5 : 1));
     /* keep phones smooth: scale the heavier layers down on small screens */
     const scale = cv.width < 720 ? .55 : 1;
-    const lCount = Math.round((amb === 'off' ? 8 : amb === 'high' ? 26 : 15) * scale);
+    const lCount = Math.round((amb === 'off' ? 8 : amb === 'high' ? 26 : 15) * scale * (season === 'autumn' ? 1.3 : season === 'winter' ? .35 : season === 'summer' ? .6 : 1));
     const sCount = !winter || amb === 'off' ? 0 : Math.round((amb === 'high' ? 85 : 45) * scale);
-    pts = Array.from({ length: 140 }, () => ({ x: Math.random() * cv.width, y: Math.random() * cv.height, r: Math.random() * 1.4 + .3, p: Math.random() * Math.PI * 2 }));
+    pts = Array.from({ length: season === 'summer' ? 190 : season === 'winter' ? 155 : season === 'spring' ? 120 : 140 }, () => ({ x: Math.random() * cv.width, y: Math.random() * cv.height, r: Math.random() * 1.4 + .3, p: Math.random() * Math.PI * 2 }));
     embers = Array.from({ length: eCount }, () => ({ x: Math.random() * cv.width, y: cv.height * .55 + Math.random() * cv.height * .45, r: Math.random() * 1.8 + .7, s: Math.random() * .35 + .12, drift: Math.random() * Math.PI * 2 }));
     flies = Array.from({ length: fCount }, () => ({ x: Math.random() * cv.width, y: cv.height * .35 + Math.random() * cv.height * .55, r: Math.random() * 1.6 + .9, p: Math.random() * Math.PI * 2, vx: (Math.random() - .5) * .18, vy: (Math.random() - .5) * .12 }));
     /* ember-leaves: crimson leaves tumbling down through the whole forest */
@@ -193,7 +208,7 @@ function authorHtml(a) {
     for (const f of flies) {
       const glow = .25 + .55 * Math.max(0, Math.sin(t / 1300 + f.p));
       ctx.globalAlpha = glow;
-      ctx.fillStyle = '#ff4a33';
+      ctx.fillStyle = FLY_COLOR;
       ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, 7); ctx.fill();
       if (!reduced) {
         f.x += f.vx + Math.sin(t / 2100 + f.p) * .12;
@@ -208,7 +223,7 @@ function authorHtml(a) {
       ctx.translate(l.x, l.y);
       ctx.rotate(l.rot);
       ctx.globalAlpha = .5 + .3 * Math.sin(t / 800 + l.p);
-      ctx.fillStyle = l.hue < .6 ? '#e1062c' : l.hue < .85 ? '#ff2e3c' : '#ff1226';
+      ctx.fillStyle = l.hue < .55 ? LEAF_COLORS[0] : l.hue < .85 ? LEAF_COLORS[1] : LEAF_COLORS[2];
       ctx.beginPath(); ctx.ellipse(0, 0, l.r, l.r * .55, 0, 0, 7); ctx.fill();
       ctx.restore();
       if (!reduced) {
@@ -2192,6 +2207,12 @@ document.addEventListener('keydown', (e) => {
   }
   if (moon) moon.title = 'Tonight over the forest: ' + name.toLowerCase();
   if (cap) cap.textContent = '🌙 Tonight over the forest: ' + name;
+  const scap = $('#seasonCaption');
+  if (scap) {
+    const sn = document.body.dataset.season || 'winter';
+    const SICON = { spring: '🌸', summer: '🔥', autumn: '🍂', winter: '❄️' };
+    scap.textContent = SICON[sn] + ' Season over the pack: ' + sn[0].toUpperCase() + sn.slice(1);
+  }
   /* time-of-day ambience: the forest stays dark and crimson — these are
      whispers of tint, never a light mode */
   function tod() {
