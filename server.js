@@ -21,6 +21,7 @@ const trivia = require('./lib/trivia');
 const nicknames = require('./lib/nicknames');
 const emotesLib = require('./lib/emotes');
 const automod = require('./lib/automod');
+const mottoLib = require('./lib/motto');
 
 /* ---------------- config ---------------- */
 const PORT = process.env.PORT || 3000;
@@ -89,6 +90,28 @@ if (!db.settings.cussAllowedV1) {
   db.automod.profanity = false;
   db.settings.cussAllowedV1 = true;
   store.save();
+}
+
+/* Daily Pack Motto migration: older data gets an untouched cycle state. */
+if (!db.motto || typeof db.motto !== 'object') {
+  db.motto = { date: '', mottoIndex: -1, used: [] };
+} else {
+  if (typeof db.motto.date !== 'string') db.motto.date = '';
+  if (!Number.isInteger(db.motto.mottoIndex)) db.motto.mottoIndex = -1;
+  if (!Array.isArray(db.motto.used)) db.motto.used = [];
+}
+
+/** Roll (once per dayKey) and return the public Daily Pack Motto payload. */
+function ensureMotto() {
+  const before = JSON.stringify(db.motto);
+  const picked = mottoLib.pickMotto(db.motto, dayKey());
+  if (JSON.stringify(db.motto) !== before) store.saveSoon();
+  return {
+    text: picked.text,
+    date: db.motto.date,
+    cycleDay: picked.cycleDay,
+    poolSize: picked.poolSize,
+  };
 }
 
 /* ---------------- pack nicknames ----------------
@@ -595,6 +618,8 @@ app.use('/api', (req, res, next) => {
 
 app.get('/api/health', (req, res) => res.json({ ok: true, name: db.settings.siteName }));
 
+app.get('/api/motto', (req, res) => res.json(ensureMotto()));
+
 app.get('/api/bootstrap', optionalAuth, (req, res) => {
   const s = db.settings;
   res.json({
@@ -609,6 +634,7 @@ app.get('/api/bootstrap', optionalAuth, (req, res) => {
     reactions: REACTIONS, vibes: VIBES,
     emotes: db.emotes.filter((e) => e.status === 'approved').map((e) => ({ name: e.name, image: e.image })),
     live: liveState(),
+    motto: ensureMotto(),
     dmUnread: req.user && !req.user.banned ? dmUnreadCount(req.user) : 0,
   });
 });

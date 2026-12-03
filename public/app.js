@@ -11,7 +11,7 @@ const state = {
   emotes: [], live: null, dmUnread: 0, dmPartner: null,
   party: { state: null, canHost: false },
   emoteUploadUrl: null, bannerUrl: undefined, avatarUrl: undefined,
-  notifUnread: 0, notifications: [],
+  notifUnread: 0, notifications: [], motto: null,
 };
 
 function esc(s) {
@@ -109,6 +109,24 @@ function applyLive() {
   if (!live) { banner.hidden = true; return; }
   banner.hidden = !live.show;
   if (live.url) banner.href = live.url;
+}
+
+function renderMotto(motto) {
+  const line = $('#mottoLine');
+  const text = $('#mottoText');
+  if (!line || !text || !motto || typeof motto.text !== 'string' || !motto.text) {
+    if (line) line.hidden = true;
+    return;
+  }
+  state.motto = motto;
+  text.textContent = motto.text;
+  line.hidden = false;
+}
+
+async function loadMotto() {
+  try {
+    renderMotto(await api('/api/motto'));
+  } catch (e) { /* the hero simply stays motto-free if it cannot load */ }
 }
 
 async function api(path, opts) {
@@ -481,6 +499,7 @@ async function boot() {
   state.vibes = data.vibes;
   state.emotes = data.emotes || [];
   state.live = data.live || null;
+  if (data.motto) renderMotto(data.motto); else loadMotto();
   applyLive();
   setDmUnread(data.dmUnread || 0);
   renderEmoteBar();

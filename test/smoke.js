@@ -13,6 +13,8 @@ const { io } = require('socket.io-client');
 const { QUESTIONS: TRIVIA_BANK } = require('../lib/trivia');
 const nicknames = require('../lib/nicknames');
 const automodLib = require('../lib/automod');
+const mottoLib = require('../lib/motto');
+const { dayKey } = require('../lib/util');
 const { BUILTIN_EMOTES } = require('../lib/emotes');
 
 const ROOT = path.join(__dirname, '..');
@@ -172,6 +174,50 @@ async function main() {
   check('Loot & Wins channel seeded', boot.data.channels.some((c) => c.name === 'Loot & Wins'));
   check('Memes channel seeded', boot.data.channels.some((c) => c.name === 'Memes'));
   check('The Workshop channel seeded', boot.data.channels.some((c) => c.name === 'The Workshop'));
+
+  /* ---------- daily pack motto ---------- */
+  console.log('\n[daily motto]');
+  await test('motto pool: large, unique, and one-line sized', async () => {
+    check('pool has at least 200 mottos', mottoLib.MOTTOS.length >= 200, String(mottoLib.MOTTOS.length));
+    check('all mottos are unique', new Set(mottoLib.MOTTOS).size === mottoLib.MOTTOS.length);
+    check('all mottos are at most 95 characters', mottoLib.MOTTOS.every((m) => m.length <= 95),
+      String(Math.max(...mottoLib.MOTTOS.map((m) => m.length))));
+  });
+  await test('pickMotto: same-day stability and next-day no-repeat', async () => {
+    const state = { date: '', mottoIndex: -1, used: [] };
+    const first = mottoLib.pickMotto(state, '2026-02-01', () => 0.25);
+    const usedAfterFirst = state.used.length;
+    const again = mottoLib.pickMotto(state, '2026-02-01', () => 0.9);
+    check('same day returns the same motto', again.index === first.index && again.text === first.text);
+    check('same day does not grow the used list', state.used.length === usedAfterFirst);
+    const next = mottoLib.pickMotto(state, '2026-02-02', () => 0.9);
+    check('next day picks a different motto', next.index !== first.index);
+    check('next day grows the used list by one', state.used.length === usedAfterFirst + 1);
+  });
+  await test('pickMotto: exhaustion completes a cycle before any repeat', async () => {
+    const pool = ['Alpha', 'Bravo', 'Charlie', 'Delta'];
+    const state = { date: '', mottoIndex: -1, used: [] };
+    const picks = [];
+    for (let day = 1; day <= pool.length; day++) {
+      picks.push(mottoLib.pickMotto(state, '2026-03-0' + day, () => 0, pool).index);
+    }
+    check('tiny pool gives no repeats before exhaustion', new Set(picks).size === pool.length,
+      JSON.stringify(picks));
+    const firstNewCycle = mottoLib.pickMotto(state, '2026-03-05', () => 0, pool);
+    check('new cycle starts after exhaustion', firstNewCycle.cycleDay === 1 && state.used.length === 1);
+    check('first new-cycle pick differs from last old-cycle pick', firstNewCycle.index !== picks[picks.length - 1]);
+  });
+  await test('motto API and bootstrap agree', async () => {
+    const r = await ANON.get('/api/motto');
+    check('GET /api/motto is public (200)', r.status === 200, 'got ' + r.status);
+    check('motto text comes from the pool', mottoLib.MOTTOS.includes(r.data.text), JSON.stringify(r.data));
+    check('motto uses today\'s dayKey', r.data.date === dayKey(), r.data.date + ' vs ' + dayKey());
+    check('motto cycleDay is at least 1', r.data.cycleDay >= 1, String(r.data.cycleDay));
+    check('motto poolSize matches the pool', r.data.poolSize === mottoLib.MOTTOS.length);
+    const b = await ANON.get('/api/bootstrap');
+    check('bootstrap includes the same motto', !!b.data.motto && b.data.motto.text === r.data.text,
+      JSON.stringify(b.data.motto));
+  });
 
   /* ---------- posts / comments / reactions ---------- */
   console.log('\n[content]');

@@ -899,7 +899,7 @@ body[data-tod="night"] .moon { box-shadow: 0 0 110px 40px rgba(255, 205, 92, .38
   background:
     linear-gradient(180deg, rgba(5, 0, 2, .62), rgba(5, 5, 5, .38) 46%, rgba(5, 5, 5, .88) 88%, #050505),
     radial-gradient(720px 340px at 50% 0%, rgba(255, 18, 38, .30), transparent 65%),
-    url("/wolf-banner.jpg?v=forest17") center 18% / cover no-repeat,
+    url("/wolf-banner.jpg?v=forest18") center 18% / cover no-repeat,
     #050505;
 }
 /* gate pillars become gothic ruin stone, cracked and crimson-lit */
@@ -1138,7 +1138,7 @@ footer { font-weight: 600; text-transform: uppercase; letter-spacing: 1.6px; fon
   content: ""; position: absolute; inset: 0; z-index: 0;
   background:
     linear-gradient(100deg, rgba(5, 2, 3, .58), rgba(5, 2, 3, .82) 62%, rgba(5, 2, 3, .92)),
-    url("/wolf-banner.jpg?v=forest17") center 30% / cover no-repeat;
+    url("/wolf-banner.jpg?v=forest18") center 30% / cover no-repeat;
 }
 .channel-banner > * { position: relative; z-index: 1; }
 
@@ -1479,7 +1479,7 @@ body[data-season="summer"] .forest-line .fire-glow { opacity: .9; }
   .scene-moon { left: 5%; bottom: 150px; width: 54px; height: 54px; }
 }
 
-/* ============ improvement pack (forest17): notifications, search, pins,
+/* ============ improvement pack (forest18): notifications, search, pins,
    bookmarks, mentions, connection banner, a11y ============ */
 
 /* skip-to-content: invisible until keyboard focus lands on it */
@@ -1571,7 +1571,7 @@ body[data-season="summer"] .forest-line .fire-glow { opacity: .9; }
   .search-wrap input[type="search"]:focus { width: 160px; }
 }
 
-/* ============ Pack Guardian (forest17): AI Mod settings + mod queue ============ */
+/* ============ Pack Guardian (forest18): AI Mod settings + mod queue ============ */
 .verdict-chip {
   display: inline-block; padding: 1px 9px; border-radius: 999px;
   font-size: 12px; font-weight: 800; letter-spacing: .4px; vertical-align: middle;
@@ -1586,4 +1586,36 @@ body[data-season="summer"] .forest-line .fire-glow { opacity: .9; }
   background: rgba(255, 255, 255, .05); color: var(--text);
   border: 1px solid var(--line-soft); border-radius: 8px; padding: 6px 10px;
   font-family: Rajdhani, sans-serif; font-weight: 600;
+}
+
+/* ============ Daily Pack Motto (forest18) ============ */
+.motto-line {
+  max-width: 700px;
+  margin: 15px auto 0;
+  animation: motto-in .9s ease both;
+}
+.motto-label {
+  display: block;
+  color: var(--crimson-bright);
+  font-family: Rajdhani, sans-serif;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 3.2px;
+  text-transform: uppercase;
+  text-shadow: 0 0 12px rgba(255, 18, 38, .5);
+}
+.motto-text {
+  margin: 5px 0 0;
+  color: #f3ead9;
+  font-family: Cinzel, serif;
+  font-size: clamp(17px, 2.4vw, 24px);
+  font-style: italic;
+  font-weight: 700;
+  line-height: 1.35;
+  text-shadow: 0 2px 14px rgba(0, 0, 0, .85), 0 0 18px rgba(255, 18, 38, .22);
+}
+.motto-text q { quotes: "“" "”"; }
+@keyframes motto-in {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
 }
