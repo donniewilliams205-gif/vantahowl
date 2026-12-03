@@ -81,6 +81,15 @@ for (const u of db.users) game.ensureUserShape(u);
 if (!db.automod || typeof db.automod !== 'object') db.automod = { ...automod.DEFAULT_SETTINGS };
 else db.automod = Object.assign({ ...automod.DEFAULT_SETTINGS }, db.automod);
 if (!Array.isArray(db.modQueue)) db.modQueue = [];
+/* Donnie's call (2026-12-02): "let people cuss, that's not an issue."
+   One-time migration on existing data: turn OFF the profanity mask and the
+   Guardian's profanity signal. He can re-enable either in the Console. */
+if (!db.settings.cussAllowedV1) {
+  db.settings.profanityMask = false;
+  db.automod.profanity = false;
+  db.settings.cussAllowedV1 = true;
+  store.save();
+}
 
 /* ---------------- pack nicknames ----------------
  * Every member gets a random wolf/forest nickname. New signups are assigned
@@ -296,6 +305,15 @@ function automodSettings() {
 }
 function trimModQueue() {
   if (!Array.isArray(db.modQueue)) db.modQueue = [];
+/* Donnie's call (2026-12-02): "let people cuss, that's not an issue."
+   One-time migration on existing data: turn OFF the profanity mask and the
+   Guardian's profanity signal. He can re-enable either in the Console. */
+if (!db.settings.cussAllowedV1) {
+  db.settings.profanityMask = false;
+  db.automod.profanity = false;
+  db.settings.cussAllowedV1 = true;
+  store.save();
+}
   if (db.modQueue.length <= 200) return;
   let excess = db.modQueue.length - 200;
   db.modQueue = db.modQueue.filter((it) => {
@@ -1815,7 +1833,7 @@ app.put('/api/admin/automod', requireAuth, requireFounder, (req, res) => {
 /** Guardian recommendation for a pending emote (name checks). */
 function guardianEmoteCheck(emote) {
   const taken = db.emotes.filter((e) => e.id !== emote.id).map((e) => e.name);
-  return automod.checkEmoteName(emote.name, taken);
+  return automod.checkEmoteName(emote.name, taken, automodSettings());
 }
 /** The text behind a report target, for the Guardian to scan ('' if none). */
 function reportTargetText(report) {

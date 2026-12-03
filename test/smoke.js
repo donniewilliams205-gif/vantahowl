@@ -246,10 +246,17 @@ async function main() {
     const msg = await incoming;
     check('bob received alice\'s chat message', msg.message.author.username === 'luna_wolf');
     await sleep(350);
+    const raw = waitEvent(bobSocket, 'chat:message', (d) => d.message.text.includes('this shit is cozy'));
+    aliceSocket.emit('chat:send', { channelId: lobbyId, text: 'this shit is cozy' });
+    await raw;
+    check('cussing NOT masked by default (Donnie allows it)', true);
+    await founder.patch('/api/admin/settings', { profanityMask: true });
+    await sleep(400); // chat:send has a 250ms anti-flood gate
     const profane = waitEvent(bobSocket, 'chat:message', (d) => d.message.text.includes('s***'));
     aliceSocket.emit('chat:send', { channelId: lobbyId, text: 'this shit is cozy' });
     await profane;
     check('profanity masked in chat when setting on', true);
+    await founder.patch('/api/admin/settings', { profanityMask: false });
     const hist = await alice.get('/api/channels/' + lobbyId + '/messages');
     check('chat persisted via REST history', hist.data.messages.some((m) => m.text.includes('pack chat')));
   });
@@ -1052,10 +1059,12 @@ async function main() {
     check('wordlist includes core entries', automodLib.PROFANITY.includes('fuck') && automodLib.PROFANITY.includes('nigger'));
     const clean = automodLib.analyze('gg pack, great games tonight');
     check('clean text scores 0 / ok', clean.score === 0 && clean.action === 'ok', JSON.stringify(clean));
-    const prof = automodLib.analyze('well shit');
-    check('one listed profanity word flags (score >= 40)', prof.score >= 40 && prof.action !== 'ok', JSON.stringify(prof));
-    const leet = automodLib.analyze('sh1t happens');
-    check('leetspeak profanity detected', leet.score >= 40, JSON.stringify(leet));
+    const prof = automodLib.analyze('well shit', { profanity: true });
+    check('one listed profanity word flags when profanity is ON (score >= 40)', prof.score >= 40 && prof.action !== 'ok', JSON.stringify(prof));
+    const leet = automodLib.analyze('sh1t happens', { profanity: true });
+    check('leetspeak profanity detected when ON', leet.score >= 40, JSON.stringify(leet));
+    const cuss = automodLib.analyze('well shit, fuck yeah pack');
+    check('cussing passes clean by default (profanity OFF)', cuss.score === 0 && cuss.action === 'ok', JSON.stringify(cuss));
     const spam = automodLib.analyze('free money https://x.example/a https://y.example/b click here');
     check('link spam reaches block level', spam.action === 'block', JSON.stringify(spam));
     const off = automodLib.analyze('shit shit shit', { enabled: false });
@@ -1079,6 +1088,18 @@ async function main() {
       enabled: true, mode: 'flag', profanity: true, linkGuard: true, floodGuard: true, autoApproveEmotes: false,
     });
     check('valid PUT saves', okPut.status === 200 && okPut.data.automod.mode === 'flag', JSON.stringify(okPut.data));
+  });
+  await test('cussing allowed: profanity OFF means a cussing post is NOT queued', async () => {
+    const off = await founder.req('PUT', '/api/admin/automod', { profanity: false });
+    check('profanity turned off', off.status === 200 && off.data.automod.profanity === false);
+    const p = await alice.post('/api/channels/' + lobbyId + '/posts', { text: 'fuck yeah, this shit is great pack' });
+    check('cussing post created (201)', p.status === 201, JSON.stringify(p.data));
+    const q = await founder.get('/api/mod/queue');
+    check('no queue item for cussing while profanity is off',
+      !q.data.items.some((i) => i.source === 'guardian' && i.refId === p.data.post.id),
+      JSON.stringify(q.data.items.map((i) => i.kind)));
+    const on = await founder.req('PUT', '/api/admin/automod', { profanity: true });
+    check('profanity restored ON for the flag tests', on.status === 200 && on.data.automod.profanity === true);
   });
   let flagItemId = null, flagPostId = null;
   await test('flag mode: profanity post is created AND queued with score + reasons', async () => {
