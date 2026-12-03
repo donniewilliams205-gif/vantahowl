@@ -899,7 +899,7 @@ body[data-tod="night"] .moon { box-shadow: 0 0 110px 40px rgba(255, 205, 92, .38
   background:
     linear-gradient(180deg, rgba(5, 0, 2, .62), rgba(5, 5, 5, .38) 46%, rgba(5, 5, 5, .88) 88%, #050505),
     radial-gradient(720px 340px at 50% 0%, rgba(255, 18, 38, .30), transparent 65%),
-    url("/wolf-banner.jpg?v=forest13") center 18% / cover no-repeat,
+    url("/wolf-banner.jpg?v=forest14") center 18% / cover no-repeat,
     #050505;
 }
 /* gate pillars become gothic ruin stone, cracked and crimson-lit */
@@ -1138,7 +1138,7 @@ footer { font-weight: 600; text-transform: uppercase; letter-spacing: 1.6px; fon
   content: ""; position: absolute; inset: 0; z-index: 0;
   background:
     linear-gradient(100deg, rgba(5, 2, 3, .58), rgba(5, 2, 3, .82) 62%, rgba(5, 2, 3, .92)),
-    url("/wolf-banner.jpg?v=forest13") center 30% / cover no-repeat;
+    url("/wolf-banner.jpg?v=forest14") center 30% / cover no-repeat;
 }
 .channel-banner > * { position: relative; z-index: 1; }
 
@@ -1458,7 +1458,7 @@ body[data-season="summer"] .forest-line .fire-glow { opacity: .9; }
    ============================================================ */
 #moonEl { display: none; }
 .scene-moon {
-  position: absolute; left: 7%; bottom: 192px;
+  position: absolute; left: 7%; bottom: 234px; z-index: 3;
   width: 84px; height: 84px; border-radius: 50%; overflow: hidden;
   background: radial-gradient(circle at 38% 34%, #ff7a5c, #e8102e 46%, #8f0420 76%, #4d0210);
   box-shadow: 0 0 34px 12px rgba(255, 30, 40, .38), 0 0 84px 40px rgba(143, 4, 32, .35);
@@ -1476,5 +1476,5 @@ body[data-season="summer"] .forest-line .fire-glow { opacity: .9; }
   50% { box-shadow: 0 0 48px 18px rgba(255, 30, 40, .52), 0 0 104px 52px rgba(143, 4, 32, .46); }
 }
 @media (max-width: 720px) {
-  .scene-moon { left: 5%; bottom: 108px; width: 54px; height: 54px; }
+  .scene-moon { left: 5%; bottom: 150px; width: 54px; height: 54px; }
 }
