@@ -22,6 +22,7 @@ const nicknames = require('./lib/nicknames');
 const emotesLib = require('./lib/emotes');
 const automod = require('./lib/automod');
 const mottoLib = require('./lib/motto');
+const petsLib = require('./lib/pets');
 
 /* ---------------- config ---------------- */
 const PORT = process.env.PORT || 3000;
@@ -63,6 +64,11 @@ if (!Array.isArray(db.channels) || db.channels.length === 0) {
     { name: 'Loot & Wins', emoji: '🏆', topic: 'Flex the victories. Rare drops, big wins, hard-earned glory.', gate: null },
     { name: 'Memes', emoji: '😂', topic: 'Pack humor. Keep it funny, keep it kind.', gate: null },
     { name: 'The Workshop', emoji: '🔧', topic: 'PC build help, tech questions, troubleshooting. No dumb questions here.', gate: null },
+    { name: 'Game Night HQ', emoji: '🎯', topic: 'Plan Game Nights, polls, squads and LFG for Saturday nights.', gate: null },
+    { name: 'Patch Notes', emoji: '📰', topic: "Game news, updates, patch talk and what's dropping next.", gate: null },
+    { name: 'Fan Art & Edits', emoji: '🎨', topic: 'Your art, edits, thumbnails and creations — show the pack.', gate: null },
+    { name: 'Snack Bar', emoji: '🍕', topic: 'Food pics, munchie runs and snack rankings. Bring napkins.', gate: null },
+    { name: 'Night Owls', emoji: '🌙', topic: "For the pack that's up way too late. Quiet hours, loud thoughts.", gate: null },
   ];
   let changed = false;
   for (const w of want) {
@@ -158,11 +164,44 @@ function findUserByName(name) {
 function findChannel(id) { return db.channels.find((c) => c.id === id) || null; }
 function findPost(id) { return db.posts.find((p) => p.id === id) || null; }
 
+/* Compact Pack Companion badge for user payloads (profiles, members, posts). */
+function petBadge(u) {
+  if (!u || !u.pet) return null;
+  const def = petsLib.petById(u.pet.typeId);
+  if (!def) return null;
+  return {
+    typeId: def.id, name: u.pet.name || def.name, emoji: def.emoji,
+    level: petsLib.levelFromXp(u.pet.xp || 0),
+  };
+}
+
+/**
+ * Quietly grant companion XP for den activity (posts, chat). Wrapped so a
+ * pet bug can never break posting or chatting: worst case the pet just
+ * misses a treat. Chat XP is capped per day inside the pet record.
+ */
+function grantPetXp(user, amount, opts) {
+  try {
+    if (!user || !user.pet || !(amount > 0)) return 0;
+    if (opts && opts.chat) {
+      const today = dayKey();
+      if (user.pet.chatXpDate !== today) { user.pet.chatXpDate = today; user.pet.chatXpToday = 0; }
+      const room = Math.max(0, petsLib.CHAT_XP_DAILY_CAP - (user.pet.chatXpToday || 0));
+      amount = Math.min(amount, room);
+      if (amount <= 0) return 0;
+      user.pet.chatXpToday += amount;
+    }
+    user.pet.xp = (user.pet.xp || 0) + amount;
+    return amount;
+  } catch (e) { return 0; }
+}
+
 function publicUser(u, viewer) {
   if (!u) return null;
   const rank = game.rankFor(u.points);
   const base = {
     id: u.id, username: u.username, displayName: u.displayName, role: u.role,
+    pet: petBadge(u),
     // Pack nickname: visible to others only while equipped; the owner always sees their own.
     nickname: u.nickname && (u.nicknameEquipped || (viewer && viewer.id === u.id)) ? u.nickname : null,
     nicknameEquipped: !!u.nicknameEquipped,
@@ -231,6 +270,7 @@ const SYSTEM_AUTHOR = {
   avatar: '', bio: '', pronouns: '', location: '', favoriteGame: '', platform: '',
   links: { kick: '', youtube: '', twitch: '', instagram: '', tiktok: '', x: '' },
   gamertags: { steam: '', xbox: '', psn: '', nintendo: '', epic: '', discord: '' },
+  pet: null,
 };
 function authorFor(authorId, viewer) {
   if (authorId === 'system') return SYSTEM_AUTHOR;
@@ -899,6 +939,7 @@ app.post('/api/channels/:id/posts', requireAuth, (req, res) => {
   db.posts.push(post);
   req.user.stats.posts += 1;
   if (image) req.user.stats.imagePosts += 1;
+  grantPetXp(req.user, petsLib.POST_XP);
   const { badges } = reward(store, req.user, { coins: 5, points: 10, reason: 'post', metric: 'posts' });
   store.save();
   guardianFlag('post', post.id, req.user, post.text, guardian);
@@ -987,6 +1028,73 @@ app.post('/api/posts/:id/react', requireAuth, (req, res) => {
   if (idx >= 0) list.splice(idx, 1); else list.push(req.user.id);
   store.saveSoon();
   res.json({ reactions: serializePost(post, req.user).reactions });
+});
+
+/* ---------------- Pack Companions (virtual pets) ----------------
+ * Adoptable companions from lib/pets.js. The "Pack Pets" channel is a
+ * different thing (real pet photos) and is untouched by this section. */
+app.get('/api/pets/catalog', optionalAuth, (req, res) => {
+  const mine = req.user && !req.user.banned && req.user.pet
+    ? petsLib.summarize(req.user.pet) : null;
+  res.json({ pets: petsLib.PETS, mine });
+});
+
+app.post('/api/pets/adopt', requireAuth, (req, res) => {
+  const def = petsLib.petById(req.body && req.body.typeId);
+  if (!def) return res.status(400).json({ error: 'Unknown companion — pick one from the catalog.' });
+  if (req.user.pet) {
+    return res.status(400).json({ error: 'You already have a companion — release your current pet first.' });
+  }
+  const name = cleanText(req.body.name, 20) || def.name;
+  const now = Date.now();
+  req.user.pet = {
+    typeId: def.id, name, xp: 0, adoptedAt: now,
+    lastFeed: 0, lastPlay: 0, lastPet: 0, chatXpDate: '', chatXpToday: 0,
+  };
+  store.save();
+  res.status(201).json({ pet: petsLib.summarize(req.user.pet) });
+});
+
+app.post('/api/pets/release', requireAuth, (req, res) => {
+  if (!req.user.pet) return res.status(400).json({ error: 'You have no companion to release.' });
+  req.user.pet = null;
+  store.save();
+  res.json({ ok: true });
+});
+
+app.post('/api/pets/interact', requireAuth, (req, res) => {
+  const action = req.body && req.body.action;
+  const def = petsLib.INTERACTIONS[action];
+  if (!def) return res.status(400).json({ error: 'Unknown action — feed, play or pet.' });
+  if (!req.user.pet) return res.status(400).json({ error: 'Adopt a companion first.' });
+  const left = petsLib.cooldownLeft(req.user.pet, action);
+  if (left > 0) {
+    const retryAfter = Math.ceil(left / 60000);
+    return res.status(429).json({
+      error: 'Your companion needs a breather — try again in ' + retryAfter + ' min.',
+      retryAfter,
+    });
+  }
+  req.user.pet[def.field] = Date.now();
+  req.user.pet.xp = (req.user.pet.xp || 0) + def.xp;
+  store.save();
+  res.json({ pet: petsLib.summarize(req.user.pet), gained: def.xp });
+});
+
+app.get('/api/pets/leaderboard', requireAuth, (req, res) => {
+  const top = db.users
+    .filter((u) => !u.banned && u.pet && petsLib.petById(u.pet.typeId))
+    .sort((a, b) => (b.pet.xp || 0) - (a.pet.xp || 0))
+    .slice(0, 10)
+    .map((u) => {
+      const def = petsLib.petById(u.pet.typeId);
+      return {
+        username: u.username, displayName: u.displayName,
+        petName: u.pet.name || def.name, emoji: def.emoji,
+        level: petsLib.levelFromXp(u.pet.xp || 0), xp: u.pet.xp || 0,
+      };
+    });
+  res.json({ top });
 });
 
 /* ---------------- polls ---------------- */
@@ -2168,6 +2276,7 @@ io.on('connection', (socket) => {
       db.messages[channel.id].splice(0, db.messages[channel.id].length - 1000);
     }
     user.stats.chats += 1;
+    grantPetXp(user, petsLib.CHAT_XP, { chat: true });
     reward(store, user, { coins: 1, points: 1, reason: 'chat', metric: 'chats' });
     store.saveSoon();
     const out = { id: msg.id, text: msg.text, createdAt: msg.createdAt, author: publicUser(user, user) };

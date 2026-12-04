@@ -14,6 +14,7 @@ const { QUESTIONS: TRIVIA_BANK } = require('../lib/trivia');
 const nicknames = require('../lib/nicknames');
 const automodLib = require('../lib/automod');
 const mottoLib = require('../lib/motto');
+const petsLib = require('../lib/pets');
 const { dayKey } = require('../lib/util');
 const { BUILTIN_EMOTES } = require('../lib/emotes');
 
@@ -167,13 +168,20 @@ async function main() {
   musicId = boot.data.channels.find((c) => c.name === 'Music').id;
   clipsId = boot.data.channels.find((c) => c.name === 'Clips & Videos').id;
   stonerId = boot.data.channels.find((c) => c.name === 'Stoner Lounge').id;
-  check('12 default channels seeded (incl. Pack Pets + Stoner Lounge + 5 new)', boot.data.channels.length === 12);
+  check('17 default channels seeded (incl. Pack Pets + Stoner Lounge + 10 added)', boot.data.channels.length === 17);
   check('Pack Pets channel seeded', boot.data.channels.some((c) => c.name === 'Pack Pets'));
   check('Setup Showcase channel seeded', boot.data.channels.some((c) => c.name === 'Setup Showcase'));
   check('Express Yourself channel seeded', boot.data.channels.some((c) => c.name === 'Express Yourself'));
   check('Loot & Wins channel seeded', boot.data.channels.some((c) => c.name === 'Loot & Wins'));
   check('Memes channel seeded', boot.data.channels.some((c) => c.name === 'Memes'));
   check('The Workshop channel seeded', boot.data.channels.some((c) => c.name === 'The Workshop'));
+  check('Game Night HQ channel seeded', boot.data.channels.some((c) => c.name === 'Game Night HQ'));
+  check('Patch Notes channel seeded', boot.data.channels.some((c) => c.name === 'Patch Notes'));
+  check('Fan Art & Edits channel seeded', boot.data.channels.some((c) => c.name === 'Fan Art & Edits'));
+  check('Snack Bar channel seeded', boot.data.channels.some((c) => c.name === 'Snack Bar'));
+  check('Night Owls channel seeded', boot.data.channels.some((c) => c.name === 'Night Owls'));
+  check('new channels are ungated', ['Game Night HQ', 'Patch Notes', 'Fan Art & Edits', 'Snack Bar', 'Night Owls']
+    .every((n) => { const c = boot.data.channels.find((x) => x.name === n); return c && !c.gate; }));
 
   /* ---------- daily pack motto ---------- */
   console.log('\n[daily motto]');
@@ -1379,6 +1387,134 @@ async function main() {
     const clogin = await cc.post('/api/login', { username: 'carol_fang', password: 'carolpass99' });
     check('carol nickname + equipped state survive restart', clogin.status === 200 && clogin.data.user.nickname === carolNick && clogin.data.user.nicknameEquipped === true,
       JSON.stringify(clogin.data.user));
+  });
+
+  /* ---------- channels: the five new rooms ---------- */
+  console.log('\n[channels: five new rooms]');
+  await test('channel list: anon sees public rooms only, signed-in adult sees all', async () => {
+    const anon = await ANON.get('/api/channels');
+    check('anon /api/channels 200', anon.status === 200);
+    check('anon sees 16 public channels (fresh data: 17 total, Stoner Lounge gated)',
+      anon.data.channels.length === 16, 'got ' + anon.data.channels.length);
+    check('anon does NOT see Stoner Lounge', !anon.data.channels.some((c) => c.name === 'Stoner Lounge'));
+    for (const n of ['Game Night HQ', 'Patch Notes', 'Fan Art & Edits', 'Snack Bar', 'Night Owls']) {
+      check('anon sees ' + n, anon.data.channels.some((c) => c.name === n));
+    }
+    const adult = await alice.get('/api/channels');
+    check('signed-in adult sees all 17 channels', adult.data.channels.length === 17, 'got ' + adult.data.channels.length);
+    check('adult sees Stoner Lounge', adult.data.channels.some((c) => c.name === 'Stoner Lounge'));
+  });
+
+  /* ---------- pack companions ---------- */
+  console.log('\n[pack companions]');
+  await test('pet catalog data: exactly 23 pets, unique ids, rarity spread 10/7/4/2', async () => {
+    check('exactly 23 pets', petsLib.PETS.length === 23, String(petsLib.PETS.length));
+    check('pet ids unique', new Set(petsLib.PETS.map((p) => p.id)).size === 23);
+    const counts = {};
+    for (const p of petsLib.PETS) counts[p.rarity] = (counts[p.rarity] || 0) + 1;
+    check('10 common', counts.common === 10, JSON.stringify(counts));
+    check('7 rare', counts.rare === 7, JSON.stringify(counts));
+    check('4 epic', counts.epic === 4, JSON.stringify(counts));
+    check('2 legendary', counts.legendary === 2, JSON.stringify(counts));
+    check('every pet has id/name/emoji/blurb/rarity',
+      petsLib.PETS.every((p) => p.id && p.name && p.emoji && p.blurb && petsLib.RARITIES.includes(p.rarity)));
+    check('legendaries are phoenix + unicorn',
+      petsLib.PETS.filter((p) => p.rarity === 'legendary').map((p) => p.id).sort().join(',') === 'phoenix,unicorn');
+  });
+  await test('pet level curve + mood derivation (unit)', async () => {
+    check('level 1 at 0 xp', petsLib.levelFromXp(0) === 1);
+    check('level 1 at 24 xp', petsLib.levelFromXp(24) === 1);
+    check('level 2 at 25 xp', petsLib.levelFromXp(25) === 2);
+    check('level 2 at 74 xp', petsLib.levelFromXp(74) === 2);
+    check('level 3 at 75 xp', petsLib.levelFromXp(75) === 3);
+    check('level 4 at 150 xp', petsLib.levelFromXp(150) === 4);
+    check('level 5 at 250 xp', petsLib.levelFromXp(250) === 5);
+    const now = Date.now();
+    const fresh = { typeId: 'wolf-pup', name: 'Pip', xp: 0, adoptedAt: now, lastFeed: now, lastPlay: 0, lastPet: 0 };
+    check('freshly cared-for pet is Happy', petsLib.moodFromPet(fresh, now) === '😊 Happy');
+    check('pet untouched 24h is Content', petsLib.moodFromPet(fresh, now + 24 * 3600 * 1000) === '🙂 Content');
+    check('pet untouched 48h is Sleepy', petsLib.moodFromPet(fresh, now + 48 * 3600 * 1000) === '😴 Sleepy');
+    check('pet untouched 96h is Lonely', petsLib.moodFromPet(fresh, now + 96 * 3600 * 1000) === '🥺 Lonely');
+    const s = petsLib.summarize({ typeId: 'fox', name: 'Em', xp: 30, adoptedAt: now, lastFeed: now, lastPlay: 0, lastPet: 0 }, now);
+    check('summarize: level 2 with progress into the level', s.level === 2 && s.progress > 0 && s.progress < 1, JSON.stringify(s));
+  });
+  const petra = new Client();
+  await test('pets API: catalog, adoption rules, interactions, activity XP, release', async () => {
+    const s = await petra.post('/api/signup', { username: 'petra_paws', displayName: 'Petra', password: 'petrapass99', dob: '1997-05-05' });
+    check('petra signup 201', s.status === 201, JSON.stringify(s.data));
+    petra.userId = s.data.user.id;
+    check('fresh account has no pet badge', s.data.user.pet === null, JSON.stringify(s.data.user.pet));
+
+    const ghost = new Client();
+    await ghost.post('/api/signup', { username: 'ghost_pup', displayName: 'Ghost', password: 'ghostpass99', dob: '1996-06-06' });
+    delete ghost.cookies.vh_session; // keep CSRF, drop the session -> requireAuth must 401
+    const anonAdopt = await ghost.post('/api/pets/adopt', { typeId: 'fox', name: 'X' });
+    check('adopt without a session 401', anonAdopt.status === 401, 'got ' + anonAdopt.status);
+    const anonBoard = await ghost.get('/api/pets/leaderboard');
+    check('leaderboard without a session 401', anonBoard.status === 401, 'got ' + anonBoard.status);
+
+    const cat0 = await ANON.get('/api/pets/catalog');
+    check('catalog is public with 23 pets', cat0.status === 200 && cat0.data.pets.length === 23);
+    check('anon catalog mine is null', cat0.data.mine === null);
+
+    const bad = await petra.post('/api/pets/adopt', { typeId: 'dire-wolf', name: 'Nope' });
+    check('unknown species 400', bad.status === 400, 'got ' + bad.status);
+    const noPetFeed = await petra.post('/api/pets/interact', { action: 'feed' });
+    check('interact without a pet 400', noPetFeed.status === 400, 'got ' + noPetFeed.status);
+    const noPetRelease = await petra.post('/api/pets/release', {});
+    check('release without a pet 400', noPetRelease.status === 400, 'got ' + noPetRelease.status);
+
+    const adopt = await petra.post('/api/pets/adopt', { typeId: 'fox', name: '' });
+    check('adopt 201', adopt.status === 201, JSON.stringify(adopt.data));
+    check('empty name defaults to the species name', adopt.data.pet.name === 'Ember Fox', JSON.stringify(adopt.data.pet));
+    check('new pet: level 1, 0 xp, happy, no cooldowns',
+      adopt.data.pet.level === 1 && adopt.data.pet.xp === 0 && adopt.data.pet.mood === '😊 Happy' &&
+      adopt.data.pet.cooldowns.feed === 0 && adopt.data.pet.cooldowns.play === 0 && adopt.data.pet.cooldowns.pet === 0,
+      JSON.stringify(adopt.data.pet));
+
+    const again = await petra.post('/api/pets/adopt', { typeId: 'owl', name: 'Two' });
+    check('second adopt without release 400', again.status === 400, 'got ' + again.status);
+
+    const mine = await petra.get('/api/pets/catalog');
+    check('catalog mine shows the fox', !!mine.data.mine && mine.data.mine.typeId === 'fox' && mine.data.mine.rarity === 'rare');
+
+    const prof = await petra.get('/api/users/' + petra.userId);
+    check('public profile carries the pet badge',
+      !!prof.data.user.pet && prof.data.user.pet.typeId === 'fox' && prof.data.user.pet.emoji === '🦊' && prof.data.user.pet.level === 1,
+      JSON.stringify(prof.data.user.pet));
+    const members = await petra.get('/api/members');
+    const mrow = members.data.members.find((m) => m.id === petra.userId);
+    check('members list carries the pet badge', !!mrow && !!mrow.pet && mrow.pet.name === 'Ember Fox');
+
+    const post = await petra.post('/api/channels/' + lobbyId + '/posts', { text: 'petra posting for companion xp 🐾' });
+    check('petra post 201', post.status === 201, JSON.stringify(post.data));
+    const afterPost = await petra.get('/api/pets/catalog');
+    check('posting granted the pet +3 xp', afterPost.data.mine.xp === 3, 'xp=' + afterPost.data.mine.xp);
+
+    const feed = await petra.post('/api/pets/interact', { action: 'feed' });
+    check('feed grants +8 xp', feed.status === 200 && feed.data.gained === 8 && feed.data.pet.xp === 11, JSON.stringify(feed.data));
+    const feed2 = await petra.post('/api/pets/interact', { action: 'feed' });
+    check('immediate second feed 429 with retryAfter minutes',
+      feed2.status === 429 && typeof feed2.data.retryAfter === 'number' && feed2.data.retryAfter > 0,
+      JSON.stringify(feed2.data));
+    const petAction = await petra.post('/api/pets/interact', { action: 'pet' });
+    check('pet action runs on its own cooldown (+5 xp)', petAction.status === 200 && petAction.data.pet.xp === 16, JSON.stringify(petAction.data));
+    const bogus = await petra.post('/api/pets/interact', { action: 'dance' });
+    check('unknown action 400', bogus.status === 400, 'got ' + bogus.status);
+
+    const lb = await petra.get('/api/pets/leaderboard');
+    check('leaderboard lists petra and her fox at 16 xp',
+      lb.status === 200 && lb.data.top.some((r) => r.username === 'petra_paws' && r.petName === 'Ember Fox' && r.emoji === '🦊' && r.xp === 16 && r.level === 1),
+      JSON.stringify(lb.data));
+
+    const rel = await petra.post('/api/pets/release', {});
+    check('release 200', rel.status === 200 && rel.data.ok === true, JSON.stringify(rel.data));
+    const gone = await petra.get('/api/pets/catalog');
+    check('catalog mine is null after release', gone.data.mine === null);
+    const reAdopt = await petra.post('/api/pets/adopt', { typeId: 'phoenix', name: 'Blaze' });
+    check('re-adopt after release works (legendary, custom name)',
+      reAdopt.status === 201 && reAdopt.data.pet.typeId === 'phoenix' && reAdopt.data.pet.name === 'Blaze' && reAdopt.data.pet.rarity === 'legendary',
+      JSON.stringify(reAdopt.data));
   });
 
   /* ---------- restart persistence ---------- */

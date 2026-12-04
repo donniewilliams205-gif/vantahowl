@@ -899,7 +899,7 @@ body[data-tod="night"] .moon { box-shadow: 0 0 110px 40px rgba(255, 205, 92, .38
   background:
     linear-gradient(180deg, rgba(5, 0, 2, .62), rgba(5, 5, 5, .38) 46%, rgba(5, 5, 5, .88) 88%, #050505),
     radial-gradient(720px 340px at 50% 0%, rgba(255, 18, 38, .30), transparent 65%),
-    url("/wolf-banner.jpg?v=forest18") center 18% / cover no-repeat,
+    url("/wolf-banner.jpg?v=forest19") center 18% / cover no-repeat,
     #050505;
 }
 /* gate pillars become gothic ruin stone, cracked and crimson-lit */
@@ -1138,7 +1138,7 @@ footer { font-weight: 600; text-transform: uppercase; letter-spacing: 1.6px; fon
   content: ""; position: absolute; inset: 0; z-index: 0;
   background:
     linear-gradient(100deg, rgba(5, 2, 3, .58), rgba(5, 2, 3, .82) 62%, rgba(5, 2, 3, .92)),
-    url("/wolf-banner.jpg?v=forest18") center 30% / cover no-repeat;
+    url("/wolf-banner.jpg?v=forest19") center 30% / cover no-repeat;
 }
 .channel-banner > * { position: relative; z-index: 1; }
 
@@ -1619,3 +1619,44 @@ body[data-season="summer"] .forest-line .fire-glow { opacity: .9; }
   from { opacity: 0; transform: translateY(5px); }
   to { opacity: 1; transform: translateY(0); }
 }
+
+/* ============ Pack Companions (forest19): adoptable virtual pets ============ */
+.pet-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+.pet-card {
+  background: var(--panel2);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius);
+  padding: 14px 10px 12px;
+  text-align: center;
+}
+.pet-card:hover { border-color: var(--line); }
+.pet-emoji { font-size: 44px; line-height: 1.1; }
+.pet-name { font-weight: 700; margin: 6px 0 4px; }
+.pet-blurb { font-size: 13px; min-height: 34px; margin: 6px 0 10px; }
+.rarity-chip {
+  display: inline-block;
+  font-size: 11px; font-weight: 700; letter-spacing: 1.4px; text-transform: uppercase;
+  padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line);
+  color: var(--muted); background: rgba(0, 0, 0, .35);
+}
+.rarity-rare { color: #7db4ff; border-color: #2b4a7a; }
+.rarity-epic { color: #c99aff; border-color: #5b2b8a; }
+.rarity-legendary { color: #ffd75e; border-color: #8a6d1f; box-shadow: 0 0 10px rgba(255, 200, 60, .25); }
+.my-pet { display: flex; gap: 18px; align-items: flex-start; flex-wrap: wrap; }
+.my-pet-emoji { font-size: 84px; line-height: 1; }
+.my-pet-info { flex: 1; min-width: 240px; }
+.my-pet-name { font-size: 20px; }
+.member-pet { font-size: 15px; }
+.pet-board-row {
+  display: flex; align-items: center; gap: 8px;
+  padding: 7px 2px; border-bottom: 1px solid var(--line-soft);
+}
+.pet-board-row:last-child { border-bottom: none; }
+.pet-board-rank { color: var(--muted); width: 24px; }
+.pet-board-emoji { font-size: 22px; }
+.pet-board-lv { margin-left: auto; color: var(--bone); font-weight: 600; }

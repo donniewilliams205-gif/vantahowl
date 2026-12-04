@@ -16,13 +16,13 @@
 <meta name="twitter:image" content="https://vantahowl.onrender.com/wolf-banner.jpg">
 <meta name="twitter:title" content="Vantahowl — Where the Pack Lives">
 <meta name="twitter:description" content="The community home of Bludhound420 and the pack — channels, clips, live chat, a voice & video lounge, quests and Game Night Saturdays 8 PM CT. 🐺🌕">
-<link rel="icon" type="image/webp" href="/wolf.webp?v=forest18">
+<link rel="icon" type="image/webp" href="/wolf.webp?v=forest19">
 <link rel="manifest" href="/manifest.json">
 <link rel="apple-touch-icon" href="/wolf-icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Metal+Mania&family=Cinzel:wght@700;900&family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/style.css?v=forest18">
+<link rel="stylesheet" href="/style.css?v=forest19">
 </head>
 <body>
 <a class="skip-link" href="#mainContent">Skip to content</a>
@@ -165,7 +165,7 @@
 
 <header class="topbar">
   <div class="brand">
-    <img class="brand-wolf" src="/wolf.webp?v=forest18" alt="Vantahowl wolf">
+    <img class="brand-wolf" src="/wolf.webp?v=forest19" alt="Vantahowl wolf">
     <span class="brand-name" id="brandName">VANTAHOWL</span>
   </div>
   <div class="top-actions">
@@ -207,7 +207,7 @@
     <span class="leaf l7"></span>
   </div>
   <div class="hero-inner">
-    <div class="hero-wolf"><img src="/wolf.webp?v=forest18" alt="The Vantahowl wolf — Bludhound420's hellhound howling at the blood moon"></div>
+    <div class="hero-wolf"><img src="/wolf.webp?v=forest19" alt="The Vantahowl wolf — Bludhound420's hellhound howling at the blood moon"></div>
     <h1 id="heroTitle">VANTAHOWL</h1>
     <p class="tagline">ONE PACK. ONE HOWL.</p>
     <p class="announcement" id="announcement"></p>
@@ -238,6 +238,7 @@
       <button data-nav="lounge">🎤 Voice &amp; Video</button>
       <button data-nav="ideas">💡 Idea Box</button>
       <button data-nav="members">👥 Members</button>
+      <button data-nav="pets">🐾 Pets</button>
       <button data-nav="console" id="consoleNav" hidden>👑 Console</button>
     </nav>
     <h3 class="side-h">Channels</h3>
@@ -571,6 +572,19 @@
       </div>
     </div>
 
+    <!-- PACK COMPANIONS -->
+    <div class="view" id="view-pets" hidden>
+      <div class="card">
+        <h3>🐾 Pack Companions</h3>
+        <p class="muted">Adopt a little companion to keep you company in the den. Feed it, play with it, pet it — it grows as you hang out, post and chat. (Your real-life pets still belong in the Pack Pets channel 📸.)</p>
+        <div id="petMain"></div>
+      </div>
+      <div class="card">
+        <h3>🏆 Top Pets</h3>
+        <div id="petBoard"></div>
+      </div>
+    </div>
+
     <!-- CONSOLE -->
     <div class="view" id="view-console" hidden>
       <div class="card" id="settingsCard">
@@ -699,6 +713,6 @@
 <div id="toasts"></div>
 
 <script src="/socket.io/socket.io.js"></script>
-<script src="/app.js?v=forest18"></script>
+<script src="/app.js?v=forest19"></script>
 </body>
 </html>

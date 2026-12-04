@@ -1103,6 +1103,7 @@ $$('.side-nav button').forEach((b) => b.addEventListener('click', () => {
   if (b.dataset.nav === 'arcade') loadArcade();
   if (b.dataset.nav === 'lfg') loadLfg();
   if (b.dataset.nav === 'members') loadMembers();
+  if (b.dataset.nav === 'pets') loadPets();
   if (b.dataset.nav === 'console') loadConsole();
   if (b.dataset.nav === 'messages') loadDmList();
   if (b.dataset.nav === 'saved') loadBookmarks();
@@ -2174,7 +2175,8 @@ async function loadMembers() {
     row.className = 'member-row';
     /* (15) online dot + (19) pack member since */
     row.innerHTML = '<span><span class="online-dot' + (m.online ? '' : ' off') + '" title="' + (m.online ? 'Online now' : 'Offline') + '"></span>' +
-      authorHtml(m) + (m.statusLine ? ' <span class="muted">— ' + esc(m.statusLine) + '</span>' : '') +
+      authorHtml(m) + (m.pet ? ' <span class="member-pet" title="' + esc(m.pet.name) + ' · Lv ' + m.pet.level + '">' + m.pet.emoji + '</span>' : '') +
+      (m.statusLine ? ' <span class="muted">— ' + esc(m.statusLine) + '</span>' : '') +
       (m.createdAt ? ' <span class="member-since">· since ' + new Date(m.createdAt).toLocaleDateString([], { month: 'short', year: 'numeric' }) + '</span>' : '') + '</span>';
     const btn = document.createElement('button');
     btn.className = 'btn ghost small';
@@ -2202,6 +2204,7 @@ async function showProfile(userId) {
       gamertagsHtml(u) +
       (u.nowPlaying ? '<p class="now-playing-big">🎮 Now playing: ' + esc(u.nowPlaying) + '</p>' : '') +
       (u.nickname ? '<p class="muted">🏷️ Pack nickname: <b class="nickname">"' + esc(u.nickname) + '"</b>' + (u.nicknameEquipped ? '' : ' (not equipped)') + '</p>' : '') +
+      (u.pet ? '<p>🐾 Companion: ' + u.pet.emoji + ' <b>' + esc(u.pet.name) + '</b> · Lv ' + u.pet.level + '</p>' : '') +
       (u.createdAt ? '<p class="member-since">🐺 Pack member since ' + new Date(u.createdAt).toLocaleDateString([], { month: 'long', year: 'numeric' }) + '</p>' : '') +
       '<p>Posts: ' + (s.posts || 0) + ' · Comments: ' + (s.comments || 0) + ' · Chat: ' + (s.chats || 0) + ' · Gifts sent: ' + (s.giftsSent || 0) + '</p>' +
       '<p>🌟 Kudos received: <b>' + (u.kudosReceived || 0) + '</b> · Kudos given: ' + (s.kudosGiven || 0) + '</p>' +
@@ -2241,6 +2244,116 @@ async function showProfile(userId) {
       try { await api('/api/blocks', { method: 'POST', body: { userId: u.id } }); toast('Blocked — their posts and chat are hidden for you.'); loadFeed(); } catch (e) { toast(e.message); }
     };
   } catch (e) { toast(e.message); }
+}
+
+/* ---------------- pack companions (pets) ---------------- */
+const PET_ACTIONS = [
+  { action: 'feed', label: '🍖 Feed' },
+  { action: 'play', label: '🎾 Play' },
+  { action: 'pet', label: '🤲 Pet' },
+];
+function fmtCooldown(ms) {
+  if (!ms || ms <= 0) return '';
+  const mins = Math.ceil(ms / 60000);
+  if (mins < 60) return mins + 'm';
+  const h = Math.floor(mins / 60), m = mins % 60;
+  return m ? h + 'h ' + m + 'm' : h + 'h';
+}
+function rarityChip(rarity) {
+  return '<span class="rarity-chip rarity-' + esc(rarity) + '">' + esc(rarity) + '</span>';
+}
+async function loadPets() {
+  const main = $('#petMain');
+  const board = $('#petBoard');
+  if (!state.me) {
+    main.innerHTML = '<p class="muted">Sign in to adopt a companion. 🐾</p>';
+    board.innerHTML = '<p class="muted">Sign in to see the pack\'s companions.</p>';
+    return;
+  }
+  try {
+    const data = await api('/api/pets/catalog');
+    renderPetMain(data);
+  } catch (e) { toast(e.message); }
+  try {
+    const lb = await api('/api/pets/leaderboard');
+    renderPetBoard(lb.top || []);
+  } catch (e) { /* the board is a bonus; the pet card matters more */ }
+}
+function renderPetBoard(top) {
+  const board = $('#petBoard');
+  if (!top.length) {
+    board.innerHTML = '<p class="muted">No companions yet — yours could be the first legend. 🏆</p>';
+    return;
+  }
+  board.innerHTML = top.map((r, i) =>
+    '<div class="pet-board-row"><span class="pet-board-rank">' + (i + 1) + '.</span> ' +
+    '<span class="pet-board-emoji">' + r.emoji + '</span> <b>' + esc(r.petName) + '</b> ' +
+    '<span class="muted">with ' + esc(r.displayName) + ' (@' + esc(r.username) + ')</span>' +
+    '<span class="pet-board-lv">Lv ' + r.level + ' · ' + r.xp + ' XP</span></div>'
+  ).join('');
+}
+function renderPetMain(data) {
+  const main = $('#petMain');
+  const mine = data.mine;
+  if (!mine) {
+    main.innerHTML =
+      '<p>Every wolf needs a sidekick. Name your companion, then pick a species:</p>' +
+      '<div class="composer-row"><input type="text" id="petNameInput" maxlength="20" placeholder="Companion name (optional — defaults to the species)"></div>' +
+      '<div class="pet-grid">' + data.pets.map((p) =>
+        '<div class="pet-card">' +
+        '<div class="pet-emoji">' + p.emoji + '</div>' +
+        '<div class="pet-name">' + esc(p.name) + '</div>' +
+        rarityChip(p.rarity) +
+        '<p class="pet-blurb muted">' + esc(p.blurb) + '</p>' +
+        '<button class="btn primary small" data-adopt="' + esc(p.id) + '">Adopt</button>' +
+        '</div>').join('') + '</div>';
+    $$('#petMain [data-adopt]').forEach((b) => b.onclick = async () => {
+      const name = ($('#petNameInput').value || '').trim();
+      try {
+        const d = await api('/api/pets/adopt', { method: 'POST', body: { typeId: b.dataset.adopt, name } });
+        if (state.me) state.me.pet = { typeId: d.pet.typeId, name: d.pet.name, emoji: d.pet.emoji, level: d.pet.level };
+        toast(d.pet.emoji + ' ' + d.pet.name + ' joined your den!');
+        loadPets();
+      } catch (e) { toast(e.message); }
+    });
+    return;
+  }
+  const pct = Math.round(Math.max(0, Math.min(1, mine.progress || 0)) * 100);
+  main.innerHTML =
+    '<div class="my-pet">' +
+    '<div class="my-pet-emoji">' + mine.emoji + '</div>' +
+    '<div class="my-pet-info">' +
+    '<div class="my-pet-name"><b>' + esc(mine.name) + '</b> ' + rarityChip(mine.rarity) + '</div>' +
+    '<p class="muted">' + esc(mine.species) + ' · Level ' + mine.level + ' · Mood: ' + esc(mine.mood) + '</p>' +
+    '<div class="rank-progress"><div class="rank-progress-fill" style="width:' + pct + '%"></div></div>' +
+    '<p class="muted">' + mine.xp + ' XP · ' + (mine.nextLevelXp - mine.xp) + ' XP to level ' + (mine.level + 1) + '</p>' +
+    '<div class="post-actions">' + PET_ACTIONS.map((a) => {
+      const left = mine.cooldowns ? mine.cooldowns[a.action] : 0;
+      const cd = fmtCooldown(left);
+      return '<button class="btn ghost small" data-interact="' + a.action + '"' + (cd ? ' disabled' : '') + '>' +
+        a.label + (cd ? ' (' + cd + ')' : '') + '</button>';
+    }).join('') +
+    '<button class="btn ghost small" id="petReleaseBtn">Release</button></div>' +
+    '<p class="muted">Your companion also gains XP while you hang out: +3 per post, +1 per chat message (chat capped daily).</p>' +
+    '</div></div>';
+  $$('#petMain [data-interact]').forEach((b) => b.onclick = async () => {
+    try {
+      const d = await api('/api/pets/interact', { method: 'POST', body: { action: b.dataset.interact } });
+      if (state.me && state.me.pet) state.me.pet.level = d.pet.level;
+      toast(d.pet.emoji + ' +' + d.gained + ' XP — ' + d.pet.name + ' is ' + d.pet.mood + ' (Lv ' + d.pet.level + ')');
+      loadPets();
+    } catch (e) { toast(e.message); }
+  });
+  const rel = $('#petReleaseBtn');
+  if (rel) rel.onclick = async () => {
+    if (!confirm('Release ' + mine.name + ' back to the forest? You can adopt a new companion after.')) return;
+    try {
+      await api('/api/pets/release', { method: 'POST', body: {} });
+      if (state.me) state.me.pet = null;
+      toast(mine.emoji + ' ' + mine.name + ' trots back into the trees. 🌲');
+      loadPets();
+    } catch (e) { toast(e.message); }
+  };
 }
 
 /* ---------------- console ---------------- */
