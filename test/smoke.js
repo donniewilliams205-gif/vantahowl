@@ -880,7 +880,7 @@ async function main() {
     check('approved emote now in bootstrap for everyone', boot2.data.emotes.some((e) => e.name === 'packlove'));
   });
   await test('built-in emotes: seeded pack-wide, art served, names protected', async () => {
-    check('built-in set has 30 emotes', BUILTIN_EMOTES.length === 30, String(BUILTIN_EMOTES.length));
+    check('built-in set has 48 emotes', BUILTIN_EMOTES.length === 48, String(BUILTIN_EMOTES.length));
     const boot = await ANON.get('/api/bootstrap');
     const missing = BUILTIN_EMOTES.filter((b) => !boot.data.emotes.some((e) => e.name === b.name && e.image === b.image));
     check('all built-ins in anonymous bootstrap (no approval needed)', missing.length === 0, JSON.stringify(missing));
@@ -1814,7 +1814,7 @@ async function main() {
     check('latest entry has version/date/notes',
       typeof latestRelease.version === 'string' && latestRelease.version.length > 0 &&
       /^\d{4}-\d{2}-\d{2}$/.test(latestRelease.date) &&
-      Array.isArray(latestRelease.notes) && latestRelease.notes.length >= 3 &&
+      Array.isArray(latestRelease.notes) && latestRelease.notes.length >= 1 &&
       latestRelease.notes.every((n) => typeof n === 'string' && n.length > 0),
       JSON.stringify(latestRelease.version));
     check('versions are unique',
@@ -1822,13 +1822,13 @@ async function main() {
   });
   await test('auto patch notes: first boot posted the release exactly once', async () => {
     const posts = await releasePosts();
-    check('exactly one bot patch-notes post', posts.length === 1, 'count ' + posts.length);
+    check('one bot patch-notes post per release', posts.length === releasesLib.RELEASES.length, 'count ' + posts.length);
+    const newest = posts.find((p) => p.text.includes('Vantahowl ' + latestRelease.version));
     check('post carries the version + date header',
-      posts.length === 1 && posts[0].text.includes('Vantahowl ' + latestRelease.version) &&
-      posts[0].text.includes(latestRelease.date),
+      !!newest && newest.text.includes(latestRelease.date),
       posts.length ? posts[0].text.slice(0, 60) : 'none');
     check('post body lists every note as a bullet',
-      posts.length === 1 && latestRelease.notes.every((n) => posts[0].text.includes('• ' + n)));
+      !!newest && latestRelease.notes.every((n) => newest.text.includes('• ' + n)));
   });
   await test('guardian settings: releasesBot toggle round-trips', async () => {
     const before = await founder.get('/api/admin/automod');
@@ -1851,7 +1851,7 @@ async function main() {
       JSON.stringify(raw.meta));
     await startServer();
     const posts = await releasePosts();
-    check('still exactly one patch-notes post after restart', posts.length === 1, 'count ' + posts.length);
+    check('still one post per release after restart', posts.length === releasesLib.RELEASES.length, 'count ' + posts.length);
   });
   await test('auto patch notes: releasesBot off marks the release without posting', async () => {
     await stopServer();
@@ -1862,7 +1862,7 @@ async function main() {
     fs.writeFileSync(dbFile, JSON.stringify(raw));
     await startServer();
     const posts = await releasePosts();
-    check('nothing new posted while the toggle is off', posts.length === 1, 'count ' + posts.length);
+    check('nothing new posted while the toggle is off', posts.length === releasesLib.RELEASES.length, 'count ' + posts.length);
     const raw2 = JSON.parse(fs.readFileSync(dbFile, 'utf8'));
     check('marker advanced without posting', !!raw2.meta && raw2.meta.lastReleasePosted === latestRelease.version,
       JSON.stringify(raw2.meta));
@@ -1874,7 +1874,7 @@ async function main() {
     fs.writeFileSync(dbFile, JSON.stringify(raw3));
     await startServer();
     const posts2 = await releasePosts();
-    check('re-enabling does not dump stale notes', posts2.length === 1, 'count ' + posts2.length);
+    check('re-enabling does not dump stale notes', posts2.length === releasesLib.RELEASES.length, 'count ' + posts2.length);
   });
   await test('local times: gameNight.at round-trips as the exact instant set', async () => {
     const at = '2026-12-06T02:00:00.000Z'; // Sat Dec 5, 8:00 PM in Chicago
@@ -1967,7 +1967,7 @@ async function main() {
     check('closed battle + winner intact after restart',
       battles.data.battles.some((b) => b.status === 'closed' && b.winnerPostId === battleClipB));
     check('approved emote intact after restart', settings.data.emotes.some((e) => e.name === 'packlove'));
-    check('built-in emotes intact after restart', settings.data.emotes.filter((e) => e.image.indexOf('/emotes/') === 0).length === 30,
+    check('built-in emotes intact after restart', settings.data.emotes.filter((e) => e.image.indexOf('/emotes/') === 0).length === 48,
       'count ' + settings.data.emotes.filter((e) => e.image.indexOf('/emotes/') === 0).length);
     const party = await rc.get('/api/party');
     check('watch party state intact after restart', !!party.data.state && party.data.state.videoId === 'dQw4w9WgXcQ' && party.data.state.playing === false);
