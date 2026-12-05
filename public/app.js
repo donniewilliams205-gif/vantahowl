@@ -63,7 +63,7 @@ function setDmUnread(n) {
 }
 
 /* ---------------- notifications ---------------- */
-const NOTIF_ICONS = { kudos: '🌟', gift: '🎁', dm: '✉️', mention: '📣', mod: '🛡️', emote: '😀', comment: '💬' };
+const NOTIF_ICONS = { kudos: '🌟', gift: '🎁', dm: '✉️', mention: '📣', mod: '🛡️', emote: '😀', comment: '💬', nickname: '✨' };
 function setNotifUnread(n) {
   state.notifUnread = Math.max(0, n || 0);
   const badge = $('#notifBadge');
@@ -2453,6 +2453,20 @@ async function loadConsole() {
           };
           const wrap = document.createElement('span');
           wrap.append(roleBtn, banBtn);
+          if (u.role !== 'bot') {
+            const nickBtn = document.createElement('button');
+            nickBtn.className = 'btn ghost small';
+            nickBtn.textContent = '✨ Pretty nickname';
+            nickBtn.title = 'Gift this member a new, prettier pack nickname (auto-equipped)';
+            nickBtn.onclick = async () => {
+              try {
+                const r = await api('/api/admin/users/' + u.id + '/nickname', { method: 'PATCH', body: { pretty: true } });
+                toast('✨ ' + u.username + ' is now "' + r.nickname + '"');
+                loadConsole();
+              } catch (e) { toast(e.message); }
+            };
+            wrap.append(nickBtn);
+          }
           row.appendChild(wrap);
         }
         box.appendChild(row);

@@ -1337,6 +1337,31 @@ async function main() {
     check('founder + alice have nicknames from signup', typeof f.data.user.nickname === 'string' && typeof a.data.user.nickname === 'string');
     check('nicknames unique across members', new Set([carolNick, f.data.user.nickname, a.data.user.nickname]).size === 3);
   });
+  await test('founder gifts a pretty nickname: pretty pool, auto-equipped, notified', async () => {
+    const r = await founder.req('PATCH', '/api/admin/users/' + carol.userId + '/nickname', { pretty: true });
+    check('pretty nickname set (200)', r.status === 200, JSON.stringify(r.data));
+    const n = r.data.nickname;
+    check('nickname comes from the pretty pools',
+      nicknames.PRETTY_PREFIXES.some((p) => n.startsWith(p)) && nicknames.PRETTY_SUFFIXES.some((x) => n.endsWith(x)), n);
+    const view = await bob.get('/api/users/' + carol.userId);
+    check('pretty nickname equipped + visible to others', view.data.user.nickname === n && view.data.user.nicknameEquipped === true,
+      JSON.stringify(view.data.user));
+    const inbox = await carol.get('/api/notifications');
+    check('member notified of the gifted nickname', inbox.data.notifications.some((x) => x.type === 'nickname'),
+      JSON.stringify(inbox.data.notifications.map((x) => x.type)));
+    const custom = await founder.req('PATCH', '/api/admin/users/' + carol.userId + '/nickname', { nickname: 'StarlightQueen' });
+    check('custom nickname set', custom.status === 200 && custom.data.nickname === 'StarlightQueen', JSON.stringify(custom.data));
+    const dupe = await founder.req('PATCH', '/api/admin/users/' + alice.userId + '/nickname', { nickname: 'starlightqueen' });
+    check('duplicate nickname -> 400', dupe.status === 400, 'got ' + dupe.status);
+    const bad = await founder.req('PATCH', '/api/admin/users/' + carol.userId + '/nickname', { nickname: 'x' });
+    check('invalid nickname -> 400', bad.status === 400, 'got ' + bad.status);
+    const memberTry = await alice.req('PATCH', '/api/admin/users/' + carol.userId + '/nickname', { pretty: true });
+    check('member cannot set nicknames (403)', memberTry.status === 403, 'got ' + memberTry.status);
+    const restore = await founder.req('PATCH', '/api/admin/users/' + carol.userId + '/nickname', { nickname: carolNick });
+    check('original nickname restored for later tests', restore.status === 200 && restore.data.nickname === carolNick);
+    const uneq = await carol.patch('/api/me', { nicknameEquipped: false });
+    check('nickname unequipped again for later tests', uneq.status === 200 && uneq.data.user.nicknameEquipped === false);
+  });
   await test('equip toggle: persists, shows to others only while equipped', async () => {
     const before = await bob.get('/api/users/' + carol.userId);
     check('unequipped nickname hidden from others', before.data.user.nickname === null, JSON.stringify(before.data.user));

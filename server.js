@@ -2297,6 +2297,34 @@ app.patch('/api/admin/users/:id/ban', requireAuth, requireFounder, (req, res) =>
   res.json({ user: publicUser(target, req.user), banned: target.banned });
 });
 
+/* Founder: gift a member a new pack nickname — a random pretty one
+ * ({pretty:true} or empty body) or an exact custom name ({nickname}).
+ * The new name is auto-equipped so it shows right away; the member can
+ * unequip it from their profile, and they get a notification either way. */
+app.patch('/api/admin/users/:id/nickname', requireAuth, requireFounder, (req, res) => {
+  const target = findUser(req.params.id);
+  if (!target) return res.status(404).json({ error: 'Member not found.' });
+  if (target.role === 'bot') return res.status(400).json({ error: 'The bot wears no pack nickname.' });
+  const b = req.body || {};
+  let name;
+  if (typeof b.nickname === 'string' && b.nickname.trim()) {
+    name = b.nickname.trim();
+    if (!/^[A-Za-z][A-Za-z0-9]{1,23}$/.test(name)) {
+      return res.status(400).json({ error: 'Nickname must be 2–24 letters/numbers, starting with a letter.' });
+    }
+    const clash = db.users.some((x) => x.id !== target.id && x.nickname && x.nickname.toLowerCase() === name.toLowerCase());
+    if (clash) return res.status(400).json({ error: 'That nickname is already taken.' });
+  } else {
+    name = nicknames.generatePrettyNickname(takenNicknames(target.id));
+  }
+  target.nickname = name;
+  target.nicknameEquipped = true;
+  store.save();
+  securityLog('nickname', req.user.username + ' set ' + target.username + "'s pack nickname to " + name);
+  notifyUser(target.id, 'nickname', '✨ The Founder gifted you a new pack nickname: "' + name + '" — it is equipped on your profile now.', req.user.id, null);
+  res.json({ user: publicUser(target, req.user), nickname: name });
+});
+
 app.post('/api/admin/posts/:id/spotlight', requireAuth, requireFounder, (req, res) => {
   const post = findPost(req.params.id);
   if (!post) return res.status(404).json({ error: 'Post not found.' });
