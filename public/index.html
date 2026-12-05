@@ -16,13 +16,13 @@
 <meta name="twitter:image" content="https://vantahowl.onrender.com/wolf-banner.jpg">
 <meta name="twitter:title" content="Vantahowl — Where the Pack Lives">
 <meta name="twitter:description" content="The community home of Bludhound420 and the pack — channels, clips, live chat, a voice & video lounge, quests and Game Night Saturdays 8 PM CT. 🐺🌕">
-<link rel="icon" type="image/webp" href="/wolf.webp?v=forest21">
+<link rel="icon" type="image/webp" href="/wolf.webp?v=forest23">
 <link rel="manifest" href="/manifest.json">
 <link rel="apple-touch-icon" href="/wolf-icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Metal+Mania&family=Cinzel:wght@700;900&family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/style.css?v=forest21">
+<link rel="stylesheet" href="/style.css?v=forest23">
 </head>
 <body>
 <a class="skip-link" href="#mainContent">Skip to content</a>
@@ -165,7 +165,7 @@
 
 <header class="topbar">
   <div class="brand">
-    <img class="brand-wolf" src="/wolf.webp?v=forest21" alt="Vantahowl wolf">
+    <img class="brand-wolf" src="/wolf.webp?v=forest23" alt="Vantahowl wolf">
     <span class="brand-name" id="brandName">VANTAHOWL</span>
   </div>
   <div class="top-actions">
@@ -207,7 +207,7 @@
     <span class="leaf l7"></span>
   </div>
   <div class="hero-inner">
-    <div class="hero-wolf"><img src="/wolf.webp?v=forest21" alt="The Vantahowl wolf — Bludhound420's hellhound howling at the blood moon"></div>
+    <div class="hero-wolf"><img src="/wolf.webp?v=forest23" alt="The Vantahowl wolf — Bludhound420's hellhound howling at the blood moon"></div>
     <h1 id="heroTitle">VANTAHOWL</h1>
     <p class="tagline">ONE PACK. ONE HOWL.</p>
     <p class="announcement" id="announcement"></p>
@@ -219,7 +219,9 @@
     </div>
     <div class="game-night" id="gameNightCard" hidden>
       <div class="gn-label" id="gnLabel">🎮 Game Night</div>
+      <div class="gn-time" id="gnTime"></div>
       <div class="gn-count" id="gnCount"></div>
+      <div class="gn-tz">shown in your timezone</div>
     </div>
   </div>
 </section>
@@ -248,7 +250,9 @@
     </div>
     <div class="side-card gn-side" id="gnSide">
       <div class="gn-side-label">🎮 Game Night — Saturdays 8 PM CT</div>
+      <div class="gn-side-time" id="gnSideTime"></div>
       <div class="gn-side-count" id="gnSideCount">…</div>
+      <div class="gn-tz">shown in your timezone</div>
     </div>
     <div class="side-card">
       <label class="amb-label" for="ambienceSel">🌌 Forest ambience</label>
@@ -351,6 +355,15 @@
         </div>
         <p class="muted">🏷️ Pack nickname: <b class="nickname" id="peNickname"></b> <span id="peNicknameState"></span></p>
         <div><button class="btn ghost small" id="peNicknameToggle" type="button">Equip nickname</button></div>
+        <label>🎲 Nickname style
+          <select id="peNicknameStyle">
+            <option value="auto">Pick for me</option>
+            <option value="pretty">🌸 Pretty &amp; beautiful</option>
+            <option value="epic">⚔️ Epic &amp; cool</option>
+            <option value="classic">🐺 Classic pack</option>
+          </select>
+        </label>
+        <div><button class="btn ghost small" id="peNicknameReroll" type="button">🎲 Reroll nickname</button></div>
         <label>Status line <input type="text" id="peStatus" maxlength="80" placeholder="e.g. Night owl, clip gremlin"></label>
         <label>Bio <textarea id="peBio" maxlength="500" rows="4" placeholder="Tell the pack about yourself…"></textarea></label>
         <p class="muted bio-count"><span id="peBioCount">0</span>/500</p>
@@ -618,6 +631,7 @@
         <label class="check"><input type="checkbox" id="amAutoEmotes"> Auto-approve clean emote names</label>
         <label class="check"><input type="checkbox" id="amWelcomeBot"> 🤖 Bot welcomes new members (DM + Lobby shout)</label>
         <label class="check"><input type="checkbox" id="amMottoBot"> 🤖 Bot posts the daily motto in The Lobby</label>
+        <label class="check"><input type="checkbox" id="amReleasesBot"> 📰 Bot posts patch notes automatically</label>
         <div><button class="btn primary" id="guardianSave">Save Guardian settings</button></div>
         <p class="muted tiny" id="botActivity"></p>
         <p class="muted tiny" id="guardianStats"></p>
@@ -708,6 +722,22 @@
       <label>Display name <input type="text" id="suDisplay" maxlength="30"></label>
       <label>Password (10+ characters) <input type="password" id="suPass" required minlength="10" autocomplete="new-password"></label>
       <label>Date of birth <input type="date" id="suDob" required></label>
+      <label>I am
+        <select id="suGender">
+          <option value="">Prefer not to say</option>
+          <option value="female">Female</option>
+          <option value="male">Male</option>
+          <option value="other">Other</option>
+        </select>
+      </label>
+      <label>Nickname style
+        <select id="suNickStyle">
+          <option value="auto">Pick for me</option>
+          <option value="pretty">🌸 Pretty &amp; beautiful</option>
+          <option value="epic">⚔️ Epic &amp; cool</option>
+          <option value="classic">🐺 Classic pack</option>
+        </select>
+      </label>
       <button class="btn primary" type="submit">Create my account 🐺</button>
       <p class="form-err" id="signupErr"></p>
     </form>
@@ -717,6 +747,6 @@
 <div id="toasts"></div>
 
 <script src="/socket.io/socket.io.js"></script>
-<script src="/app.js?v=forest21"></script>
+<script src="/app.js?v=forest23"></script>
 </body>
 </html>

@@ -15,6 +15,7 @@ const nicknames = require('../lib/nicknames');
 const automodLib = require('../lib/automod');
 const mottoLib = require('../lib/motto');
 const petsLib = require('../lib/pets');
+const releasesLib = require('../lib/releases');
 const { dayKey } = require('../lib/util');
 const { BUILTIN_EMOTES } = require('../lib/emotes');
 
@@ -1385,6 +1386,88 @@ async function main() {
     const re = await carol.patch('/api/me', { nicknameEquipped: true });
     check('re-equip for the restart check', re.status === 200 && re.data.user.nicknameEquipped === true);
   });
+  /* ---------- nickname styles: gender-aware pools + member choice ---------- */
+  console.log('\n[nickname styles]');
+  const inPools = (n, P, S) => typeof n === 'string' && P.some((p) => n.startsWith(p)) && S.some((x) => n.endsWith(x));
+  await test('epic nickname generator: unique + epic shaped', async () => {
+    const taken = new Set();
+    let allOk = true;
+    for (let i = 0; i < 200; i++) {
+      const n = nicknames.generateEpicNickname(taken);
+      if (!inPools(n, nicknames.EPIC_PREFIXES, nicknames.EPIC_SUFFIXES)) allOk = false;
+      if (taken.has(n.toLowerCase())) allOk = false;
+      taken.add(n.toLowerCase());
+    }
+    check('200 epic nicknames unique + prefix/suffix shaped', allOk && taken.size === 200);
+    check('generator never returns a taken epic name', nicknames.generateEpicNickname(['Dragonreaper']) !== 'Dragonreaper');
+  });
+  const faye = new Client();
+  let fayeId = null;
+  await test('signup: female + auto style draws from the pretty pool', async () => {
+    const r = await faye.post('/api/signup', { username: 'faye_fae', displayName: 'Faye', password: 'fayepass123', dob: '1999-06-15', gender: 'female', nicknameStyle: 'auto' });
+    check('faye 201', r.status === 201, JSON.stringify(r.data));
+    fayeId = r.data.user.id; faye.userId = r.data.user.id;
+    check('female + auto -> pretty nickname', inPools(r.data.user.nickname, nicknames.PRETTY_PREFIXES, nicknames.PRETTY_SUFFIXES), r.data.user.nickname);
+    check('nicknameStyle stored as auto', r.data.user.nicknameStyle === 'auto', JSON.stringify(r.data.user.nicknameStyle));
+    check('signup response does not expose gender', !('gender' in r.data.user));
+  });
+  const marcus = new Client();
+  await test('signup: male + auto style draws from the epic pool', async () => {
+    const r = await marcus.post('/api/signup', { username: 'marcus_rex', displayName: 'Marcus', password: 'marcuspass1', dob: '1998-01-30', gender: 'male', nicknameStyle: 'auto' });
+    check('marcus 201', r.status === 201, JSON.stringify(r.data));
+    marcus.userId = r.data.user.id;
+    check('male + auto -> epic nickname', inPools(r.data.user.nickname, nicknames.EPIC_PREFIXES, nicknames.EPIC_SUFFIXES), r.data.user.nickname);
+  });
+  await test('signup: explicit style beats gender (female + epic style)', async () => {
+    const gwen = new Client();
+    const r = await gwen.post('/api/signup', { username: 'gwen_wild', displayName: 'Gwen', password: 'gwenpass123', dob: '2000-11-02', gender: 'female', nicknameStyle: 'epic' });
+    check('gwen 201', r.status === 201, JSON.stringify(r.data));
+    check('female + epic style -> epic nickname', inPools(r.data.user.nickname, nicknames.EPIC_PREFIXES, nicknames.EPIC_SUFFIXES), r.data.user.nickname);
+    check('nicknameStyle stored as epic', r.data.user.nicknameStyle === 'epic', JSON.stringify(r.data.user.nicknameStyle));
+  });
+  await test('signup: no gender + auto style draws from the classic pool', async () => {
+    const sam = new Client();
+    const r = await sam.post('/api/signup', { username: 'sam_river', displayName: 'Sam', password: 'sampass1234', dob: '1997-08-19' });
+    check('sam 201', r.status === 201, JSON.stringify(r.data));
+    check('no gender + auto -> classic nickname', inPools(r.data.user.nickname, nicknames.PREFIXES, nicknames.SUFFIXES), r.data.user.nickname);
+  });
+  await test('signup: invalid nickname style / gender -> 400', async () => {
+    const bad = new Client();
+    const r1 = await bad.post('/api/signup', { username: 'bad_style', displayName: 'Bad', password: 'badpass1234', dob: '1999-01-01', nicknameStyle: 'sparkly' });
+    check('invalid nicknameStyle -> 400', r1.status === 400, 'got ' + r1.status);
+    const r2 = await bad.post('/api/signup', { username: 'bad_gender', displayName: 'Bad', password: 'badpass1234', dob: '1999-01-01', gender: 'robot' });
+    check('invalid gender -> 400', r2.status === 400, 'got ' + r2.status);
+  });
+  await test('reroll: explicit style sticks, equipped state preserved, gender stays private', async () => {
+    const eq = await faye.patch('/api/me', { nicknameEquipped: true });
+    check('faye equips her nickname', eq.status === 200 && eq.data.user.nicknameEquipped === true);
+    const rr = await faye.post('/api/me/nickname/reroll', { style: 'pretty' });
+    check('reroll 200', rr.status === 200, JSON.stringify(rr.data));
+    check('reroll {style:pretty} -> pretty nickname', inPools(rr.data.nickname, nicknames.PRETTY_PREFIXES, nicknames.PRETTY_SUFFIXES), rr.data.nickname);
+    check('reroll preserves equipped=true', rr.data.user.nicknameEquipped === true);
+    const me = await faye.get('/api/me');
+    check('nicknameStyle stored as pretty after reroll', me.data.user.nicknameStyle === 'pretty', JSON.stringify(me.data.user.nicknameStyle));
+    const rr2 = await faye.post('/api/me/nickname/reroll', {});
+    check('bare reroll keeps drawing from the stored style pool', rr2.status === 200 &&
+      inPools(rr2.data.nickname, nicknames.PRETTY_PREFIXES, nicknames.PRETTY_SUFFIXES), JSON.stringify(rr2.data));
+    check('bare reroll still preserves equipped=true', rr2.data.user.nicknameEquipped === true);
+    check('reroll always lands on a new name', rr2.data.nickname !== rr.data.nickname);
+    const badStyle = await faye.patch('/api/me', { nicknameStyle: 'sparkly' });
+    check('PATCH /api/me invalid nicknameStyle -> 400', badStyle.status === 400, 'got ' + badStyle.status);
+    const badReroll = await faye.post('/api/me/nickname/reroll', { style: 'sparkly' });
+    check('reroll invalid style -> 400', badReroll.status === 400, 'got ' + badReroll.status);
+    const view = await bob.get('/api/users/' + fayeId);
+    check('other member profile view has no gender key', view.status === 200 && !('gender' in view.data.user),
+      JSON.stringify(Object.keys(view.data.user || {})));
+  });
+  await test('founder gift accepts {style:"epic"}', async () => {
+    const r = await founder.req('PATCH', '/api/admin/users/' + marcus.userId + '/nickname', { style: 'epic' });
+    check('epic-style gift 200', r.status === 200, JSON.stringify(r.data));
+    check('gifted nickname from the epic pools', inPools(r.data.nickname, nicknames.EPIC_PREFIXES, nicknames.EPIC_SUFFIXES), r.data.nickname);
+    const badStyle = await founder.req('PATCH', '/api/admin/users/' + marcus.userId + '/nickname', { style: 'sparkly' });
+    check('gift with invalid style -> 400', badStyle.status === 400, 'got ' + badStyle.status);
+  });
+
   await test('backfill: pre-feature users get a nickname on boot; state survives restart', async () => {
     if (aliceSocket) aliceSocket.disconnect();
     if (bobSocket) bobSocket.disconnect();
@@ -1707,6 +1790,138 @@ async function main() {
     const stats = await founder.get('/api/admin/automod');
     check('motto counter incremented', stats.data.botStats.mottoPosts === postsBefore + 1,
       postsBefore + ' -> ' + stats.data.botStats.mottoPosts);
+  });
+
+  /* ---------- auto patch notes + viewer-local times ---------- */
+  console.log('\n[patch notes + local times]');
+  const latestRelease = releasesLib.RELEASES[0];
+  const releasePosts = async () => {
+    const boot = await ANON.get('/api/bootstrap');
+    const ch = boot.data.channels.find((c) => c.name === 'Patch Notes');
+    check('Patch Notes channel exists', !!ch);
+    const feed = await founder.get('/api/channels/' + ch.id + '/feed');
+    return feed.data.posts.filter((p) => p.author && p.author.username === 'vantahowl_bot');
+  };
+  await test('releases module: newest-first changelog shape', async () => {
+    check('RELEASES is a non-empty array', Array.isArray(releasesLib.RELEASES) && releasesLib.RELEASES.length >= 1);
+    check('latest entry has version/date/notes',
+      typeof latestRelease.version === 'string' && latestRelease.version.length > 0 &&
+      /^\d{4}-\d{2}-\d{2}$/.test(latestRelease.date) &&
+      Array.isArray(latestRelease.notes) && latestRelease.notes.length >= 3 &&
+      latestRelease.notes.every((n) => typeof n === 'string' && n.length > 0),
+      JSON.stringify(latestRelease.version));
+    check('versions are unique',
+      new Set(releasesLib.RELEASES.map((r) => r.version)).size === releasesLib.RELEASES.length);
+  });
+  await test('auto patch notes: first boot posted the release exactly once', async () => {
+    const posts = await releasePosts();
+    check('exactly one bot patch-notes post', posts.length === 1, 'count ' + posts.length);
+    check('post carries the version + date header',
+      posts.length === 1 && posts[0].text.includes('Vantahowl ' + latestRelease.version) &&
+      posts[0].text.includes(latestRelease.date),
+      posts.length ? posts[0].text.slice(0, 60) : 'none');
+    check('post body lists every note as a bullet',
+      posts.length === 1 && latestRelease.notes.every((n) => posts[0].text.includes('• ' + n)));
+  });
+  await test('guardian settings: releasesBot toggle round-trips', async () => {
+    const before = await founder.get('/api/admin/automod');
+    check('releasesBot defaults on', before.data.automod.releasesBot === true,
+      JSON.stringify(before.data.automod.releasesBot));
+    const off = await founder.req('PUT', '/api/admin/automod', { releasesBot: false });
+    check('PUT releasesBot false ok', off.status === 200 && off.data.automod.releasesBot === false,
+      JSON.stringify(off.data));
+    const bad = await founder.req('PUT', '/api/admin/automod', { releasesBot: 'yes' });
+    check('PUT releasesBot non-boolean 400', bad.status === 400, 'got ' + bad.status);
+    const on = await founder.req('PUT', '/api/admin/automod', { releasesBot: true });
+    check('PUT releasesBot back on', on.status === 200 && on.data.automod.releasesBot === true);
+  });
+  await test('auto patch notes: restart does not repost; marker persisted', async () => {
+    for (const s of [aliceSocket, bobSocket, founderSocket]) { try { s && s.disconnect(); } catch (e) {} }
+    await stopServer();
+    const dbFile = path.join(DATA_DIR, 'db.json');
+    const raw = JSON.parse(fs.readFileSync(dbFile, 'utf8'));
+    check('db.meta.lastReleasePosted recorded', !!raw.meta && raw.meta.lastReleasePosted === latestRelease.version,
+      JSON.stringify(raw.meta));
+    await startServer();
+    const posts = await releasePosts();
+    check('still exactly one patch-notes post after restart', posts.length === 1, 'count ' + posts.length);
+  });
+  await test('auto patch notes: releasesBot off marks the release without posting', async () => {
+    await stopServer();
+    const dbFile = path.join(DATA_DIR, 'db.json');
+    const raw = JSON.parse(fs.readFileSync(dbFile, 'utf8'));
+    raw.automod.releasesBot = false;
+    raw.meta = { lastReleasePosted: null }; // pretend a brand-new, unposted release
+    fs.writeFileSync(dbFile, JSON.stringify(raw));
+    await startServer();
+    const posts = await releasePosts();
+    check('nothing new posted while the toggle is off', posts.length === 1, 'count ' + posts.length);
+    const raw2 = JSON.parse(fs.readFileSync(dbFile, 'utf8'));
+    check('marker advanced without posting', !!raw2.meta && raw2.meta.lastReleasePosted === latestRelease.version,
+      JSON.stringify(raw2.meta));
+    /* Restore: toggle back on. The marker already sits at the newest version,
+     * so the next boot must not dump a backlog of stale notes. */
+    await stopServer();
+    const raw3 = JSON.parse(fs.readFileSync(dbFile, 'utf8'));
+    raw3.automod.releasesBot = true;
+    fs.writeFileSync(dbFile, JSON.stringify(raw3));
+    await startServer();
+    const posts2 = await releasePosts();
+    check('re-enabling does not dump stale notes', posts2.length === 1, 'count ' + posts2.length);
+  });
+  await test('local times: gameNight.at round-trips as the exact instant set', async () => {
+    const at = '2026-12-06T02:00:00.000Z'; // Sat Dec 5, 8:00 PM in Chicago
+    const ms = Date.parse(at);
+    const set = await founder.patch('/api/admin/settings', { gameNight: { label: 'Game Night', at } });
+    check('settings PATCH ok', set.status === 200, JSON.stringify(set.data));
+    const got = await founder.get('/api/admin/settings');
+    check('stored gameNight.at is the same instant',
+      !!got.data.settings.gameNight && Date.parse(got.data.settings.gameNight.at) === ms,
+      JSON.stringify(got.data.settings.gameNight));
+    const boot = await ANON.get('/api/bootstrap');
+    check('bootstrap serves the same instant to viewers',
+      !!boot.data.settings.gameNight && Date.parse(boot.data.settings.gameNight.at) === ms);
+  });
+  await test('local times: event at round-trips as the exact instant set', async () => {
+    const at = '2026-12-13T02:00:00.000Z';
+    const ms = Date.parse(at);
+    const created = await founder.post('/api/events', { title: 'TZ Check Night', kind: 'Game Night', at, description: 'timezone test event' });
+    check('event created', created.status === 201, JSON.stringify(created.data));
+    const list = await founder.get('/api/events');
+    const ev = list.data.events.find((e) => e.title === 'TZ Check Night');
+    check('event at is the same instant', !!ev && Date.parse(ev.at) === ms, ev && ev.at);
+    if (ev) await founder.del('/api/events/' + ev.id);
+  });
+  await test('local times: fmtLocal renders one instant per viewer zone', async () => {
+    const src = fs.readFileSync(path.join(ROOT, 'public', 'app.js'), 'utf8');
+    check('fmtLocal helper exists', /function fmtLocal\(ts\)/.test(src));
+    check('fmtLocal asks for the zone name', src.includes("timeZoneName: 'short'"));
+    const m = src.match(/function fmtLocal\(ts\) \{[\s\S]*?\n\}/);
+    check('fmtLocal extractable for a live render test', !!m);
+    if (m) {
+      const fmtLocal = new Function(m[0] + '; return fmtLocal;')();
+      const instant = Date.parse('2026-12-06T02:00:00.000Z'); // 8:00 PM in Chicago
+      const prevTz = process.env.TZ;
+      try {
+        process.env.TZ = 'America/Chicago';
+        const ct = fmtLocal(instant);
+        check('Chicago viewer sees Sat 8:00 PM CST', ct.includes('Sat, Dec 5') && ct.includes('8:00 PM') && ct.includes('CST'), ct);
+        process.env.TZ = 'America/New_York';
+        const et = fmtLocal(instant);
+        check('New York viewer sees Sat 9:00 PM EST', et.includes('Sat, Dec 5') && et.includes('9:00 PM') && et.includes('EST'), et);
+        process.env.TZ = 'Asia/Tokyo';
+        const jt = fmtLocal(instant);
+        check('Tokyo viewer sees Sun 11:00 AM local', jt.includes('Sun, Dec 6') && jt.includes('11:00 AM'), jt);
+      } finally {
+        if (prevTz === undefined) delete process.env.TZ; else process.env.TZ = prevTz;
+      }
+    }
+    check('configured Game Night card renders fmtLocal', src.includes('fmtLocal(target)'));
+    check('sidebar Game Night renders fmtLocal', src.includes('fmtLocal(gn.at)'));
+    check('events render via fmtLocal in both lists', (src.match(/fmtLocal\(e\.at\)/g) || []).length >= 2,
+      String((src.match(/fmtLocal\(e\.at\)/g) || []).length));
+    const html = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
+    check('"shown in your timezone" label present', html.includes('shown in your timezone'));
   });
 
   /* ---------- restart persistence ---------- */

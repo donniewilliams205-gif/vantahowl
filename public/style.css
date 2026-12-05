@@ -115,6 +115,8 @@ body {
 }
 .gn-label { color: var(--gold); font-weight: 800; letter-spacing: 1px; }
 .gn-count { font-size: 26px; font-weight: 800; margin-top: 2px; }
+.gn-time { font-size: 16px; font-weight: 700; margin-top: 2px; }
+.gn-tz { font-size: 11px; color: var(--muted, #9a8f85); letter-spacing: .4px; margin-top: 1px; }
 
 .layout {
   display: grid; grid-template-columns: 220px minmax(0, 1fr) 320px;
@@ -607,6 +609,7 @@ html { scrollbar-color: var(--crimson-dark) #0a0506; }
 .gn-side { border-color: rgba(216, 211, 200, .45); box-shadow: 0 0 14px rgba(216, 211, 200, .14); }
 .gn-side-label { color: var(--gold); font-weight: 800; font-size: 13px; letter-spacing: .4px; }
 .gn-side-count { font-size: 19px; font-weight: 800; margin-top: 2px; }
+.gn-side-time { font-size: 13px; font-weight: 700; margin-top: 2px; }
 .gn-side.on .gn-side-count { color: var(--crimson-bright); }
 .amb-label { color: var(--muted); font-size: 13px; margin-bottom: 4px; }
 .amb-select {
@@ -900,7 +903,7 @@ body[data-tod="night"] .moon { box-shadow: 0 0 110px 40px rgba(255, 205, 92, .38
   background:
     linear-gradient(180deg, rgba(5, 0, 2, .62), rgba(5, 5, 5, .38) 46%, rgba(5, 5, 5, .88) 88%, #050505),
     radial-gradient(720px 340px at 50% 0%, rgba(255, 18, 38, .30), transparent 65%),
-    url("/wolf-banner.jpg?v=forest21") center 18% / cover no-repeat,
+    url("/wolf-banner.jpg?v=forest23") center 18% / cover no-repeat,
     #050505;
 }
 /* gate pillars become gothic ruin stone, cracked and crimson-lit */
@@ -1139,7 +1142,7 @@ footer { font-weight: 600; text-transform: uppercase; letter-spacing: 1.6px; fon
   content: ""; position: absolute; inset: 0; z-index: 0;
   background:
     linear-gradient(100deg, rgba(5, 2, 3, .58), rgba(5, 2, 3, .82) 62%, rgba(5, 2, 3, .92)),
-    url("/wolf-banner.jpg?v=forest21") center 30% / cover no-repeat;
+    url("/wolf-banner.jpg?v=forest23") center 30% / cover no-repeat;
 }
 .channel-banner > * { position: relative; z-index: 1; }
 
@@ -1623,7 +1626,7 @@ body[data-season="summer"] .forest-line .fire-glow { opacity: .9; }
   to { opacity: 1; transform: translateY(0); }
 }
 
-/* ============ Pack Companions (forest21): adoptable virtual pets ============ */
+/* ============ Pack Companions (forest23): adoptable virtual pets ============ */
 .pet-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));

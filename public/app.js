@@ -20,6 +20,16 @@ function esc(s) {
     .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 function fmtTime(ts) { return new Date(ts).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); }
+/* Absolute time in the VIEWER's own timezone, zone name included —
+ * "Sat, Dec 5 · 8:00 PM CST". Game Night is set in Donnie's zone; every
+ * member sees the same instant converted to their local clock so nobody
+ * has to do timezone math (or miss the drop). No timeZone option is passed
+ * on purpose: the browser's own zone IS the viewer's zone. */
+function fmtLocal(ts) {
+  const d = new Date(ts);
+  return d.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' }) + ' · ' +
+    d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', timeZoneName: 'short' });
+}
 /* (7) relative timestamps — "5m ago", full date on hover via title */
 function fmtRel(ts) {
   const s = Math.max(0, Math.floor((Date.now() - ts) / 1000));
@@ -561,6 +571,8 @@ function applySettings() {
     $('#gameNightCard').hidden = false;
     $('#gnLabel').textContent = '🎮 ' + s.gameNight.label;
     const target = new Date(s.gameNight.at).getTime();
+    const gnTimeEl = $('#gnTime');
+    if (gnTimeEl) gnTimeEl.textContent = '🕗 ' + fmtLocal(target);
     const tick = () => {
       const diff = target - Date.now();
       if (diff <= 0) { $('#gnCount').textContent = 'Happening now — howl loud! 🐺'; return; }
@@ -732,7 +744,7 @@ function renderLobbySlot(data) {
   if (data.events && data.events.length) {
     html += '<div class="card"><h3>📅 Coming Up</h3>' + data.events.map((e) =>
       '<div class="event-row"><div><b>' + esc(e.title) + '</b> <span class="muted">· ' + esc(e.kind) + ' · ' +
-      new Date(e.at).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + '</span>' +
+      fmtLocal(e.at) + '</span>' +
       (e.description ? '<br><span class="muted">' + esc(e.description) + '</span>' : '') +
       '<br><span class="tiny muted">' + e.going + ' going</span></div>' +
       (state.me ? '<button class="btn ' + (e.mine ? 'gold' : 'ghost') + ' small" data-rsvp="' + e.id + '">' + (e.mine ? '✓ Going' : 'RSVP') + '</button>' : '') +
@@ -1699,6 +1711,10 @@ function renderNicknameRow() {
   stateEl.textContent = state.me.nicknameEquipped ? '· equipped' : '· not equipped';
   btn.textContent = state.me.nicknameEquipped ? 'Unequip nickname' : 'Equip nickname';
   btn.disabled = !state.me.nickname;
+  const styleSel = $('#peNicknameStyle');
+  if (styleSel) styleSel.value = state.me.nicknameStyle || 'auto';
+  const rerollBtn = $('#peNicknameReroll');
+  if (rerollBtn) rerollBtn.disabled = !state.me.nickname;
 }
 $('#peNicknameToggle').addEventListener('click', async () => {
   if (!state.me || !state.me.nickname) return;
@@ -1707,6 +1723,20 @@ $('#peNicknameToggle').addEventListener('click', async () => {
     state.me = data.user;
     renderNicknameRow();
     toast(state.me.nicknameEquipped ? '🏷️ Nickname equipped: "' + state.me.nickname + '"' : '🏷️ Nickname unequipped');
+    loadPack();
+  } catch (e) { toast(e.message); }
+});
+$('#peNicknameReroll').addEventListener('click', async () => {
+  if (!state.me) return;
+  try {
+    const styleSel = $('#peNicknameStyle');
+    const data = await api('/api/me/nickname/reroll', {
+      method: 'POST',
+      body: styleSel ? { style: styleSel.value } : {},
+    });
+    state.me = data.user;
+    renderNicknameRow();
+    toast('🎲 New pack nickname: "' + data.nickname + '"');
     loadPack();
   } catch (e) { toast(e.message); }
 });
@@ -1803,6 +1833,7 @@ $('#peSave').addEventListener('click', async () => {
           epic: $('#peTagEpic').value, discord: $('#peTagDiscord').value,
         },
         nowPlaying: $('#pePlaying').value, accent: $('#peAccent').value,
+        nicknameStyle: $('#peNicknameStyle').value,
         banner: state.bannerUrl, avatar: state.avatarUrl,
       },
     });
@@ -2602,7 +2633,7 @@ async function renderEventAdmin() {
       const row = document.createElement('div');
       row.className = 'admin-row';
       row.innerHTML = '<span><b>' + esc(e.title) + '</b> <span class="muted">' + esc(e.kind) + ' · ' +
-        new Date(e.at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + ' · ' + e.going + ' going</span></span>';
+        fmtLocal(e.at) + ' · ' + e.going + ' going</span></span>';
       const del = document.createElement('button');
       del.className = 'btn ghost small';
       del.textContent = 'Delete';
@@ -2673,6 +2704,7 @@ async function loadGuardian() {
     $('#amAutoEmotes').checked = !!s.autoApproveEmotes;
     const wb = $('#amWelcomeBot'); if (wb) wb.checked = s.welcomeBot !== false;
     const mb = $('#amMottoBot'); if (mb) mb.checked = s.mottoBot !== false;
+    const rb = $('#amReleasesBot'); if (rb) rb.checked = s.releasesBot !== false;
     const act = $('#botActivity');
     if (act && data.botStats) {
       act.textContent = '🤖 Bot activity: ' + (data.botStats.welcomes || 0) + ' welcomes sent · ' +
@@ -2693,6 +2725,7 @@ $('#guardianSave').addEventListener('click', async () => {
         autoApproveEmotes: $('#amAutoEmotes').checked,
         welcomeBot: $('#amWelcomeBot') ? $('#amWelcomeBot').checked : true,
         mottoBot: $('#amMottoBot') ? $('#amMottoBot').checked : true,
+        releasesBot: $('#amReleasesBot') ? $('#amReleasesBot').checked : true,
       },
     });
     toast('Pack Guardian settings saved 🛡️');
@@ -2855,7 +2888,10 @@ $('#signupForm').addEventListener('submit', async (ev) => {
   try {
     const data = await api('/api/signup', {
       method: 'POST',
-      body: { username: $('#suUser').value, displayName: $('#suDisplay').value, password: $('#suPass').value, dob: $('#suDob').value },
+      body: {
+        username: $('#suUser').value, displayName: $('#suDisplay').value, password: $('#suPass').value, dob: $('#suDob').value,
+        gender: $('#suGender').value || null, nicknameStyle: $('#suNickStyle').value || 'auto',
+      },
     });
     if (data.user.role === 'founder') toast('👑 Founder claimed! +25 Howl Coins');
     afterAuth(data);
@@ -2929,11 +2965,18 @@ function nextGameNight() {
   target.setDate(target.getDate() + add);
   return { at: target.getTime() - offset, on: false };
 }
+let gnSideShownAt = 0;
 function tickGnSide() {
   const el = $('#gnSideCount');
   if (!el) return;
   const gn = nextGameNight();
   const box = $('#gnSide');
+  /* The same Saturday 8 PM CT instant, shown on the viewer's own clock. */
+  const timeEl = $('#gnSideTime');
+  if (timeEl && gn.at && gn.at !== gnSideShownAt) {
+    gnSideShownAt = gn.at;
+    timeEl.textContent = '🕗 ' + fmtLocal(gn.at);
+  }
   if (gn.on) { el.textContent = '🔴 ON NOW — join the pack!'; if (box) box.classList.add('on'); return; }
   if (box) box.classList.remove('on');
   const diff = gn.at - Date.now();

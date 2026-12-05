@@ -23,6 +23,7 @@ const emotesLib = require('./lib/emotes');
 const automod = require('./lib/automod');
 const mottoLib = require('./lib/motto');
 const petsLib = require('./lib/pets');
+const releasesLib = require('./lib/releases');
 
 /* ---------------- config ---------------- */
 const PORT = process.env.PORT || 3000;
@@ -145,8 +146,27 @@ function takenNicknames(exceptId) {
   }
   return taken;
 }
+/* Nickname styles: a member's explicit style choice always wins. On
+ * 'auto', the pool follows the gender they stated at signup — female
+ * members get a pretty name, male members an epic one, and anyone who
+ * didn't say (or picked 'other') gets the classic pack pool. Gender is
+ * private: it only steers this pick and is never sent to clients. */
+const NICKNAME_STYLES = ['auto', 'pretty', 'epic', 'classic'];
+const GENDERS = ['female', 'male', 'other'];
+function resolveNicknamePool(user) {
+  const style = (user && user.nicknameStyle) || 'auto';
+  if (style === 'pretty' || style === 'epic' || style === 'classic') return style;
+  if (user && user.gender === 'female') return 'pretty';
+  if (user && user.gender === 'male') return 'epic';
+  return 'classic';
+}
+function generateForStyle(pool, taken) {
+  if (pool === 'pretty') return nicknames.generatePrettyNickname(taken);
+  if (pool === 'epic') return nicknames.generateEpicNickname(taken);
+  return nicknames.generateNickname(taken);
+}
 function assignNickname(user) {
-  user.nickname = nicknames.generateNickname(takenNicknames(user.id));
+  user.nickname = generateForStyle(resolveNicknamePool(user), takenNicknames(user.id));
   if (typeof user.nicknameEquipped !== 'boolean') user.nicknameEquipped = false;
   return user.nickname;
 }
@@ -269,6 +289,10 @@ function publicUser(u, viewer) {
     base.streakBest = u.streak ? u.streak.best : 0;
     base.howls = u.howls ? { total: u.howls.total, streak: u.howls.streak } : { total: 0, streak: 0 };
     base.kudosLeft = game.kudosLeft(u);
+    /* Own nickname style choice (drives the profile editor). NOTE: the
+     * member's gender is deliberately never exposed here — not even to
+     * the owner through this serializer; it stays a server-side field. */
+    base.nicknameStyle = u.nicknameStyle || 'auto';
   }
   return base;
 }
@@ -463,6 +487,52 @@ function botAnnounceMotto(text) {
     store.saveSoon();
   }
 }
+/** Persist a bot POST in a feed channel (📰 Patch Notes is a post feed, not
+ * a chat). Mirrors the post-create handler's stored shape exactly. Posts are
+ * served via REST feeds — the create handler emits no socket event — so
+ * persisting is the whole job. Returns the post. */
+function botPost(channel, text) {
+  const bot = getBotUser();
+  if (!bot || !channel) return null;
+  const post = {
+    id: uid('post_'), channelId: channel.id, authorId: bot.id,
+    text, image: null, youtubeId: null, createdAt: Date.now(), reactions: {}, gifts: [],
+  };
+  db.posts.push(post);
+  store.saveSoon();
+  return post;
+}
+function patchNotesChannel() {
+  return db.channels.find((c) => c.name === 'Patch Notes') || null;
+}
+/* Auto Patch Notes: on boot, the bot posts every release in lib/releases.js
+ * that hasn't been posted yet (oldest first) into 📰 Patch Notes, then
+ * records the newest version in db.meta.lastReleasePosted so plain restarts
+ * stay silent. When the releasesBot toggle is off we still advance the
+ * marker — WITHOUT posting — so re-enabling it later doesn't dump a backlog
+ * of stale notes. Fully wrapped: a patch-post failure must never break boot. */
+(function postReleaseNotes() {
+  try {
+    if (!db.meta || typeof db.meta !== 'object') db.meta = { lastReleasePosted: null };
+    const all = releasesLib.RELEASES || [];
+    if (!all.length) return;
+    const newest = all[0].version;
+    if (db.meta.lastReleasePosted === newest) return;
+    const idx = all.findIndex((r) => r.version === db.meta.lastReleasePosted);
+    const pending = idx === -1 ? all.slice() : all.slice(0, idx);
+    if (automodSettings().releasesBot) {
+      const channel = patchNotesChannel();
+      if (channel && getBotUser()) {
+        for (const rel of pending.slice().reverse()) { // oldest first
+          botPost(channel, '📰 Vantahowl ' + rel.version + ' — ' + rel.date + '\n\n' +
+            rel.notes.map((n) => '• ' + n).join('\n'));
+        }
+      }
+    }
+    db.meta.lastReleasePosted = newest;
+    store.save();
+  } catch (e) { console.error('patch notes bot failed', e); }
+})();
 
 /* ---------------- Pack Guardian (built-in AI Mod) ----------------
  * lib/automod.js scores content; these helpers enforce it. Flag mode:
@@ -845,6 +915,22 @@ app.post('/api/signup', async (req, res) => {
   const age = ageFromDob(dob);
   if (age === null) return res.status(400).json({ error: 'Enter a valid date of birth.' });
   if (age < 13) return res.status(400).json({ error: 'You must be at least 13 to join Vantahowl.' });
+  /* Optional "I am" + nickname style picks. Both steer which nickname
+   * pool the welcome name is drawn from; gender stays private. */
+  let gender = null;
+  if (req.body.gender !== undefined && req.body.gender !== null && req.body.gender !== '') {
+    if (!GENDERS.includes(req.body.gender)) {
+      return res.status(400).json({ error: 'Please pick one of the listed options for "I am", or leave it as prefer not to say.' });
+    }
+    gender = req.body.gender;
+  }
+  let nicknameStyle = 'auto';
+  if (req.body.nicknameStyle !== undefined && req.body.nicknameStyle !== null && req.body.nicknameStyle !== '') {
+    if (!NICKNAME_STYLES.includes(req.body.nicknameStyle)) {
+      return res.status(400).json({ error: 'Nickname style must be one of the listed options.' });
+    }
+    nicknameStyle = req.body.nicknameStyle;
+  }
   if (findUserByName(username)) return res.status(409).json({ error: 'That username is taken.' });
   const isFounder = username.toLowerCase() === FOUNDER_USERNAME;
   if (!db.settings.signupsOpen && !isFounder) {
@@ -856,8 +942,9 @@ app.post('/api/signup', async (req, res) => {
     role: isFounder ? 'founder' : 'member', banned: false, createdAt: Date.now(),
     coins: 0, points: 0, badges: [], statusLine: '', accent: '#E1062C',
     vibe: null, lastSpinDate: null, sprintBest: null, loginFails: 0, lockedUntil: 0,
+    gender, nicknameStyle,
   });
-  user.nickname = nicknames.generateNickname(takenNicknames(null));
+  user.nickname = generateForStyle(resolveNicknamePool(user), takenNicknames(null));
   user.nicknameEquipped = false;
   db.users.push(user);
   game.awardCoins(store, user, 25, 'welcome');
@@ -975,6 +1062,17 @@ app.patch('/api/me', requireAuth, (req, res) => {
   if (typeof req.body.location === 'string') u.location = cleanText(req.body.location, 60);
   if (typeof req.body.favoriteGame === 'string') u.favoriteGame = cleanText(req.body.favoriteGame, 80);
   if (typeof req.body.nicknameEquipped === 'boolean') u.nicknameEquipped = req.body.nicknameEquipped;
+  if ('nicknameStyle' in req.body) {
+    if (typeof req.body.nicknameStyle === 'string' && NICKNAME_STYLES.includes(req.body.nicknameStyle)) {
+      u.nicknameStyle = req.body.nicknameStyle;
+    } else return res.status(400).json({ error: 'Nickname style must be auto, pretty, epic or classic.' });
+  }
+  if ('gender' in req.body) {
+    /* Private field: steers the 'auto' nickname pool only. null/'' clears it. */
+    if (req.body.gender === null || req.body.gender === '') u.gender = null;
+    else if (typeof req.body.gender === 'string' && GENDERS.includes(req.body.gender)) u.gender = req.body.gender;
+    else return res.status(400).json({ error: 'Gender must be female, male, other, or cleared.' });
+  }
   if (typeof req.body.accent === 'string' && /^#[0-9a-fA-F]{6}$/.test(req.body.accent)) u.accent = req.body.accent;
   if ('platform' in req.body) {
     if (typeof req.body.platform === 'string' && game.PLATFORMS.includes(req.body.platform)) {
@@ -1028,6 +1126,28 @@ app.patch('/api/me', requireAuth, (req, res) => {
   }
   store.save();
   res.json({ user: publicUser(u, u) });
+});
+
+/* Reroll my pack nickname. Body may carry { style } — an explicit style
+ * ('auto'|'pretty'|'epic'|'classic') that both drives this draw and is
+ * stored as the member's choice so it sticks. Without it, the member's
+ * stored style/gender resolution decides the pool. The equipped state
+ * is preserved — rerolling never strips a worn nickname off. The
+ * current name is kept in the taken set, so a reroll always lands on a
+ * genuinely new name. */
+app.post('/api/me/nickname/reroll', requireAuth, (req, res) => {
+  const u = req.user;
+  game.ensureUserShape(u);
+  const b = req.body || {};
+  if (b.style !== undefined && b.style !== null && b.style !== '') {
+    if (typeof b.style !== 'string' || !NICKNAME_STYLES.includes(b.style)) {
+      return res.status(400).json({ error: 'Nickname style must be auto, pretty, epic or classic.' });
+    }
+    u.nicknameStyle = b.style;
+  }
+  u.nickname = generateForStyle(resolveNicknamePool(u), takenNicknames(null));
+  store.save();
+  res.json({ user: publicUser(u, u), nickname: u.nickname });
 });
 
 /* ---------------- uploads ---------------- */
@@ -2119,7 +2239,7 @@ app.get('/api/admin/automod', requireAuth, requireFounder, (req, res) => {
 
 app.put('/api/admin/automod', requireAuth, requireFounder, (req, res) => {
   const b = req.body || {};
-  const boolKeys = ['enabled', 'profanity', 'linkGuard', 'floodGuard', 'autoApproveEmotes', 'welcomeBot', 'mottoBot'];
+  const boolKeys = ['enabled', 'profanity', 'linkGuard', 'floodGuard', 'autoApproveEmotes', 'welcomeBot', 'mottoBot', 'releasesBot'];
   for (const k of boolKeys) {
     if (k in b && typeof b[k] !== 'boolean') {
       return res.status(400).json({ error: 'Setting "' + k + '" must be true or false.' });
@@ -2297,10 +2417,12 @@ app.patch('/api/admin/users/:id/ban', requireAuth, requireFounder, (req, res) =>
   res.json({ user: publicUser(target, req.user), banned: target.banned });
 });
 
-/* Founder: gift a member a new pack nickname — a random pretty one
- * ({pretty:true} or empty body) or an exact custom name ({nickname}).
- * The new name is auto-equipped so it shows right away; the member can
- * unequip it from their profile, and they get a notification either way. */
+/* Founder: gift a member a new pack nickname — a random name from a
+ * style pool ({style:'pretty'|'epic'|'classic'}, or the original
+ * {pretty:true} / empty body for pretty) or an exact custom name
+ * ({nickname}). The new name is auto-equipped so it shows right away;
+ * the member can unequip it from their profile, and they get a
+ * notification either way. */
 app.patch('/api/admin/users/:id/nickname', requireAuth, requireFounder, (req, res) => {
   const target = findUser(req.params.id);
   if (!target) return res.status(404).json({ error: 'Member not found.' });
@@ -2314,6 +2436,11 @@ app.patch('/api/admin/users/:id/nickname', requireAuth, requireFounder, (req, re
     }
     const clash = db.users.some((x) => x.id !== target.id && x.nickname && x.nickname.toLowerCase() === name.toLowerCase());
     if (clash) return res.status(400).json({ error: 'That nickname is already taken.' });
+  } else if (b.style !== undefined && b.style !== null && b.style !== '') {
+    if (!['pretty', 'epic', 'classic'].includes(b.style)) {
+      return res.status(400).json({ error: 'Style must be pretty, epic or classic.' });
+    }
+    name = generateForStyle(b.style, takenNicknames(target.id));
   } else {
     name = nicknames.generatePrettyNickname(takenNicknames(target.id));
   }
