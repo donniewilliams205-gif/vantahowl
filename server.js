@@ -29,6 +29,7 @@ const PORT = process.env.PORT || 3000;
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const UPLOAD_DIR = path.join(DATA_DIR, 'uploads');
 const FOUNDER_USERNAME = (process.env.FOUNDER_USERNAME || 'bludhound420').toLowerCase();
+const BOT_USERNAME = 'vantahowl_bot';
 const JWT_SECRET = process.env.JWT_SECRET || 'vantahowl-dev-secret-change-me';
 const IS_PROD = process.env.NODE_ENV === 'production';
 const SESSION_COOKIE = 'vh_session';
@@ -107,11 +108,22 @@ if (!db.motto || typeof db.motto !== 'object') {
   if (!Array.isArray(db.motto.used)) db.motto.used = [];
 }
 
+/* Vantahowl Bot activity counters (welcomes sent, motto posts). */
+if (!db.botStats || typeof db.botStats !== 'object') db.botStats = { welcomes: 0, mottoPosts: 0 };
+if (typeof db.botStats.welcomes !== 'number') db.botStats.welcomes = 0;
+if (typeof db.botStats.mottoPosts !== 'number') db.botStats.mottoPosts = 0;
+
 /** Roll (once per dayKey) and return the public Daily Pack Motto payload. */
 function ensureMotto() {
   const before = JSON.stringify(db.motto);
   const picked = mottoLib.pickMotto(db.motto, dayKey());
-  if (JSON.stringify(db.motto) !== before) store.saveSoon();
+  if (JSON.stringify(db.motto) !== before) {
+    store.saveSoon();
+    /* A brand-new day just rolled (state changed) — the bot announces the
+     * motto in The Lobby. Same-day reads never re-roll, so a restart can
+     * never double-post. A bot hiccup must never break the motto itself. */
+    try { botAnnounceMotto(picked.text); } catch (e) { console.error('motto bot failed', e); }
+  }
   return {
     text: picked.text,
     date: db.motto.date,
@@ -141,6 +153,7 @@ function assignNickname(user) {
 (function backfillNicknames() {
   let changed = false;
   for (const u of db.users) {
+    if (u.role === 'bot') continue; // the bot wears no pack nickname
     if (typeof u.nicknameEquipped !== 'boolean') { u.nicknameEquipped = false; changed = true; }
     if (!u.nickname) { assignNickname(u); changed = true; }
   }
@@ -149,6 +162,26 @@ function assignNickname(user) {
 
 /* Official built-in emotes: seeded approved on boot, no approval needed. */
 if (emotesLib.seedBuiltinEmotes(db, uid)) store.save();
+
+/* ---------------- Vantahowl Bot account ----------------
+ * A system user (role 'bot') that welcomes new members and posts the
+ * daily motto. Seeded once, idempotent. Its password hash is random
+ * garbage (not a bcrypt hash of anything), and /api/login refuses bot
+ * accounts outright — it can never be logged into. */
+(function seedBotUser() {
+  if (db.users.some((u) => u.username === BOT_USERNAME)) return;
+  const bot = game.ensureUserShape({
+    id: uid('user_'), username: BOT_USERNAME, displayName: 'Vantahowl Bot',
+    passwordHash: crypto.randomBytes(32).toString('hex'),
+    dob: '2000-01-01', role: 'bot', banned: false, createdAt: Date.now(),
+    coins: 0, points: 0, badges: [], statusLine: '🤖 Beep boop — I keep the den cozy.',
+    accent: '#7C5CFF', vibe: null, lastSpinDate: null, sprintBest: null,
+    loginFails: 0, lockedUntil: 0,
+  });
+  db.users.push(bot);
+  store.save();
+})();
+function getBotUser() { return findUserByName(BOT_USERNAME); }
 
 /* ---------------- helpers ---------------- */
 function securityLog(event, detail) {
@@ -201,6 +234,7 @@ function publicUser(u, viewer) {
   const rank = game.rankFor(u.points);
   const base = {
     id: u.id, username: u.username, displayName: u.displayName, role: u.role,
+    bot: u.role === 'bot',
     pet: petBadge(u),
     // Pack nickname: visible to others only while equipped; the owner always sees their own.
     nickname: u.nickname && (u.nicknameEquipped || (viewer && viewer.id === u.id)) ? u.nickname : null,
@@ -270,7 +304,7 @@ const SYSTEM_AUTHOR = {
   avatar: '', bio: '', pronouns: '', location: '', favoriteGame: '', platform: '',
   links: { kick: '', youtube: '', twitch: '', instagram: '', tiktok: '', x: '' },
   gamertags: { steam: '', xbox: '', psn: '', nintendo: '', epic: '', discord: '' },
-  pet: null,
+  pet: null, bot: false,
 };
 function authorFor(authorId, viewer) {
   if (authorId === 'system') return SYSTEM_AUTHOR;
@@ -308,9 +342,17 @@ function serializePost(p, viewer) {
  * pushed to the recipient's personal socket room ('user:<id>', the same
  * room DM alerts use); the REST endpoints below are the source of truth. */
 function serializeNotification(n, viewer) {
+  /* Deep-link support: when refId points at a post, also hand the client
+   * the post's channel so a click can jump straight to it. Null-safe for
+   * older notifications whose refs no longer resolve. */
+  let refChannelId = null;
+  if (n.refId) {
+    const post = findPost(n.refId);
+    if (post) refChannelId = post.channelId;
+  }
   return {
     id: n.id, type: n.type, text: n.text, createdAt: n.createdAt, read: !!n.read,
-    refId: n.refId || null,
+    refId: n.refId || null, refChannelId,
     from: n.fromId ? publicUser(findUser(n.fromId), viewer) : null,
   };
 }
@@ -355,6 +397,70 @@ function notifyMentions(text, actor, refId, where) {
     notifyUser(u.id, 'mention',
       actor.displayName + ' mentioned you in ' + where + ': "' + String(text).slice(0, 80) + '"',
       actor.id, refId || null);
+  }
+}
+
+/* ---------------- Vantahowl Bot jobs ----------------
+ * The bot speaks by writing straight into the stores (chat messages /
+ * DMs) and emitting the same socket events a human send would. It never
+ * goes through guardian checks, rewards or trivia — it is the house. */
+function lobbyChannel() {
+  return db.channels.find((c) => c.name === 'The Lobby') || db.channels[0] || null;
+}
+/** Persist a bot chat message in a channel + broadcast it. Returns the message. */
+function botSay(channel, text) {
+  const bot = getBotUser();
+  if (!bot || !channel) return null;
+  const msg = { id: uid('msg_'), authorId: bot.id, text, createdAt: Date.now() };
+  if (!db.messages[channel.id]) db.messages[channel.id] = [];
+  db.messages[channel.id].push(msg);
+  if (db.messages[channel.id].length > 1000) {
+    db.messages[channel.id].splice(0, db.messages[channel.id].length - 1000);
+  }
+  io.to('chan:' + channel.id).emit('chat:message', {
+    channelId: channel.id,
+    message: { id: msg.id, text: msg.text, createdAt: msg.createdAt, author: publicUser(bot, bot) },
+  });
+  store.saveSoon();
+  return msg;
+}
+/** Welcome a freshly signed-up member: a DM from the bot + a Lobby shout. */
+function botWelcome(user) {
+  if (!automodSettings().welcomeBot) return;
+  const bot = getBotUser();
+  if (!bot) return;
+  /* Skip the very first account (the Founder bootstrap signup) — there was
+   * no pack to welcome them into yet. */
+  if (db.users.filter((u) => u.role !== 'bot').length <= 1) return;
+  const nick = user.nickname
+    ? ' Your pack nickname is "' + user.nickname + '" — equip it from your profile whenever you like.'
+    : '';
+  const dmText = '🐺 Welcome to Vantahowl, ' + user.displayName + '! I\'m the Vantahowl Bot — I keep the den cozy while the pack sleeps.' + nick +
+    '\n\nQuick pointers:\n👋 Say hi in The Lobby\n🐾 Pick a companion in 🐾 Pets\n🎨 Fill out your profile so the pack can find you\n🎮 Game Night is Saturdays 8 PM CT — pull up!\n\nHowl loud, be kind. 🤖';
+  const dm = { id: uid('dm_'), fromId: bot.id, toId: user.id, text: dmText, createdAt: Date.now(), read: false };
+  db.dms.push(dm);
+  if (db.dms.length > 10000) db.dms.splice(0, db.dms.length - 10000);
+  io.to('user:' + user.id).emit('dm:new', {
+    from: publicUser(bot, user),
+    message: { id: dm.id, text: dm.text, createdAt: dm.createdAt, mine: false },
+  });
+  /* No bell notification for the welcome DM — the DM badge is the alert,
+   * and a brand-new member's bell starts clean. */
+  const lobby = lobbyChannel();
+  if (lobby) {
+    botSay(lobby, '🐺 Welcome to the pack, @' + user.username + '! Say hi, grab a companion in 🐾 Pets, and check the motto up top.');
+  }
+  db.botStats.welcomes = (db.botStats.welcomes || 0) + 1;
+  store.saveSoon();
+}
+/** Announce a freshly rolled daily motto in The Lobby. */
+function botAnnounceMotto(text) {
+  if (!automodSettings().mottoBot) return;
+  const lobby = lobbyChannel();
+  if (!lobby) return;
+  if (botSay(lobby, '🌅 Today\'s Pack Motto: "' + text + '"')) {
+    db.botStats.mottoPosts = (db.botStats.mottoPosts || 0) + 1;
+    store.saveSoon();
   }
 }
 
@@ -425,6 +531,51 @@ function guardianFlag(kind, refId, author, text, result) {
     author.id, item.id);
   return item;
 }
+/** Extra analyze() opts fed by the server: a brand-new account (< 1 hour)
+ * posting a non-trusted link earns the new-account caution signal. */
+function guardianOptsFor(user, text, extra) {
+  const opts = Object.assign({}, extra || {});
+  if (user && user.createdAt && Date.now() - user.createdAt < 60 * 60 * 1000 &&
+      automod.hasUntrustedLink(text)) {
+    opts.newAccountLink = true;
+  }
+  return opts;
+}
+
+/* Duplicate-spam tracking (posts + chat): per-user recent normalized
+ * texts, in-memory only, pruned to a 10-minute window. Duplicates FLAG
+ * only — they never hard-block, even in strict mode, because a repeated
+ * message is annoying, not dangerous; a mod decides in the queue. */
+const dupTracker = new Map(); // userId -> [{ norm, channelId, at }]
+const DUP_WINDOW_MS = 10 * 60 * 1000;
+function noteDuplicate(userId, text, channelId) {
+  const norm = String(text || '').toLowerCase().replace(/\s+/g, ' ').trim();
+  if (!norm) return [];
+  const now = Date.now();
+  const recent = (dupTracker.get(userId) || []).filter((e) => now - e.at < DUP_WINDOW_MS);
+  recent.push({ norm, channelId: channelId || null, at: now });
+  dupTracker.set(userId, recent.slice(-30));
+  const same = recent.filter((e) => e.norm === norm);
+  const reasons = [];
+  if (same.length >= 3) reasons.push('Duplicate spam');
+  if (new Set(same.map((e) => e.channelId)).size >= 2) reasons.push('Cross-channel spam');
+  return reasons;
+}
+/** guardianFlag with duplicate-spam reasons merged into a single item. */
+function guardianFlagWithDup(kind, refId, author, text, result, dupReasons) {
+  if (!dupReasons || !dupReasons.length) return guardianFlag(kind, refId, author, text, result);
+  if (result && result.action !== 'ok') {
+    result.reasons = Array.from(new Set([].concat(result.reasons || [], dupReasons)));
+    return guardianFlag(kind, refId, author, text, result);
+  }
+  /* Flag-only synthetic result at the flag threshold — duplicates never
+   * hard-block (see noteDuplicate). */
+  const s = automodSettings();
+  return guardianFlag(kind, refId, author, text, {
+    score: s.flagThreshold, action: 'flag', reasons: dupReasons.slice(),
+  });
+}
+
 /** Delete the content behind a native queue item (post/comment/chat). */
 function deleteQueuedContent(item) {
   if (item.kind === 'post') {
@@ -539,7 +690,7 @@ function upcomingEvents(viewer, limit) {
 function packMvp(viewer) {
   const wk = weekKey();
   const top = db.users
-    .filter((u) => !u.banned && u.role !== 'founder' && u.weekly && u.weekly.key === wk && u.weekly.points > 0)
+    .filter((u) => !u.banned && u.role !== 'founder' && u.role !== 'bot' && u.weekly && u.weekly.key === wk && u.weekly.points > 0)
     .sort((a, b) => b.weekly.points - a.weekly.points)[0];
   return top ? { user: publicUser(top, viewer), weeklyPoints: top.weekly.points, weekKey: wk } : null;
 }
@@ -676,6 +827,9 @@ app.get('/api/bootstrap', optionalAuth, (req, res) => {
     live: liveState(),
     motto: ensureMotto(),
     dmUnread: req.user && !req.user.banned ? dmUnreadCount(req.user) : 0,
+    /* Presence: distinct members with a live socket (the bot never
+     * connects, so it is never counted). */
+    onlineCount: onlineCounts.size,
   });
 });
 
@@ -711,6 +865,9 @@ app.post('/api/signup', async (req, res) => {
   game.checkBadges(user);
   store.save();
   securityLog('signup', username + (isFounder ? ' (FOUNDER)' : ''));
+  /* The Vantahowl Bot greets the new member (DM + Lobby shout). Guarded:
+   * a bot hiccup must never fail a signup. */
+  try { botWelcome(user); } catch (e) { console.error('bot welcome failed', e); }
   const csrf = issueSession(res, user);
   res.status(201).json({ user: publicUser(user, user), csrfToken: csrf, streak });
 });
@@ -721,6 +878,12 @@ app.post('/api/login', async (req, res) => {
   const user = findUserByName(username);
   if (!user) {
     securityLog('login_fail', 'unknown user ' + username);
+    return res.status(401).json({ error: 'Wrong username or password.' });
+  }
+  if (user.role === 'bot') {
+    /* The bot account is a system identity — it can never log in, no
+     * matter what password is tried. Same generic error as a bad login. */
+    securityLog('login_fail', 'bot account login attempt ' + username);
     return res.status(401).json({ error: 'Wrong username or password.' });
   }
   if (user.lockedUntil && user.lockedUntil > Date.now()) {
@@ -778,12 +941,17 @@ app.get('/api/notifications', requireAuth, (req, res) => {
 });
 
 app.post('/api/notifications/read', requireAuth, (req, res) => {
+  /* With { id } in the body, marks just that one notification (deep-link
+   * clicks); without it, marks everything read (the bell's old behavior). */
+  const onlyId = req.body && typeof req.body.id === 'string' ? req.body.id : null;
   let changed = false;
   for (const n of db.notifications || []) {
-    if (n.userId === req.user.id && !n.read) { n.read = true; changed = true; }
+    if (n.userId !== req.user.id || n.read) continue;
+    if (onlyId && n.id !== onlyId) continue;
+    n.read = true; changed = true;
   }
   if (changed) store.save();
-  res.json({ ok: true, unreadCount: 0 });
+  res.json({ ok: true, unreadCount: unreadNotifCount(req.user) });
 });
 
 /* ---------------- bookmarks ---------------- */
@@ -923,7 +1091,7 @@ app.post('/api/channels/:id/posts', requireAuth, (req, res) => {
   const channel = findChannel(req.params.id);
   if (!channel || !canSeeChannel(channel, req.user)) return res.status(404).json({ error: 'Channel not found.' });
   let text = cleanText(req.body.text, 2000);
-  const guardian = guardianCheck(text); // check the RAW text, before masking
+  const guardian = guardianCheck(text, guardianOptsFor(req.user, text)); // check the RAW text, before masking
   if (guardianBlockedHttp(req, res, guardian)) return;
   if (db.settings.profanityMask) text = maskProfanity(text);
   const yt = youtubeId(req.body.youtube || '');
@@ -942,7 +1110,8 @@ app.post('/api/channels/:id/posts', requireAuth, (req, res) => {
   grantPetXp(req.user, petsLib.POST_XP);
   const { badges } = reward(store, req.user, { coins: 5, points: 10, reason: 'post', metric: 'posts' });
   store.save();
-  guardianFlag('post', post.id, req.user, post.text, guardian);
+  const dupReasons = noteDuplicate(req.user.id, text, post.channelId);
+  guardianFlagWithDup('post', post.id, req.user, post.text, guardian, dupReasons);
   notifyMentions(post.text, req.user, post.id, 'a post in ' + channel.name);
   const out = serializePost(post, req.user);
   out.newBadges = badges;
@@ -968,7 +1137,7 @@ app.post('/api/posts/:id/comments', requireAuth, (req, res) => {
   if (!post) return res.status(404).json({ error: 'Post not found.' });
   let text = cleanText(req.body.text, 600);
   if (!text) return res.status(400).json({ error: 'Comment is empty.' });
-  const guardian = guardianCheck(text); // check the RAW text, before masking
+  const guardian = guardianCheck(text, guardianOptsFor(req.user, text)); // check the RAW text, before masking
   if (guardianBlockedHttp(req, res, guardian)) return;
   if (db.settings.profanityMask) text = maskProfanity(text);
   const comment = { id: uid('com_'), postId: post.id, authorId: req.user.id, text, createdAt: Date.now() };
@@ -977,6 +1146,12 @@ app.post('/api/posts/:id/comments', requireAuth, (req, res) => {
   const { badges } = reward(store, req.user, { coins: 2, points: 4, reason: 'comment', metric: 'comments' });
   store.save();
   guardianFlag('comment', comment.id, req.user, comment.text, guardian);
+  /* Bell for the post's author — comments finally notify (known gap). */
+  if (post.authorId !== req.user.id) {
+    notifyUser(post.authorId, 'comment',
+      req.user.displayName + ' commented on your post: "' + comment.text.slice(0, 80) + '"',
+      req.user.id, post.id);
+  }
   notifyMentions(comment.text, req.user, post.id, 'a comment');
   res.status(201).json({
     comment: { id: comment.id, text: comment.text, createdAt: comment.createdAt, author: publicUser(req.user, req.user) },
@@ -1083,7 +1258,7 @@ app.post('/api/pets/interact', requireAuth, (req, res) => {
 
 app.get('/api/pets/leaderboard', requireAuth, (req, res) => {
   const top = db.users
-    .filter((u) => !u.banned && u.pet && petsLib.petById(u.pet.typeId))
+    .filter((u) => !u.banned && u.role !== 'bot' && u.pet && petsLib.petById(u.pet.typeId))
     .sort((a, b) => (b.pet.xp || 0) - (a.pet.xp || 0))
     .slice(0, 10)
     .map((u) => {
@@ -1263,7 +1438,7 @@ app.get('/api/arcade/leaderboard', optionalAuth, (req, res) => {
 app.get('/api/leaderboard', optionalAuth, (req, res) => {
   const wk = weekKey();
   const top = db.users
-    .filter((u) => !u.banned)
+    .filter((u) => !u.banned && u.role !== 'bot')
     .map((u) => ({ user: publicUser(u, req.user), weeklyPoints: u.weekly && u.weekly.key === wk ? u.weekly.points : 0, points: u.points }))
     .sort((a, b) => b.weeklyPoints - a.weeklyPoints || b.points - a.points)
     .slice(0, 20);
@@ -1272,10 +1447,11 @@ app.get('/api/leaderboard', optionalAuth, (req, res) => {
 
 app.get('/api/members', optionalAuth, (req, res) => {
   const members = db.users
-    .filter((u) => !u.banned)
+    .filter((u) => !u.banned && u.role !== 'bot')
     .sort((a, b) => a.createdAt - b.createdAt)
     .map((u) => ({ ...publicUser(u, req.user), online: onlineCounts.has(u.id) }));
-  res.json({ members });
+  /* The bot never connects, so it is never in the online count. */
+  res.json({ members, onlineCount: onlineCounts.size });
 });
 
 /* Global search: members, posts and channels in one call. */
@@ -1294,7 +1470,7 @@ app.get('/api/search', optionalAuth, (req, res) => {
       return s;
     });
   const members = db.users
-    .filter((u) => !u.banned && (u.username.toLowerCase().includes(q) || u.displayName.toLowerCase().includes(q)))
+    .filter((u) => !u.banned && u.role !== 'bot' && (u.username.toLowerCase().includes(q) || u.displayName.toLowerCase().includes(q)))
     .slice(0, 8)
     .map((u) => publicUser(u, viewer));
   const channels = db.channels
@@ -1935,12 +2111,15 @@ app.patch('/api/admin/settings', requireAuth, requireFounder, (req, res) => {
 
 /* ---------------- Pack Guardian: settings + mod queue ---------------- */
 app.get('/api/admin/automod', requireAuth, requireFounder, (req, res) => {
-  res.json({ automod: automodSettings(), wordlistSize: automod.PROFANITY.length });
+  res.json({
+    automod: automodSettings(), wordlistSize: automod.PROFANITY.length,
+    botStats: db.botStats || { welcomes: 0, mottoPosts: 0 },
+  });
 });
 
 app.put('/api/admin/automod', requireAuth, requireFounder, (req, res) => {
   const b = req.body || {};
-  const boolKeys = ['enabled', 'profanity', 'linkGuard', 'floodGuard', 'autoApproveEmotes'];
+  const boolKeys = ['enabled', 'profanity', 'linkGuard', 'floodGuard', 'autoApproveEmotes', 'welcomeBot', 'mottoBot'];
   for (const k of boolKeys) {
     if (k in b && typeof b[k] !== 'boolean') {
       return res.status(400).json({ error: 'Setting "' + k + '" must be true or false.' });
@@ -2259,7 +2438,7 @@ io.on('connection', (socket) => {
     /* Pack Guardian: score the RAW text; >6 sends in 5s feeds a flood signal. */
     while (chatBurst.length && now - chatBurst[0] > 5000) chatBurst.shift();
     chatBurst.push(now);
-    const guardian = guardianCheck(text, { flood: chatBurst.length > 6 });
+    const guardian = guardianCheck(text, guardianOptsFor(user, text, { flood: chatBurst.length > 6 }));
     const gSettings = automodSettings();
     if (gSettings.enabled && gSettings.mode === 'strict' && guardian.action === 'block') {
       db.automod.blockedCount = (db.automod.blockedCount || 0) + 1;
@@ -2281,7 +2460,8 @@ io.on('connection', (socket) => {
     store.saveSoon();
     const out = { id: msg.id, text: msg.text, createdAt: msg.createdAt, author: publicUser(user, user) };
     io.to('chan:' + channel.id).emit('chat:message', { channelId: channel.id, message: out });
-    guardianFlag('chat', msg.id, user, msg.text, guardian);
+    const dupReasons = noteDuplicate(user.id, text, channel.id);
+    guardianFlagWithDup('chat', msg.id, user, msg.text, guardian, dupReasons);
     notifyMentions(msg.text, user, channel.id, 'chat in ' + channel.name);
     triviaCheckAnswer(channel.id, user, text);
   });

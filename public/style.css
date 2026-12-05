@@ -70,6 +70,7 @@ body {
 .user-chip { display: flex; align-items: center; gap: 8px; }
 .founder-badge { color: var(--gold); font-weight: 800; text-shadow: 0 0 10px rgba(216,211,200,.7); }
 .mod-badge { color: #7ec8ff; font-weight: 700; }
+.bot-badge { color: #b7a6ff; font-weight: 700; }
 
 /* ---- hero: the forest gate ---- */
 .hero {
@@ -450,7 +451,7 @@ footer { text-align: center; color: var(--muted); padding: 26px 10px 60px; font-
 @keyframes howl-pop { 0% { transform: scale(1); } 40% { transform: scale(1.12) rotate(-2deg); } 100% { transform: scale(1); } }
 .howl-stats { font-size: 17px; }
 .dm-messages { max-height: 380px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
-.dm-msg { background: var(--panel2); border: 1px solid var(--line); border-radius: 12px; padding: 7px 11px; max-width: 85%; align-self: flex-start; }
+.dm-msg { background: var(--panel2); border: 1px solid var(--line); border-radius: 12px; padding: 7px 11px; max-width: 85%; align-self: flex-start; white-space: pre-wrap; }
 .dm-msg.mine { align-self: flex-end; border-color: rgba(216,211,200,.5); }
 .dm-msg .post-time { display: block; font-size: 11px; margin-top: 2px; }
 .wp-player { margin: 10px 0; }
@@ -899,7 +900,7 @@ body[data-tod="night"] .moon { box-shadow: 0 0 110px 40px rgba(255, 205, 92, .38
   background:
     linear-gradient(180deg, rgba(5, 0, 2, .62), rgba(5, 5, 5, .38) 46%, rgba(5, 5, 5, .88) 88%, #050505),
     radial-gradient(720px 340px at 50% 0%, rgba(255, 18, 38, .30), transparent 65%),
-    url("/wolf-banner.jpg?v=forest19") center 18% / cover no-repeat,
+    url("/wolf-banner.jpg?v=forest20") center 18% / cover no-repeat,
     #050505;
 }
 /* gate pillars become gothic ruin stone, cracked and crimson-lit */
@@ -1138,7 +1139,7 @@ footer { font-weight: 600; text-transform: uppercase; letter-spacing: 1.6px; fon
   content: ""; position: absolute; inset: 0; z-index: 0;
   background:
     linear-gradient(100deg, rgba(5, 2, 3, .58), rgba(5, 2, 3, .82) 62%, rgba(5, 2, 3, .92)),
-    url("/wolf-banner.jpg?v=forest19") center 30% / cover no-repeat;
+    url("/wolf-banner.jpg?v=forest20") center 30% / cover no-repeat;
 }
 .channel-banner > * { position: relative; z-index: 1; }
 
@@ -1552,7 +1553,9 @@ body[data-season="summer"] .forest-line .fire-glow { opacity: .9; }
 .notif-item {
   display: flex; gap: 9px; padding: 8px 6px; border-radius: 8px;
   border-bottom: 1px solid var(--line-soft); font-size: 14px;
+  cursor: pointer;
 }
+.notif-item:hover { background: rgba(225, 6, 44, .06); }
 .notif-item:last-child { border-bottom: none; }
 .notif-item.unread { background: rgba(225, 6, 44, .09); }
 .notif-icon { font-size: 17px; }
@@ -1620,7 +1623,7 @@ body[data-season="summer"] .forest-line .fire-glow { opacity: .9; }
   to { opacity: 1; transform: translateY(0); }
 }
 
-/* ============ Pack Companions (forest19): adoptable virtual pets ============ */
+/* ============ Pack Companions (forest20): adoptable virtual pets ============ */
 .pet-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));

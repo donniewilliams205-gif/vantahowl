@@ -63,7 +63,7 @@ function setDmUnread(n) {
 }
 
 /* ---------------- notifications ---------------- */
-const NOTIF_ICONS = { kudos: '🌟', gift: '🎁', dm: '✉️', mention: '📣', mod: '🛡️', emote: '😀' };
+const NOTIF_ICONS = { kudos: '🌟', gift: '🎁', dm: '✉️', mention: '📣', mod: '🛡️', emote: '😀', comment: '💬' };
 function setNotifUnread(n) {
   state.notifUnread = Math.max(0, n || 0);
   const badge = $('#notifBadge');
@@ -79,10 +79,46 @@ function renderNotifications() {
     return;
   }
   list.innerHTML = state.notifications.map((n) =>
-    '<div class="notif-item' + (n.read ? '' : ' unread') + '">' +
+    '<div class="notif-item' + (n.read ? '' : ' unread') + '" data-nid="' + esc(n.id) + '">' +
     '<span class="notif-icon">' + (NOTIF_ICONS[n.type] || '🔔') + '</span>' +
     '<span class="notif-body"><span class="notif-text">' + esc(n.text) + '</span> ' + timeHtml(n.createdAt) + '</span>' +
     '</div>').join('');
+  list.querySelectorAll('.notif-item').forEach((el) => {
+    el.addEventListener('click', () => {
+      const n = state.notifications.find((x) => x.id === el.dataset.nid);
+      if (n) openNotification(n);
+    });
+  });
+}
+/* Deep-link a notification click: jump to the DM / post / Console it
+ * points at, close the panel, and mark just that one read. Null-safe for
+ * older notifications without refs — those simply mark read. */
+function openNotification(n) {
+  const panel = $('#notifPanel');
+  if (panel) panel.hidden = true;
+  if (n.type === 'dm' && n.from && n.from.id) {
+    document.querySelector('[data-nav="messages"]').click();
+    openDmThread(n.from.id);
+  } else if (n.type === 'mod') {
+    const nav = document.querySelector('[data-nav="console"]');
+    if (nav) nav.click();
+  } else if (n.refId && n.refChannelId) {
+    document.querySelector('[data-nav="feed"]').click();
+    location.hash = 'post-' + n.refId;
+    selectChannel(n.refChannelId);
+  }
+  markNotificationRead(n.id);
+}
+async function markNotificationRead(id) {
+  const n = state.notifications.find((x) => x.id === id);
+  if (!n || n.read) return;
+  n.read = true;
+  setNotifUnread(state.notifUnread - 1);
+  renderNotifications();
+  try {
+    const data = await api('/api/notifications/read', { method: 'POST', body: { id } });
+    if (data && typeof data.unreadCount === 'number') setNotifUnread(data.unreadCount);
+  } catch (e) { /* local state already updated */ }
 }
 async function loadNotifications() {
   if (!state.me) return;
@@ -238,7 +274,7 @@ function profileDetailsHtml(u) {
 
 function authorHtml(a) {
   if (!a) return '<span class="author">a departed wolf</span>';
-  const crown = a.role === 'founder' ? ' <span class="founder-badge">👑 Founder</span>' : a.role === 'moderator' ? ' <span class="mod-badge">🛡️ Mod</span>' : '';
+  const crown = a.role === 'founder' ? ' <span class="founder-badge">👑 Founder</span>' : a.role === 'moderator' ? ' <span class="mod-badge">🛡️ Mod</span>' : a.bot ? ' <span class="bot-badge">🤖 BOT</span>' : '';
   const nick = a.nickname && a.nicknameEquipped ? ' <span class="nickname">"' + esc(a.nickname) + '"</span>' : '';
   const playing = a.nowPlaying ? ' <span class="now-playing">🎮 ' + esc(a.nowPlaying) + '</span>' : '';
   return avatarHtml(a) + ' <span class="author" data-uid="' + esc(a.id) + '" style="color:' + esc(a.accent || '#f2f0ea') + '">' + esc(a.displayName) +
@@ -502,6 +538,7 @@ async function boot() {
   if (data.motto) renderMotto(data.motto); else loadMotto();
   applyLive();
   setDmUnread(data.dmUnread || 0);
+  renderOnlineCount(data.onlineCount);
   renderEmoteBar();
   renderHeader();
   renderChannels();
@@ -2166,8 +2203,13 @@ $('#loungeLeave').addEventListener('click', () => {
 });
 
 /* ---------------- members ---------------- */
+function renderOnlineCount(n) {
+  const el = $('#onlineCount');
+  if (el && typeof n === 'number') el.textContent = '🟢 ' + n + ' online now';
+}
 async function loadMembers() {
   const data = await api('/api/members');
+  renderOnlineCount(data.onlineCount);
   const list = $('#memberList');
   list.innerHTML = '';
   for (const m of data.members) {
@@ -2615,6 +2657,13 @@ async function loadGuardian() {
     $('#amLinkGuard').checked = !!s.linkGuard;
     $('#amFloodGuard').checked = !!s.floodGuard;
     $('#amAutoEmotes').checked = !!s.autoApproveEmotes;
+    const wb = $('#amWelcomeBot'); if (wb) wb.checked = s.welcomeBot !== false;
+    const mb = $('#amMottoBot'); if (mb) mb.checked = s.mottoBot !== false;
+    const act = $('#botActivity');
+    if (act && data.botStats) {
+      act.textContent = '🤖 Bot activity: ' + (data.botStats.welcomes || 0) + ' welcomes sent · ' +
+        (data.botStats.mottoPosts || 0) + ' motto posts';
+    }
   } catch (e) { /* founder only */ }
 }
 $('#guardianSave').addEventListener('click', async () => {
@@ -2628,6 +2677,8 @@ $('#guardianSave').addEventListener('click', async () => {
         linkGuard: $('#amLinkGuard').checked,
         floodGuard: $('#amFloodGuard').checked,
         autoApproveEmotes: $('#amAutoEmotes').checked,
+        welcomeBot: $('#amWelcomeBot') ? $('#amWelcomeBot').checked : true,
+        mottoBot: $('#amMottoBot') ? $('#amMottoBot').checked : true,
       },
     });
     toast('Pack Guardian settings saved 🛡️');

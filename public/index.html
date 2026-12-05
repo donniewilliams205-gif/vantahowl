@@ -16,13 +16,13 @@
 <meta name="twitter:image" content="https://vantahowl.onrender.com/wolf-banner.jpg">
 <meta name="twitter:title" content="Vantahowl — Where the Pack Lives">
 <meta name="twitter:description" content="The community home of Bludhound420 and the pack — channels, clips, live chat, a voice & video lounge, quests and Game Night Saturdays 8 PM CT. 🐺🌕">
-<link rel="icon" type="image/webp" href="/wolf.webp?v=forest19">
+<link rel="icon" type="image/webp" href="/wolf.webp?v=forest20">
 <link rel="manifest" href="/manifest.json">
 <link rel="apple-touch-icon" href="/wolf-icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Metal+Mania&family=Cinzel:wght@700;900&family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/style.css?v=forest19">
+<link rel="stylesheet" href="/style.css?v=forest20">
 </head>
 <body>
 <a class="skip-link" href="#mainContent">Skip to content</a>
@@ -165,7 +165,7 @@
 
 <header class="topbar">
   <div class="brand">
-    <img class="brand-wolf" src="/wolf.webp?v=forest19" alt="Vantahowl wolf">
+    <img class="brand-wolf" src="/wolf.webp?v=forest20" alt="Vantahowl wolf">
     <span class="brand-name" id="brandName">VANTAHOWL</span>
   </div>
   <div class="top-actions">
@@ -207,7 +207,7 @@
     <span class="leaf l7"></span>
   </div>
   <div class="hero-inner">
-    <div class="hero-wolf"><img src="/wolf.webp?v=forest19" alt="The Vantahowl wolf — Bludhound420's hellhound howling at the blood moon"></div>
+    <div class="hero-wolf"><img src="/wolf.webp?v=forest20" alt="The Vantahowl wolf — Bludhound420's hellhound howling at the blood moon"></div>
     <h1 id="heroTitle">VANTAHOWL</h1>
     <p class="tagline">ONE PACK. ONE HOWL.</p>
     <p class="announcement" id="announcement"></p>
@@ -564,6 +564,7 @@
     <div class="view" id="view-members" hidden>
       <div class="card">
         <h3>👥 The Pack</h3>
+        <p class="muted" id="onlineCount"></p>
         <div id="memberList"></div>
       </div>
       <div class="card" id="profileCard" hidden>
@@ -615,7 +616,10 @@
         <label class="check"><input type="checkbox" id="amLinkGuard"> Link spam guard</label>
         <label class="check"><input type="checkbox" id="amFloodGuard"> Flood guard (caps / repeats / mention spam)</label>
         <label class="check"><input type="checkbox" id="amAutoEmotes"> Auto-approve clean emote names</label>
+        <label class="check"><input type="checkbox" id="amWelcomeBot"> 🤖 Bot welcomes new members (DM + Lobby shout)</label>
+        <label class="check"><input type="checkbox" id="amMottoBot"> 🤖 Bot posts the daily motto in The Lobby</label>
         <div><button class="btn primary" id="guardianSave">Save Guardian settings</button></div>
+        <p class="muted tiny" id="botActivity"></p>
         <p class="muted tiny" id="guardianStats"></p>
       </div>
       <div class="card" id="channelAdminCard">
@@ -713,6 +717,6 @@
 <div id="toasts"></div>
 
 <script src="/socket.io/socket.io.js"></script>
-<script src="/app.js?v=forest19"></script>
+<script src="/app.js?v=forest20"></script>
 </body>
 </html>

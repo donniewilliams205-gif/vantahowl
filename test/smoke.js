@@ -611,13 +611,15 @@ async function main() {
     check('recipient socket got dm:new', evt.from.username === 'luna_wolf');
     const inbox = await bob.get('/api/dms');
     check('inbox lists conversation with unread 1', inbox.data.conversations.length >= 1 && inbox.data.conversations[0].unread === 1);
-    check('inbox unread total 1', inbox.data.unread === 1);
+    /* Bob also has the bot's welcome DM from signup (see the bot pack) —
+     * so his unread total is alice's DM + the welcome = 2. */
+    check('inbox unread total 2 (alice + bot welcome)', inbox.data.unread === 2, 'got ' + inbox.data.unread);
     const meUnread = await bob.get('/api/me');
-    check('/api/me reports dmUnread 1', meUnread.data.dmUnread === 1);
+    check('/api/me reports dmUnread 2 (alice + bot welcome)', meUnread.data.dmUnread === 2, 'got ' + meUnread.data.dmUnread);
     const thread = await bob.get('/api/dms/' + alice.userId);
     check('thread has the message (not mine)', thread.data.messages.length === 1 && thread.data.messages[0].mine === false);
     const inbox2 = await bob.get('/api/dms');
-    check('opening thread marks read (unread 0)', inbox2.data.unread === 0);
+    check('opening thread marks read (unread 1 — bot welcome still unread)', inbox2.data.unread === 1, 'got ' + inbox2.data.unread);
     const self = await alice.post('/api/dms/' + alice.userId, { text: 'note to self' });
     check('self-DM 400', self.status === 400);
   });
@@ -1515,6 +1517,171 @@ async function main() {
     check('re-adopt after release works (legendary, custom name)',
       reAdopt.status === 201 && reAdopt.data.pet.typeId === 'phoenix' && reAdopt.data.pet.name === 'Blaze' && reAdopt.data.pet.rarity === 'legendary',
       JSON.stringify(reAdopt.data));
+  });
+
+  /* ---------- bot pack: Vantahowl Bot + Guardian upgrades + extras ---------- */
+  console.log('\n[bot pack]');
+  const wanda = new Client();
+  const spammy = new Client();
+  let botId = null;
+  await test('bot: seeded at boot, cannot log in, hidden from members + leaderboard', async () => {
+    const login = await ANON.post('/api/login', { username: 'vantahowl_bot', password: 'whatever-password' });
+    check('bot login attempt fails (401)', login.status === 401, 'got ' + login.status);
+    const members = await founder.get('/api/members');
+    check('bot absent from /api/members', !members.data.members.some((m) => m.username === 'vantahowl_bot'));
+    const lb = await founder.get('/api/leaderboard');
+    check('bot absent from leaderboard', !lb.data.top.some((r) => r.user.username === 'vantahowl_bot'));
+    const stats = await founder.get('/api/admin/automod');
+    check('botStats exposed to founder', !!stats.data.botStats && typeof stats.data.botStats.welcomes === 'number',
+      JSON.stringify(stats.data.botStats));
+  });
+  await test('bot: the founder (first signup) got NO welcome DM', async () => {
+    const inbox = await founder.get('/api/dms');
+    check('founder inbox has no bot conversation',
+      !inbox.data.conversations.some((c) => c.user.username === 'vantahowl_bot'),
+      JSON.stringify(inbox.data.conversations.map((c) => c.user.username)));
+  });
+  await test('bot: new signup gets a welcome DM + a Lobby shout', async () => {
+    const s = await wanda.post('/api/signup', { username: 'wanda_wolf', displayName: 'Wanda', password: 'wandapass123', dob: '1999-09-09' });
+    check('wanda signup 201', s.status === 201, JSON.stringify(s.data));
+    wanda.userId = s.data.user.id;
+    const inbox = await wanda.get('/api/dms');
+    const convo = inbox.data.conversations.find((c) => c.user.username === 'vantahowl_bot');
+    check('welcome DM conversation exists', !!convo,
+      JSON.stringify(inbox.data.conversations.map((c) => c.user.username)));
+    check('bot flagged as bot in the inbox', !!convo && convo.user.bot === true && convo.user.displayName === 'Vantahowl Bot');
+    botId = convo && convo.user.id;
+    const thread = await wanda.get('/api/dms/' + botId);
+    const dm = thread.data.messages.find((m) => !m.mine);
+    check('welcome DM has the 4 pointers', !!dm && dm.text.includes('Welcome to Vantahowl') &&
+      dm.text.includes('The Lobby') && dm.text.includes('🐾 Pets') && dm.text.includes('profile') &&
+      dm.text.includes('Game Night is Saturdays 8 PM CT'), dm && dm.text.slice(0, 120));
+    check('welcome DM mentions her pack nickname',
+      !!dm && !!s.data.user.nickname && dm.text.includes(s.data.user.nickname), dm && dm.text.slice(0, 220));
+    const hist = await wanda.get('/api/channels/' + lobbyId + '/messages');
+    const shout = hist.data.messages.find((m) => m.author && m.author.username === 'vantahowl_bot' && m.text.includes('@wanda_wolf'));
+    check('bot welcome shout in Lobby history', !!shout,
+      JSON.stringify(hist.data.messages.slice(-3).map((m) => m.text)));
+    check('shout author carries the BOT flag', !!shout && shout.author.bot === true);
+    const stats = await founder.get('/api/admin/automod');
+    check('welcome counter incremented', stats.data.botStats.welcomes >= 1, JSON.stringify(stats.data.botStats));
+  });
+  await test('guardian: trusted domains score 0 for link signals', async () => {
+    const yt = automodLib.analyze('free money click here https://youtube.com/watch?v=abc https://youtu.be/xyz');
+    check('youtube-only links: no link-spam score', yt.score === 0 && yt.action === 'ok', JSON.stringify(yt));
+    const un = automodLib.analyze('free money click here https://spam.example/a https://spam.example/b');
+    check('untrusted links still block-level', un.action === 'block', JSON.stringify(un));
+    const sub = automodLib.analyze('see https://music.youtube.com/x and https://www.twitch.tv/y live now');
+    check('subdomains of trusted domains are trusted', sub.score === 0, JSON.stringify(sub));
+  });
+  await test('guardian: new-account link caution adds +25 via opts', async () => {
+    const withOpt = automodLib.analyze('check this out https://random.example/page', {}, { newAccountLink: true });
+    check('newAccountLink opt adds 25 + reason', withOpt.score === 25 &&
+      withOpt.reasons.some((r) => r.includes('New account posting links')), JSON.stringify(withOpt));
+    const noOpt = automodLib.analyze('check this out https://random.example/page');
+    check('a single plain link alone is clean', noOpt.score === 0, JSON.stringify(noOpt));
+  });
+  await test('guardian: trusted-link post does not flag; untrusted does (45 + 25 new-account)', async () => {
+    const okPost = await wanda.post('/api/channels/' + lobbyId + '/posts', { text: 'my two new vids https://youtube.com/watch?v=1 https://youtu.be/2 enjoy' });
+    check('trusted-link post created', okPost.status === 201, JSON.stringify(okPost.data));
+    let q = await founder.get('/api/mod/queue');
+    check('no queue item for trusted links',
+      !q.data.items.some((i) => i.source === 'guardian' && i.refId === okPost.data.post.id));
+    const badPost = await wanda.post('/api/channels/' + lobbyId + '/posts', { text: 'look at these https://spam1.example/a https://spam2.example/b' });
+    check('untrusted-link post created (flag mode)', badPost.status === 201, JSON.stringify(badPost.data));
+    q = await founder.get('/api/mod/queue');
+    const item = q.data.items.find((i) => i.source === 'guardian' && i.refId === badPost.data.post.id);
+    check('untrusted links flagged at 70 (45 links + 25 new account)', !!item && item.score === 70, item && String(item.score));
+    check('new-account reason recorded', !!item && item.reasons.some((r) => r.includes('New account posting links')),
+      item && JSON.stringify(item.reasons));
+  });
+  await test('guardian: duplicate spam flags the third repeat; cross-channel flags too', async () => {
+    const s = await spammy.post('/api/signup', { username: 'spammy_fox', displayName: 'Spammy', password: 'spammypass123', dob: '2001-01-01' });
+    check('spammy signup 201', s.status === 201, JSON.stringify(s.data));
+    spammy.userId = s.data.user.id;
+    const text = 'dup check phrase howl howl howl';
+    const p1 = await spammy.post('/api/channels/' + lobbyId + '/posts', { text });
+    const p2 = await spammy.post('/api/channels/' + lobbyId + '/posts', { text });
+    let q = await founder.get('/api/mod/queue');
+    check('first two repeats not flagged',
+      !q.data.items.some((i) => i.refId === p1.data.post.id) && !q.data.items.some((i) => i.refId === p2.data.post.id));
+    const p3 = await spammy.post('/api/channels/' + lobbyId + '/posts', { text });
+    q = await founder.get('/api/mod/queue');
+    const item = q.data.items.find((i) => i.source === 'guardian' && i.refId === p3.data.post.id);
+    check('third repeat flagged', !!item, JSON.stringify(q.data.items.map((i) => i.kind)));
+    check('reason is Duplicate spam', !!item && item.reasons.some((r) => r.includes('Duplicate spam')),
+      item && JSON.stringify(item.reasons));
+    const boot2 = await ANON.get('/api/bootstrap');
+    const music = boot2.data.channels.find((c) => c.name === 'Music');
+    await spammy.post('/api/channels/' + music.id + '/posts', { text: 'cross channel phrase moon moon' });
+    const py = await spammy.post('/api/channels/' + lobbyId + '/posts', { text: 'cross channel phrase moon moon' });
+    q = await founder.get('/api/mod/queue');
+    const xItem = q.data.items.find((i) => i.source === 'guardian' && i.refId === py.data.post.id);
+    check('same text in 2 channels flagged as Cross-channel spam',
+      !!xItem && xItem.reasons.some((r) => r.includes('Cross-channel spam')), xItem && JSON.stringify(xItem.reasons));
+  });
+  await test('extras: comment notifies the post author; self-comment does not; single mark-read works', async () => {
+    const post = await wanda.post('/api/channels/' + lobbyId + '/posts', { text: 'wanda post for comment bells' });
+    check('wanda post created', post.status === 201, JSON.stringify(post.data));
+    const before = await wanda.get('/api/notifications');
+    const c = await spammy.post('/api/posts/' + post.data.post.id + '/comments', { text: 'nice one wanda' });
+    check('comment created', c.status === 201, JSON.stringify(c.data));
+    const inbox = await wanda.get('/api/notifications');
+    const notif = inbox.data.notifications.find((n) => n.type === 'comment' && n.refId === post.data.post.id);
+    check('author got a comment notification', !!notif, JSON.stringify(inbox.data.notifications.map((n) => n.type)));
+    check('comment notification deep-links (refChannelId = post channel)',
+      !!notif && notif.refChannelId === lobbyId, notif && JSON.stringify(notif));
+    check('unread count grew by 1', inbox.data.unreadCount === before.data.unreadCount + 1,
+      before.data.unreadCount + ' -> ' + inbox.data.unreadCount);
+    const self = await wanda.post('/api/posts/' + post.data.post.id + '/comments', { text: 'note to self on my own post' });
+    check('self comment created', self.status === 201);
+    const inbox2 = await wanda.get('/api/notifications');
+    check('self-comment does NOT notify', inbox2.data.unreadCount === inbox.data.unreadCount,
+      inbox2.data.unreadCount + ' vs ' + inbox.data.unreadCount);
+    const r = await wanda.post('/api/notifications/read', { id: notif.id });
+    check('single read returns the remaining unread count',
+      r.status === 200 && r.data.unreadCount === inbox2.data.unreadCount - 1, JSON.stringify(r.data));
+    const inbox3 = await wanda.get('/api/notifications');
+    const after = inbox3.data.notifications.find((n) => n.id === notif.id);
+    check('that notification is read now', !!after && after.read === true);
+  });
+  await test('extras: bootstrap carries onlineCount; a live socket bumps it', async () => {
+    const anon = await ANON.get('/api/bootstrap');
+    check('onlineCount is a number >= 0', typeof anon.data.onlineCount === 'number' && anon.data.onlineCount >= 0,
+      JSON.stringify(anon.data.onlineCount));
+    const sock = await connectSocket(wanda);
+    await sleep(400);
+    const live = await ANON.get('/api/bootstrap');
+    check('onlineCount >= 1 with a socket connected', live.data.onlineCount >= 1, String(live.data.onlineCount));
+    const mem = await founder.get('/api/members');
+    check('/api/members carries onlineCount too', typeof mem.data.onlineCount === 'number' && mem.data.onlineCount >= 1);
+    sock.disconnect();
+  });
+  await test('bot: a new-day motto roll posts the motto in The Lobby (restart-safe)', async () => {
+    const isBotMotto = (m) => m.author && m.author.username === 'vantahowl_bot' && m.text.includes("Today's Pack Motto");
+    const histBefore = await founder.get('/api/channels/' + lobbyId + '/messages');
+    const countBefore = histBefore.data.messages.filter(isBotMotto).length;
+    for (const s of [aliceSocket, bobSocket, founderSocket]) { try { s && s.disconnect(); } catch (e) {} }
+    await stopServer();
+    const dbFile = path.join(DATA_DIR, 'db.json');
+    const raw = JSON.parse(fs.readFileSync(dbFile, 'utf8'));
+    const postsBefore = raw.botStats ? raw.botStats.mottoPosts : 0;
+    raw.motto = { date: '2000-01-01', mottoIndex: -1, used: [] }; // rewind: next read rolls a "new day"
+    fs.writeFileSync(dbFile, JSON.stringify(raw));
+    await startServer();
+    const m = await ANON.get('/api/motto'); // first read of the new day: roll + bot post
+    check('motto rolled for today', m.status === 200 && m.data.date === dayKey(), JSON.stringify(m.data));
+    const hist = await founder.get('/api/channels/' + lobbyId + '/messages');
+    const botPosts = hist.data.messages.filter(isBotMotto);
+    check('exactly one new bot motto post, carrying the rolled motto',
+      botPosts.length === countBefore + 1 && botPosts[botPosts.length - 1].text.includes(m.data.text),
+      JSON.stringify(botPosts.map((x) => x.text)));
+    await ANON.get('/api/motto');
+    const hist2 = await founder.get('/api/channels/' + lobbyId + '/messages');
+    check('same-day re-read does not repost', hist2.data.messages.filter(isBotMotto).length === countBefore + 1);
+    const stats = await founder.get('/api/admin/automod');
+    check('motto counter incremented', stats.data.botStats.mottoPosts === postsBefore + 1,
+      postsBefore + ' -> ' + stats.data.botStats.mottoPosts);
   });
 
   /* ---------- restart persistence ---------- */
