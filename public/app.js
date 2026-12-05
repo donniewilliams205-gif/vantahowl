@@ -1740,6 +1740,20 @@ $('#peNicknameReroll').addEventListener('click', async () => {
     loadPack();
   } catch (e) { toast(e.message); }
 });
+$('#peNicknameSet').addEventListener('click', async () => {
+  if (!state.me) return;
+  const input = $('#peNicknameCustom');
+  const name = (input.value || '').trim();
+  if (!name) { toast('Type the nickname you want first'); return; }
+  try {
+    const data = await api('/api/me/nickname/reroll', { method: 'POST', body: { nickname: name } });
+    state.me = data.user;
+    input.value = '';
+    renderNicknameRow();
+    toast('🏷️ Your pack nickname is now "' + data.nickname + '"');
+    loadPack();
+  } catch (e) { toast(e.message); }
+});
 function renderAvatarPreview() {
   const prev = $('#peAvatarPreview');
   if (!prev) return;

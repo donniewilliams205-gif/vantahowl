@@ -1145,6 +1145,19 @@ app.post('/api/me/nickname/reroll', requireAuth, (req, res) => {
     }
     u.nicknameStyle = b.style;
   }
+  if (typeof b.nickname === 'string' && b.nickname.trim()) {
+    // Exact custom name, member's own choice — same rules as the founder gift.
+    const name = b.nickname.trim();
+    if (!/^[A-Za-z][A-Za-z0-9]{1,23}$/.test(name)) {
+      return res.status(400).json({ error: 'Nickname must be 2–24 letters/numbers, starting with a letter.' });
+    }
+    const clash = db.users.some((x) => x.id !== u.id && x.nickname && x.nickname.toLowerCase() === name.toLowerCase());
+    if (clash) return res.status(400).json({ error: 'That nickname is already taken.' });
+    u.nickname = name;
+    u.nicknameEquipped = true;
+    store.save();
+    return res.json({ user: publicUser(u, u), nickname: u.nickname });
+  }
   u.nickname = generateForStyle(resolveNicknamePool(u), takenNicknames(null));
   store.save();
   res.json({ user: publicUser(u, u), nickname: u.nickname });

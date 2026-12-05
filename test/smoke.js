@@ -1358,6 +1358,13 @@ async function main() {
     check('invalid nickname -> 400', bad.status === 400, 'got ' + bad.status);
     const memberTry = await alice.req('PATCH', '/api/admin/users/' + carol.userId + '/nickname', { pretty: true });
     check('member cannot set nicknames (403)', memberTry.status === 403, 'got ' + memberTry.status);
+    const selfSet = await carol.post('/api/me/nickname/reroll', { nickname: 'Doomhowl' });
+    check('member sets own exact nickname', selfSet.status === 200 && selfSet.data.nickname === 'Doomhowl', JSON.stringify(selfSet.data));
+    check('custom nickname auto-equips', selfSet.data.user.nicknameEquipped === true);
+    const selfDupe = await bob.post('/api/me/nickname/reroll', { nickname: 'doomhowl' });
+    check('custom nickname taken -> 400', selfDupe.status === 400, 'got ' + selfDupe.status);
+    const selfBad = await carol.post('/api/me/nickname/reroll', { nickname: 'has space' });
+    check('custom nickname invalid -> 400', selfBad.status === 400, 'got ' + selfBad.status);
     const restore = await founder.req('PATCH', '/api/admin/users/' + carol.userId + '/nickname', { nickname: carolNick });
     check('original nickname restored for later tests', restore.status === 200 && restore.data.nickname === carolNick);
     const uneq = await carol.patch('/api/me', { nicknameEquipped: false });
