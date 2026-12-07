@@ -169,7 +169,7 @@ async function main() {
   musicId = boot.data.channels.find((c) => c.name === 'Music').id;
   clipsId = boot.data.channels.find((c) => c.name === 'Clips & Videos').id;
   stonerId = boot.data.channels.find((c) => c.name === 'Stoner Lounge').id;
-  check('17 default channels seeded (incl. Pack Pets + Stoner Lounge + 10 added)', boot.data.channels.length === 17);
+  check('19 default channels seeded (incl. Pack Pets + Stoner Lounge + 12 added)', boot.data.channels.length === 19);
   check('Pack Pets channel seeded', boot.data.channels.some((c) => c.name === 'Pack Pets'));
   check('Setup Showcase channel seeded', boot.data.channels.some((c) => c.name === 'Setup Showcase'));
   check('Express Yourself channel seeded', boot.data.channels.some((c) => c.name === 'Express Yourself'));
@@ -181,8 +181,17 @@ async function main() {
   check('Fan Art & Edits channel seeded', boot.data.channels.some((c) => c.name === 'Fan Art & Edits'));
   check('Snack Bar channel seeded', boot.data.channels.some((c) => c.name === 'Snack Bar'));
   check('Night Owls channel seeded', boot.data.channels.some((c) => c.name === 'Night Owls'));
-  check('new channels are ungated', ['Game Night HQ', 'Patch Notes', 'Fan Art & Edits', 'Snack Bar', 'Night Owls']
+  check('The Tavern channel seeded', boot.data.channels.some((c) => c.name === 'The Tavern'));
+  check('Quest Board channel seeded', boot.data.channels.some((c) => c.name === 'Quest Board'));
+  check('new channels are ungated', ['Game Night HQ', 'Patch Notes', 'Fan Art & Edits', 'Snack Bar', 'Night Owls', 'The Tavern', 'Quest Board']
     .every((n) => { const c = boot.data.channels.find((x) => x.name === n); return c && !c.gate; }));
+  const tavernCh = boot.data.channels.find((c) => c.name === 'The Tavern');
+  const questCh = boot.data.channels.find((c) => c.name === 'Quest Board');
+  check('fantasy channels appended last in order (Tavern 17, Quest Board 18)',
+    !!tavernCh && !!questCh && tavernCh.order === 17 && questCh.order === 18 &&
+    boot.data.channels[boot.data.channels.length - 2].name === 'The Tavern' &&
+    boot.data.channels[boot.data.channels.length - 1].name === 'Quest Board',
+    JSON.stringify(boot.data.channels.map((c) => c.name + ':' + c.order)));
 
   /* ---------- daily pack motto ---------- */
   console.log('\n[daily motto]');
@@ -880,7 +889,7 @@ async function main() {
     check('approved emote now in bootstrap for everyone', boot2.data.emotes.some((e) => e.name === 'packlove'));
   });
   await test('built-in emotes: seeded pack-wide, art served, names protected', async () => {
-    check('built-in set has 48 emotes', BUILTIN_EMOTES.length === 48, String(BUILTIN_EMOTES.length));
+    check('built-in set has 66 emotes', BUILTIN_EMOTES.length === 66, String(BUILTIN_EMOTES.length));
     const boot = await ANON.get('/api/bootstrap');
     const missing = BUILTIN_EMOTES.filter((b) => !boot.data.emotes.some((e) => e.name === b.name && e.image === b.image));
     check('all built-ins in anonymous bootstrap (no approval needed)', missing.length === 0, JSON.stringify(missing));
@@ -900,6 +909,32 @@ async function main() {
     check('even the founder cannot delete a built-in (403)', delFounder.status === 403, String(delFounder.status));
     const still = await ANON.get('/api/bootstrap');
     check('built-in still there after delete attempts', still.data.emotes.some((e) => e.name === 'howl'));
+  });
+  await test('fantasy emote pack: 18 new built-ins seeded, served, protected', async () => {
+    const FANTASY = ['wizard', 'knight', 'elf', 'goblin', 'fairy', 'griffin',
+      'spellbook', 'crystalball', 'scroll', 'castle', 'dragonegg', 'rune',
+      'bow', 'waraxe', 'key', 'treasuremap', 'lantern', 'cloak'];
+    const list = await alice.get('/api/emotes');
+    for (const n of FANTASY) {
+      const entry = list.data.approved.find((e) => e.name === n);
+      check('fantasy emote :' + n + ': approved built-in via /api/emotes',
+        !!entry && entry.image === '/emotes/' + n + '.webp',
+        JSON.stringify(entry || null));
+    }
+    for (const n of ['wizard', 'dragonegg', 'cloak']) {
+      const art = await fetch(BASE + '/emotes/' + n + '.webp');
+      check('fantasy art served: ' + n, art.status === 200 && (art.headers.get('content-type') || '').includes('webp'),
+        art.status + ' ' + art.headers.get('content-type'));
+    }
+    const steal = await bob.post('/api/emotes', { name: 'wizard', image: '/uploads/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png' });
+    check('member cannot claim a fantasy built-in name (409)', steal.status === 409, String(steal.status));
+    const wizEntry = list.data.approved.find((e) => e.name === 'wizard');
+    const delFounder = await founder.del('/api/emotes/' + wizEntry.id);
+    check('even the founder cannot delete a fantasy built-in (403)', delFounder.status === 403, String(delFounder.status));
+    const boot = await ANON.get('/api/bootstrap');
+    check('all 66 built-ins in bootstrap for everyone',
+      BUILTIN_EMOTES.every((b) => boot.data.emotes.some((e) => e.name === b.name && e.image === b.image)),
+      'count ' + boot.data.emotes.filter((e) => e.image.indexOf('/emotes/') === 0).length);
   });
   await test('suggestion box: submit, upvote toggle, founder triage', async () => {
     const s = await alice.post('/api/suggestions', { text: 'Add a dice roll command to chat' });
@@ -1393,6 +1428,51 @@ async function main() {
     const re = await carol.patch('/api/me', { nicknameEquipped: true });
     check('re-equip for the restart check', re.status === 200 && re.data.user.nicknameEquipped === true);
   });
+  /* ---------- nickname bug fix: founder self-serve exact name (Dec 7 report) ---------- */
+  console.log('\n[nickname fix: founder self-serve]');
+  await test('founder sets own exact nickname "Doomhowl" via the real API path', async () => {
+    /* Reproduces the reported failure for the FOUNDER account end-to-end:
+     * set an exact custom name, see it equipped + visible to the pack. */
+    const set = await founder.post('/api/me/nickname/reroll', { nickname: 'Doomhowl' });
+    check('founder sets exact nickname "Doomhowl"', set.status === 200 && set.data.nickname === 'Doomhowl', JSON.stringify(set.data));
+    check('founder custom nickname auto-equips', set.data.user.nicknameEquipped === true);
+    const fid = set.data.user.id;
+    const seen = await bob.get('/api/users/' + fid);
+    check('other members see the founder\'s new nickname', seen.data.user.nickname === 'Doomhowl', JSON.stringify(seen.data.user));
+    const members = await bob.get('/api/members');
+    const frow = members.data.members.find((m) => m.id === fid);
+    check('members list shows "Doomhowl"', !!frow && frow.nickname === 'Doomhowl');
+    /* Refusals carry a clear, displayable error (the UI prints it inline). */
+    const taken = await alice.post('/api/me/nickname/reroll', { nickname: 'doomhowl' });
+    check('taken name refused with a clear error', taken.status === 400 && /already taken/.test(taken.data.error || ''), JSON.stringify(taken.data));
+    const invalid = await founder.post('/api/me/nickname/reroll', { nickname: 'x' });
+    check('invalid name refused with a clear error', invalid.status === 400 && /letters\/numbers/.test(invalid.data.error || ''), JSON.stringify(invalid.data));
+    /* Changing it again, anytime: re-setting the name you already hold is
+     * not a clash, and the equip toggle keeps working for the founder. */
+    const again = await founder.post('/api/me/nickname/reroll', { nickname: 'Doomhowl' });
+    check('re-setting own current name is allowed', again.status === 200 && again.data.nickname === 'Doomhowl', JSON.stringify(again.data));
+    const off = await founder.patch('/api/me', { nicknameEquipped: false });
+    check('founder unequips', off.status === 200 && off.data.user.nicknameEquipped === false);
+    const on = await founder.patch('/api/me', { nicknameEquipped: true });
+    check('founder re-equips "Doomhowl"', on.status === 200 && on.data.user.nicknameEquipped === true && on.data.user.nickname === 'Doomhowl');
+  });
+  await test('nickname UI: save flow, Enter key and inline errors are wired', async () => {
+    const src = fs.readFileSync(path.join(ROOT, 'public', 'app.js'), 'utf8');
+    const html = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
+    check('inline nickname message element exists', html.includes('id="peNicknameMsg"'));
+    check('shared setCustomNickname helper exists', /async function setCustomNickname\(/.test(src));
+    check('Set button uses the shared helper', src.includes("$('#peNicknameSet').addEventListener('click', setCustomNickname)"));
+    check('Enter key in the custom field sets the nickname',
+      /peNicknameCustom'\)\.addEventListener\('keydown'/.test(src) && src.includes("e.key === 'Enter'"));
+    const saveStart = src.indexOf("$('#peSave')");
+    const saveEnd = src.indexOf('/* ---------------- lounge', saveStart);
+    const saveSrc = src.slice(saveStart, saveEnd > saveStart ? saveEnd : undefined);
+    check('profile Save applies a pending custom nickname', saveSrc.includes('peNicknameCustom') && saveSrc.includes('setCustomNickname'),
+      saveSrc.slice(0, 200));
+    check('profile Save aborts when the nickname is refused', saveSrc.includes('if (!nickOk) return;'));
+    check('nickname refusals render inline via nicknameMsg', (src.match(/nicknameMsg\(e\.message, true\)/g) || []).length >= 3,
+      String((src.match(/nicknameMsg\(e\.message, true\)/g) || []).length));
+  });
   /* ---------- nickname styles: gender-aware pools + member choice ---------- */
   console.log('\n[nickname styles]');
   const inPools = (n, P, S) => typeof n === 'string' && P.some((p) => n.startsWith(p)) && S.some((x) => n.endsWith(x));
@@ -1511,32 +1591,53 @@ async function main() {
   await test('channel list: anon sees public rooms only, signed-in adult sees all', async () => {
     const anon = await ANON.get('/api/channels');
     check('anon /api/channels 200', anon.status === 200);
-    check('anon sees 16 public channels (fresh data: 17 total, Stoner Lounge gated)',
-      anon.data.channels.length === 16, 'got ' + anon.data.channels.length);
+    check('anon sees 18 public channels (fresh data: 19 total, Stoner Lounge gated)',
+      anon.data.channels.length === 18, 'got ' + anon.data.channels.length);
     check('anon does NOT see Stoner Lounge', !anon.data.channels.some((c) => c.name === 'Stoner Lounge'));
-    for (const n of ['Game Night HQ', 'Patch Notes', 'Fan Art & Edits', 'Snack Bar', 'Night Owls']) {
+    for (const n of ['Game Night HQ', 'Patch Notes', 'Fan Art & Edits', 'Snack Bar', 'Night Owls', 'The Tavern', 'Quest Board']) {
       check('anon sees ' + n, anon.data.channels.some((c) => c.name === n));
     }
     const adult = await alice.get('/api/channels');
-    check('signed-in adult sees all 17 channels', adult.data.channels.length === 17, 'got ' + adult.data.channels.length);
+    check('signed-in adult sees all 19 channels', adult.data.channels.length === 19, 'got ' + adult.data.channels.length);
     check('adult sees Stoner Lounge', adult.data.channels.some((c) => c.name === 'Stoner Lounge'));
   });
 
   /* ---------- pack companions ---------- */
   console.log('\n[pack companions]');
-  await test('pet catalog data: exactly 23 pets, unique ids, rarity spread 10/7/4/2', async () => {
-    check('exactly 23 pets', petsLib.PETS.length === 23, String(petsLib.PETS.length));
-    check('pet ids unique', new Set(petsLib.PETS.map((p) => p.id)).size === 23);
+  await test('pet catalog data: 26 defs, 23 adoptable, retired split, rarity spread 9/7/5/2', async () => {
+    check('26 species defs (23 originals + 3 new)', petsLib.PETS.length === 26, String(petsLib.PETS.length));
+    check('pet ids unique', new Set(petsLib.PETS.map((p) => p.id)).size === 26);
+    const adoptable = petsLib.adoptablePets();
+    check('exactly 23 adoptable', adoptable.length === 23, String(adoptable.length));
     const counts = {};
-    for (const p of petsLib.PETS) counts[p.rarity] = (counts[p.rarity] || 0) + 1;
-    check('10 common', counts.common === 10, JSON.stringify(counts));
-    check('7 rare', counts.rare === 7, JSON.stringify(counts));
-    check('4 epic', counts.epic === 4, JSON.stringify(counts));
-    check('2 legendary', counts.legendary === 2, JSON.stringify(counts));
+    for (const p of adoptable) counts[p.rarity] = (counts[p.rarity] || 0) + 1;
+    check('9 adoptable common', counts.common === 9, JSON.stringify(counts));
+    check('7 adoptable rare', counts.rare === 7, JSON.stringify(counts));
+    check('5 adoptable epic', counts.epic === 5, JSON.stringify(counts));
+    check('2 adoptable legendary', counts.legendary === 2, JSON.stringify(counts));
     check('every pet has id/name/emoji/blurb/rarity',
       petsLib.PETS.every((p) => p.id && p.name && p.emoji && p.blurb && petsLib.RARITIES.includes(p.rarity)));
     check('legendaries are phoenix + unicorn',
       petsLib.PETS.filter((p) => p.rarity === 'legendary').map((p) => p.id).sort().join(',') === 'phoenix,unicorn');
+    check('retired are exactly penguin + hamster + panda',
+      petsLib.PETS.filter((p) => p.retired).map((p) => p.id).sort().join(',') === 'hamster,panda,penguin',
+      JSON.stringify(petsLib.PETS.filter((p) => p.retired).map((p) => p.id)));
+    check('retired species absent from the adoptable list',
+      ['penguin', 'hamster', 'panda'].every((id) => !adoptable.some((p) => p.id === id)));
+    check('new species present with locked rarities',
+      petsLib.petById('toadstool-imp').rarity === 'common' &&
+      petsLib.petById('dire-wolf').rarity === 'rare' &&
+      petsLib.petById('hellpup').rarity === 'epic' &&
+      ['toadstool-imp', 'dire-wolf', 'hellpup'].every((id) => adoptable.some((p) => p.id === id)));
+    check('retired defs still resolve via petById (existing owners keep them)',
+      petsLib.petById('penguin').name === 'Chill Penguin' &&
+      petsLib.petById('hamster').name === 'Turbo Hamster' &&
+      petsLib.petById('panda').name === 'Bamboo Panda');
+    const now = Date.now();
+    const s = petsLib.summarize({ typeId: 'penguin', name: 'Waddles', xp: 0, adoptedAt: now, lastFeed: now, lastPlay: 0, lastPet: 0 }, now);
+    check('summarize renders a retired pet (species/emoji/rarity)',
+      !!s && s.species === 'Chill Penguin' && s.emoji === '🐧' && s.rarity === 'common' && s.name === 'Waddles',
+      JSON.stringify(s));
   });
   await test('pet level curve + mood derivation (unit)', async () => {
     check('level 1 at 0 xp', petsLib.levelFromXp(0) === 1);
@@ -1573,9 +1674,17 @@ async function main() {
     const cat0 = await ANON.get('/api/pets/catalog');
     check('catalog is public with 23 pets', cat0.status === 200 && cat0.data.pets.length === 23);
     check('anon catalog mine is null', cat0.data.mine === null);
+    check('catalog hides the retired species',
+      ['penguin', 'hamster', 'panda'].every((id) => !cat0.data.pets.some((p) => p.id === id)),
+      JSON.stringify(cat0.data.pets.map((p) => p.id)));
+    check('catalog offers the three new species',
+      ['toadstool-imp', 'dire-wolf', 'hellpup'].every((id) => cat0.data.pets.some((p) => p.id === id)));
 
-    const bad = await petra.post('/api/pets/adopt', { typeId: 'dire-wolf', name: 'Nope' });
+    const bad = await petra.post('/api/pets/adopt', { typeId: 'kraken', name: 'Nope' });
     check('unknown species 400', bad.status === 400, 'got ' + bad.status);
+    const retired = await petra.post('/api/pets/adopt', { typeId: 'penguin', name: 'Waddles' });
+    check('adopting a retired species 400', retired.status === 400 && /retired/i.test(retired.data.error || ''),
+      retired.status + ' ' + JSON.stringify(retired.data));
     const noPetFeed = await petra.post('/api/pets/interact', { action: 'feed' });
     check('interact without a pet 400', noPetFeed.status === 400, 'got ' + noPetFeed.status);
     const noPetRelease = await petra.post('/api/pets/release', {});
@@ -1632,6 +1741,65 @@ async function main() {
     check('re-adopt after release works (legendary, custom name)',
       reAdopt.status === 201 && reAdopt.data.pet.typeId === 'phoenix' && reAdopt.data.pet.name === 'Blaze' && reAdopt.data.pet.rarity === 'legendary',
       JSON.stringify(reAdopt.data));
+  });
+  const newt = new Client();
+  await test('new species: toadstool-imp, dire-wolf and hellpup are adoptable with locked rarities', async () => {
+    const s = await newt.post('/api/signup', { username: 'newt_night', displayName: 'Newt', password: 'newtpass99', dob: '1998-08-08' });
+    check('newt signup 201', s.status === 201, JSON.stringify(s.data));
+    for (const [typeId, rarity, species] of [
+      ['toadstool-imp', 'common', 'Toadstool Imp'],
+      ['dire-wolf', 'rare', 'Dire Wolf'],
+      ['hellpup', 'epic', 'Hellpup'],
+    ]) {
+      const a = await newt.post('/api/pets/adopt', { typeId, name: '' });
+      check('adopt ' + typeId + ' 201 as ' + rarity,
+        a.status === 201 && a.data.pet.typeId === typeId && a.data.pet.rarity === rarity && a.data.pet.species === species,
+        JSON.stringify(a.data));
+      const rel = await newt.post('/api/pets/release', {});
+      check('release ' + typeId + ' 200', rel.status === 200 && rel.data.ok === true);
+    }
+  });
+  const rudy = new Client();
+  await test('retired species: an existing owner keeps their companion (datastore simulation)', async () => {
+    const s = await rudy.post('/api/signup', { username: 'rudy_retro', displayName: 'Rudy', password: 'rudypass99', dob: '1995-03-03' });
+    check('rudy signup 201', s.status === 201, JSON.stringify(s.data));
+    rudy.userId = s.data.user.id;
+    /* Simulate a pre-retirement adoption: write a Chill Penguin straight
+     * into Rudy's record on disk, then reboot so the server reloads it. */
+    await stopServer();
+    const dbFile = path.join(DATA_DIR, 'db.json');
+    const raw = JSON.parse(fs.readFileSync(dbFile, 'utf8'));
+    const ru = raw.users.find((u) => u.username === 'rudy_retro');
+    ru.pet = { typeId: 'penguin', name: 'Waddles', xp: 30, adoptedAt: Date.now(), lastFeed: 0, lastPlay: 0, lastPet: 0, chatXpDate: '', chatXpToday: 0 };
+    fs.writeFileSync(dbFile, JSON.stringify(raw));
+    await startServer();
+    const rc = new Client();
+    const login = await rc.post('/api/login', { username: 'rudy_retro', password: 'rudypass99' });
+    check('rudy logs in after restart', login.status === 200, 'got ' + login.status);
+    const cat = await rc.get('/api/pets/catalog');
+    check('retired pet still resolves as mine (species/emoji/rarity intact)',
+      !!cat.data.mine && cat.data.mine.typeId === 'penguin' && cat.data.mine.species === 'Chill Penguin' &&
+      cat.data.mine.emoji === '🐧' && cat.data.mine.rarity === 'common' && cat.data.mine.name === 'Waddles',
+      JSON.stringify(cat.data.mine));
+    check('catalog list still hides the retired species for rudy too',
+      !cat.data.pets.some((p) => p.id === 'penguin'));
+    const prof = await rc.get('/api/users/' + rudy.userId);
+    check('profile badge renders the retired pet',
+      !!prof.data.user.pet && prof.data.user.pet.typeId === 'penguin' && prof.data.user.pet.emoji === '🐧',
+      JSON.stringify(prof.data.user.pet));
+    const members = await rc.get('/api/members');
+    const mrow = members.data.members.find((m) => m.id === rudy.userId);
+    check('members list renders the retired pet',
+      !!mrow && !!mrow.pet && mrow.pet.typeId === 'penguin' && mrow.pet.emoji === '🐧' && mrow.pet.name === 'Waddles',
+      JSON.stringify(mrow && mrow.pet));
+    const lb = await rc.get('/api/pets/leaderboard');
+    check('Top Pets renders the retired pet',
+      lb.data.top.some((r) => r.username === 'rudy_retro' && r.emoji === '🐧' && r.petName === 'Waddles'),
+      JSON.stringify(lb.data));
+    const feed = await rc.post('/api/pets/interact', { action: 'feed' });
+    check('care actions still work for a retired pet (+8 xp)',
+      feed.status === 200 && feed.data.pet.xp === 38 && feed.data.pet.species === 'Chill Penguin',
+      JSON.stringify(feed.data));
   });
 
   /* ---------- bot pack: Vantahowl Bot + Guardian upgrades + extras ---------- */
@@ -1820,6 +1988,14 @@ async function main() {
     check('versions are unique',
       new Set(releasesLib.RELEASES.map((r) => r.version)).size === releasesLib.RELEASES.length);
   });
+  await test('releases module: v1.3.0 covers channels, fantasy emotes and the pet refresh', async () => {
+    check('newest release is v1.3.0', latestRelease.version === 'v1.3.0', String(latestRelease.version));
+    const body = latestRelease.notes.join('\n');
+    check('notes announce The Tavern + Quest Board', body.includes('The Tavern') && body.includes('Quest Board'));
+    check('notes announce the fantasy emote pack', body.includes(':wizard:') && body.includes(':cloak:') && body.includes('66 built-ins'));
+    check('notes announce the new companions', body.includes('Toadstool Imp') && body.includes('Dire Wolf') && body.includes('Hellpup'));
+    check('notes announce the retirements', body.includes('Chill Penguin') && body.includes('Turbo Hamster') && body.includes('Bamboo Panda'));
+  });
   await test('auto patch notes: first boot posted the release exactly once', async () => {
     const posts = await releasePosts();
     check('one bot patch-notes post per release', posts.length === releasesLib.RELEASES.length, 'count ' + posts.length);
@@ -1967,7 +2143,7 @@ async function main() {
     check('closed battle + winner intact after restart',
       battles.data.battles.some((b) => b.status === 'closed' && b.winnerPostId === battleClipB));
     check('approved emote intact after restart', settings.data.emotes.some((e) => e.name === 'packlove'));
-    check('built-in emotes intact after restart', settings.data.emotes.filter((e) => e.image.indexOf('/emotes/') === 0).length === 48,
+    check('built-in emotes intact after restart', settings.data.emotes.filter((e) => e.image.indexOf('/emotes/') === 0).length === 66,
       'count ' + settings.data.emotes.filter((e) => e.image.indexOf('/emotes/') === 0).length);
     const party = await rc.get('/api/party');
     check('watch party state intact after restart', !!party.data.state && party.data.state.videoId === 'dQw4w9WgXcQ' && party.data.state.playing === false);

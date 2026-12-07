@@ -71,6 +71,8 @@ if (!Array.isArray(db.channels) || db.channels.length === 0) {
     { name: 'Fan Art & Edits', emoji: '🎨', topic: 'Your art, edits, thumbnails and creations — show the pack.', gate: null },
     { name: 'Snack Bar', emoji: '🍕', topic: 'Food pics, munchie runs and snack rankings. Bring napkins.', gate: null },
     { name: 'Night Owls', emoji: '🌙', topic: "For the pack that's up way too late. Quiet hours, loud thoughts.", gate: null },
+    { name: 'The Tavern', emoji: '🏰', topic: 'Pull up a stool by the fire. Quests, characters and glorious nonsense.', gate: null },
+    { name: 'Quest Board', emoji: '📜', topic: 'Post and claim gaming quests: LFG, challenges, achievement hunts and co-op runs.', gate: null },
   ];
   let changed = false;
   for (const w of want) {
@@ -1344,12 +1346,17 @@ app.post('/api/posts/:id/react', requireAuth, (req, res) => {
 app.get('/api/pets/catalog', optionalAuth, (req, res) => {
   const mine = req.user && !req.user.banned && req.user.pet
     ? petsLib.summarize(req.user.pet) : null;
-  res.json({ pets: petsLib.PETS, mine });
+  /* The catalog is the ADOPTABLE list: retired species are filtered out,
+   * but `mine` above still summarizes an owned retired companion. */
+  res.json({ pets: petsLib.adoptablePets(), mine });
 });
 
 app.post('/api/pets/adopt', requireAuth, (req, res) => {
   const def = petsLib.petById(req.body && req.body.typeId);
   if (!def) return res.status(400).json({ error: 'Unknown companion — pick one from the catalog.' });
+  if (def.retired) {
+    return res.status(400).json({ error: 'That companion has retired from the adoption pool — pack members who already have one keep theirs.' });
+  }
   if (req.user.pet) {
     return res.status(400).json({ error: 'You already have a companion — release your current pet first.' });
   }

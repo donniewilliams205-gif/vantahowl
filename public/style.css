@@ -1669,3 +1669,6 @@ body[data-season="summer"] .forest-line .fire-glow { opacity: .9; }
 
 .nick-custom-row { margin-top: 8px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .nick-custom-row input { flex: 1 1 180px; }
+.nick-msg { margin-top: 8px; font-size: .92em; }
+.nick-msg.ok { color: #8fd98a; }
+.nick-msg.err { color: #ff8a7a; font-weight: 600; }

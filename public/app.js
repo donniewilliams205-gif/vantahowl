@@ -1716,15 +1716,58 @@ function renderNicknameRow() {
   const rerollBtn = $('#peNicknameReroll');
   if (rerollBtn) rerollBtn.disabled = !state.me.nickname;
 }
+/* Persistent inline feedback for the nickname controls. A refusal must
+ * never be a toast-only dead end that vanishes in four seconds and
+ * leaves the member thinking the site just "wouldn't let them" — the
+ * reason stays printed right under the controls until the next action. */
+function nicknameMsg(text, isError) {
+  const el = $('#peNicknameMsg');
+  if (!el) return;
+  el.textContent = text || '';
+  el.className = 'nick-msg' + (text ? (isError ? ' err' : ' ok') : '');
+  el.hidden = !text;
+}
+/* Set the exact custom nickname typed in the box. Shared by the Set
+ * button, the Enter key, and the profile Save button (a name typed in
+ * the box is part of the form — Save must never silently drop it).
+ * opts.reload=false skips the loadPack() refresh so a caller mid-save
+ * does not have its other form fields reset. Returns true on success. */
+async function setCustomNickname(opts) {
+  if (!state.me) return false;
+  const input = $('#peNicknameCustom');
+  const name = (input.value || '').trim();
+  if (!name) {
+    nicknameMsg('Type the nickname you want first.', true);
+    toast('Type the nickname you want first');
+    return false;
+  }
+  try {
+    const data = await api('/api/me/nickname/reroll', { method: 'POST', body: { nickname: name } });
+    state.me = data.user;
+    input.value = '';
+    renderNicknameRow();
+    nicknameMsg('🏷️ Your pack nickname is now "' + data.nickname + '" — equipped, showing next to your name.');
+    toast('🏷️ Your pack nickname is now "' + data.nickname + '"');
+    if (!opts || opts.reload !== false) loadPack();
+    return true;
+  } catch (e) {
+    nicknameMsg(e.message, true);
+    toast(e.message);
+    return false;
+  }
+}
 $('#peNicknameToggle').addEventListener('click', async () => {
   if (!state.me || !state.me.nickname) return;
   try {
     const data = await api('/api/me', { method: 'PATCH', body: { nicknameEquipped: !state.me.nicknameEquipped } });
     state.me = data.user;
     renderNicknameRow();
+    nicknameMsg(state.me.nicknameEquipped
+      ? '🏷️ Nickname equipped — the pack sees "' + state.me.nickname + '" next to your name.'
+      : '🏷️ Nickname unequipped — only you can see it now.');
     toast(state.me.nicknameEquipped ? '🏷️ Nickname equipped: "' + state.me.nickname + '"' : '🏷️ Nickname unequipped');
     loadPack();
-  } catch (e) { toast(e.message); }
+  } catch (e) { nicknameMsg(e.message, true); toast(e.message); }
 });
 $('#peNicknameReroll').addEventListener('click', async () => {
   if (!state.me) return;
@@ -1736,23 +1779,14 @@ $('#peNicknameReroll').addEventListener('click', async () => {
     });
     state.me = data.user;
     renderNicknameRow();
+    nicknameMsg('🎲 New pack nickname: "' + data.nickname + '"');
     toast('🎲 New pack nickname: "' + data.nickname + '"');
     loadPack();
-  } catch (e) { toast(e.message); }
+  } catch (e) { nicknameMsg(e.message, true); toast(e.message); }
 });
-$('#peNicknameSet').addEventListener('click', async () => {
-  if (!state.me) return;
-  const input = $('#peNicknameCustom');
-  const name = (input.value || '').trim();
-  if (!name) { toast('Type the nickname you want first'); return; }
-  try {
-    const data = await api('/api/me/nickname/reroll', { method: 'POST', body: { nickname: name } });
-    state.me = data.user;
-    input.value = '';
-    renderNicknameRow();
-    toast('🏷️ Your pack nickname is now "' + data.nickname + '"');
-    loadPack();
-  } catch (e) { toast(e.message); }
+$('#peNicknameSet').addEventListener('click', setCustomNickname);
+$('#peNicknameCustom').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') { e.preventDefault(); setCustomNickname(); }
 });
 function renderAvatarPreview() {
   const prev = $('#peAvatarPreview');
@@ -1828,6 +1862,14 @@ $('#peBannerClear').addEventListener('click', () => {
   $('#peBannerName').textContent = 'Banner will be cleared on save';
 });
 $('#peSave').addEventListener('click', async () => {
+  /* A name typed in the custom nickname box is part of this form — apply
+   * it as part of Save, never silently drop it. If the name is refused,
+   * stop here with the reason showing instead of claiming a clean save
+   * while the nickname stays unchanged. */
+  if (($('#peNicknameCustom').value || '').trim()) {
+    const nickOk = await setCustomNickname({ reload: false });
+    if (!nickOk) return;
+  }
   try {
     const data = await api('/api/me', {
       method: 'PATCH',
