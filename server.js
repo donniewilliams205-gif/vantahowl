@@ -879,6 +879,11 @@ app.use('/api', (req, res, next) => {
   next();
 });
 
+/* Express 4 does not catch async handler rejections — wrap the async
+ * routes so a throw (e.g. bcrypt on a corrupt hash) becomes a clean 500
+ * through the error handler instead of a hung request / crashed process. */
+const asyncRoute = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+
 app.get('/api/health', (req, res) => res.json({ ok: true, name: db.settings.siteName }));
 
 app.get('/api/motto', (req, res) => res.json(ensureMotto()));
@@ -905,7 +910,7 @@ app.get('/api/bootstrap', optionalAuth, (req, res) => {
   });
 });
 
-app.post('/api/signup', async (req, res) => {
+app.post('/api/signup', asyncRoute(async (req, res) => {
   const username = cleanText(req.body.username, 20);
   const displayName = cleanText(req.body.displayName, 30) || username;
   const password = typeof req.body.password === 'string' ? req.body.password : '';
@@ -959,9 +964,9 @@ app.post('/api/signup', async (req, res) => {
   try { botWelcome(user); } catch (e) { console.error('bot welcome failed', e); }
   const csrf = issueSession(res, user);
   res.status(201).json({ user: publicUser(user, user), csrfToken: csrf, streak });
-});
+}));
 
-app.post('/api/login', async (req, res) => {
+app.post('/api/login', asyncRoute(async (req, res) => {
   const username = cleanText(req.body.username, 20);
   const password = typeof req.body.password === 'string' ? req.body.password : '';
   const user = findUserByName(username);
@@ -1001,7 +1006,7 @@ app.post('/api/login', async (req, res) => {
   securityLog('login', username);
   const csrf = issueSession(res, user);
   res.json({ user: publicUser(user, user), csrfToken: csrf, streak });
-});
+}));
 
 app.post('/api/logout', (req, res) => {
   res.clearCookie(SESSION_COOKIE, { path: '/' });
@@ -2554,10 +2559,10 @@ app.patch('/api/admin/suggestions/:id', requireAuth, requireFounder, (req, res) 
 });
 
 /* Force a fresh Kick live check (Founder). */
-app.post('/api/admin/live-check', requireAuth, requireFounder, async (req, res) => {
+app.post('/api/admin/live-check', requireAuth, requireFounder, asyncRoute(async (req, res) => {
   await checkKickLive();
   res.json({ live: liveState() });
-});
+}));
 
 /* ---------------- Socket.IO: live chat + lounge signaling ---------------- */
 function parseCookies(header) {
@@ -2789,6 +2794,35 @@ const NOT_FOUND_PAGE = `<!DOCTYPE html>
   <a href="/">🐺 Back to Vantahowl</a>
   <p class="trees">🌲🌲🌲</p>
 </div></body></html>`;
+
+/* Browsers request /favicon.ico directly even though the page declares
+ * /wolf.webp — serve the pack icon instead of a 404. */
+app.get('/favicon.ico', (req, res) => res.sendFile(path.join(__dirname, 'public', 'wolf-icon-192.png')));
+
+/* Unknown API routes: a clean JSON 404. Without this they fell through to
+ * Express's default HTML error page ("Cannot GET /api/…"), which API
+ * clients — including our own frontend helper — cannot parse. */
+app.use('/api', (req, res) => res.status(404).json({ error: 'Not found.' }));
+
+/* Global error handler: body-parser failures (malformed JSON → 400,
+ * oversized payload → 413) and any unexpected throw land here. API
+ * callers always get JSON with a sane status and a plain-language
+ * message — never the default HTML error page, never a stack trace. */
+// eslint-disable-next-line no-unused-vars
+app.use((err, req, res, next) => {
+  const status = err && Number.isInteger(err.status) && err.status >= 400 && err.status < 600 ? err.status : 500;
+  if (status >= 500) console.error('server error:', err);
+  if (res.headersSent) return;
+  if (req.path.startsWith('/api/')) {
+    const msg = status === 400 ? 'That request could not be read.'
+      : status === 413 ? 'That message or upload is too large.'
+      : status >= 500 ? 'Something broke on the server. Try again in a moment.'
+      : 'Request failed.';
+    return res.status(status).json({ error: msg });
+  }
+  if (status === 404) return res.status(404).type('html').send(NOT_FOUND_PAGE);
+  return res.status(status).type('text').send('Something broke on the server. Try again in a moment.');
+});
 
 app.get('*', (req, res, next) => {
   if (req.path.startsWith('/api/') || req.path.startsWith('/socket.io/') || req.path.startsWith('/uploads/')) return next();

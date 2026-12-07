@@ -2107,6 +2107,49 @@ async function main() {
     check('"shown in your timezone" label present', html.includes('shown in your timezone'));
   });
 
+  /* ---------- server health: error shapes (Dec 7 audit) ---------- */
+  console.log('\n[server health: error shapes]');
+  await test('health: unknown API route is a JSON 404, not the Express HTML page', async () => {
+    const anon = new Client();
+    const r = await anon.get('/api/definitely-not-a-route');
+    check('unknown /api route -> 404', r.status === 404, 'got ' + r.status);
+    check('unknown /api route -> JSON error body', !!r.data && r.data.error === 'Not found.', JSON.stringify(r.data));
+  });
+
+  await test('health: malformed JSON and oversized payloads get JSON errors', async () => {
+    const bad = await fetch(BASE + '/api/login', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{not json',
+    });
+    const badBody = await bad.json().catch(() => null);
+    check('malformed JSON -> 400', bad.status === 400, 'got ' + bad.status);
+    check('malformed JSON -> JSON error body', !!badBody && typeof badBody.error === 'string', JSON.stringify(badBody));
+    const big = await fetch(BASE + '/api/login', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'x', password: 'y'.repeat(70 * 1024) }),
+    });
+    const bigBody = await big.json().catch(() => null);
+    check('oversized JSON -> 413', big.status === 413, 'got ' + big.status);
+    check('oversized JSON -> JSON error body', !!bigBody && typeof bigBody.error === 'string', JSON.stringify(bigBody));
+  });
+
+  await test('health: favicon.ico serves the pack icon, not a 404', async () => {
+    const r = await fetch(BASE + '/favicon.ico');
+    check('favicon -> 200', r.status === 200, 'got ' + r.status);
+    check('favicon -> image content type', (r.headers.get('content-type') || '').startsWith('image/'), r.headers.get('content-type'));
+    await r.arrayBuffer();
+  });
+
+  await test('health: non-object JSON bodies are a clean 400, never a 500', async () => {
+    for (const payload of ['null', '"just a string"', '42']) {
+      const r = await fetch(BASE + '/api/login', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: payload,
+      });
+      const body = await r.json().catch(() => null);
+      check('body ' + payload + ' -> 400 JSON', r.status === 400 && !!body && typeof body.error === 'string',
+        'got ' + r.status);
+    }
+  });
+
   /* ---------- restart persistence ---------- */
   console.log('\n[persistence]');
   await test('data survives a full server restart', async () => {
