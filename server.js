@@ -24,6 +24,7 @@ const automod = require('./lib/automod');
 const mottoLib = require('./lib/motto');
 const petsLib = require('./lib/pets');
 const packQuests = require('./lib/quests');
+const tavernLib = require('./lib/tavern');
 const releasesLib = require('./lib/releases');
 
 /* ---------------- config ---------------- */
@@ -1608,6 +1609,47 @@ app.post('/api/pack-quests/claim', requireAuth, (req, res) => {
   packQuests.noteDailyClaim(store, req.user);
   store.save();
   res.json({ ok: true, reward: quest.coins, coins: req.user.coins, points: req.user.points });
+});
+
+/* ---------------- The Tavern Hearth ----------------
+ * One shared fireplace in The Tavern, tended by the whole pack. State +
+ * decay + cooldowns live in lib/tavern.js; decay is lazy (folded in on
+ * read), so these handlers are the only place the fire ever changes. */
+app.get('/api/tavern', requireAuth, (req, res) => {
+  try {
+    const out = tavernLib.serialize(store, req.user);
+    store.saveSoon(); // serialize applies (and persists) any pending decay
+    res.json(out);
+  } catch (e) {
+    console.error('tavern hearth read failed', e);
+    res.status(500).json({ error: 'The hearth is smoky right now — try again in a moment.' });
+  }
+});
+
+app.post('/api/tavern/log', requireAuth, (req, res) => {
+  try {
+    const out = tavernLib.tossLog(store, req.user);
+    if (!out.ok) {
+      return res.status(400).json({
+        error: 'You just tossed a log — let the fire settle a bit.',
+        cooldownSec: out.cooldownSec,
+      });
+    }
+    store.save();
+    /* Announce it in Tavern chat so the room sees the fire grow. */
+    try {
+      const tavernCh = db.channels.find((c) => c.name === 'The Tavern');
+      if (tavernCh) {
+        postSystemMessage(tavernCh.id,
+          '🪵 ' + req.user.displayName + ' tossed a log on the hearth — the fire is now ' +
+          tavernLib.stageFor(out.hearth.level) + ' (' + out.hearth.level + '%)');
+      }
+    } catch (e) { console.error('tavern hearth chat announce failed', e); }
+    res.json({ ok: true, ...tavernLib.serialize(store, req.user) });
+  } catch (e) {
+    console.error('tavern log toss failed', e);
+    res.status(500).json({ error: 'That log rolled off the fire — try again.' });
+  }
 });
 
 /* ---------------- arcade ---------------- */

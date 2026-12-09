@@ -639,11 +639,127 @@ function selectChannel(id) {
   const ch = state.channels.find((c) => c.id === id);
   $('#chatChannelName').textContent = ch ? ch.name : '';
   renderChannelBanner(ch);
+  updateTavernHearth(ch);
   restoreDraft(); // (12) bring back this channel's unsent words
   loadFeed();
   if (state.socket) state.socket.emit('chat:join', id);
   else loadChatHistory(id);
 }
+
+/* ---------------- The Tavern Hearth ----------------
+ * The Tavern channel gets a living fireplace banner + a warm glow.
+ * State comes from /api/tavern; the fire is shared by the whole pack.
+ * While the Tavern is open we re-check every 30s, and a 1s ticker runs
+ * the Toss-a-Log cooldown countdown on the button. */
+let tavernState = null;      // last /api/tavern payload
+let tavernCooldownEnd = 0;   // local timestamp when my cooldown lifts
+let tavernNextPoll = 0;      // local timestamp of the next background refresh
+const HEARTH_STAGE_EMOJI = { 0: '💨', 1: '✨', 2: '🔥', 3: '🔥', 4: '🌋' };
+
+function inTavern() {
+  const ch = state.channels.find((c) => c.id === state.currentChannel);
+  return !!ch && ch.name === 'The Tavern';
+}
+
+function updateTavernHearth(ch) {
+  const box = $('#tavernHearth');
+  const feed = $('#view-feed');
+  const isTavern = !!ch && ch.name === 'The Tavern';
+  if (feed) feed.classList.toggle('tavern-glow', isTavern);
+  if (!box) return;
+  if (!isTavern) { box.hidden = true; box.innerHTML = ''; tavernState = null; return; }
+  box.hidden = false;
+  if (!state.me) {
+    /* Signed-out packmates still get the cozy scene — just no log to toss. */
+    box.className = 'tavern-hearth hearth-stage-1';
+    box.innerHTML = hearthSceneHtml(1) +
+      '<div class="hearth-info"><div class="hearth-stage">✨ The Tavern Hearth</div>' +
+      '<div class="hearth-meta">The fire crackles softly, tended by the pack. Sign in to toss a log. 🪵</div></div>';
+    return;
+  }
+  loadTavernHearth();
+}
+
+function hearthSceneHtml(stageIndex) {
+  let embers = '';
+  for (let i = 1; i <= 6; i++) embers += '<span class="hearth-ember e' + i + '"></span>';
+  return '<div class="hearth-scene"><div class="hearth-fire">' +
+    '<div class="hearth-smoke"></div>' +
+    '<div class="flame flame-outer"></div><div class="flame flame-mid"></div><div class="flame flame-inner"></div>' +
+    embers +
+    '<div class="hearth-logs"></div>' +
+    '</div></div>';
+}
+
+function renderTavernHearth() {
+  const box = $('#tavernHearth');
+  if (!box || !tavernState) return;
+  const s = tavernState;
+  box.className = 'tavern-hearth hearth-stage-' + s.stageIndex;
+  const keeper = s.lastKeeper
+    ? 'Last log tossed by <b>' + esc(s.lastKeeper) + '</b>'
+    : 'No logs yet today — the hearth waits for its first keeper';
+  box.innerHTML = hearthSceneHtml(s.stageIndex) +
+    '<div class="hearth-info">' +
+      '<div class="hearth-stage">' + (HEARTH_STAGE_EMOJI[s.stageIndex] || '🔥') + ' ' + esc(s.stage) + '</div>' +
+      '<div class="hearth-meta">Fire level <b>' + s.level + '%</b> · ' + keeper + '</div>' +
+      '<div class="hearth-bar"><div class="hearth-fill" style="width:' + s.level + '%"></div></div>' +
+    '</div>';
+  const btn = document.createElement('button');
+  btn.className = 'btn gold hearth-btn';
+  btn.id = 'tossLogBtn';
+  btn.textContent = '🪵 Toss a Log';
+  btn.onclick = tossLog;
+  box.appendChild(btn);
+  paintTossButton();
+}
+
+/* Enable/disable the toss button from the local cooldown clock. */
+function paintTossButton() {
+  const btn = $('#tossLogBtn');
+  if (!btn) return;
+  const left = Math.ceil((tavernCooldownEnd - Date.now()) / 1000);
+  if (left > 0) {
+    btn.disabled = true;
+    btn.textContent = '🪵 Next log in ' + Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
+  } else {
+    btn.disabled = false;
+    btn.textContent = '🪵 Toss a Log';
+  }
+}
+
+async function loadTavernHearth() {
+  if (!state.me || !inTavern()) return;
+  try {
+    tavernState = await api('/api/tavern');
+    tavernCooldownEnd = Date.now() + (tavernState.myCooldownSec || 0) * 1000;
+    renderTavernHearth();
+  } catch (e) { /* hearth stays as-is; the next poll retries */ }
+}
+
+async function tossLog() {
+  const btn = $('#tossLogBtn');
+  if (btn) btn.disabled = true;
+  try {
+    tavernState = await api('/api/tavern/log', { method: 'POST', body: {} });
+    tavernCooldownEnd = Date.now() + (tavernState.myCooldownSec || 0) * 1000;
+    renderTavernHearth();
+    toast('🪵 Log on the fire — ' + tavernState.stage + ' (' + tavernState.level + '%)');
+  } catch (e) {
+    toast(e.message);
+    loadTavernHearth();
+  }
+}
+
+/* 1s ticker: run the cooldown countdown; refresh the fire every 30s. */
+setInterval(() => {
+  if (!inTavern() || !state.me) return;
+  paintTossButton();
+  if (Date.now() >= tavernNextPoll) {
+    tavernNextPoll = Date.now() + 30000;
+    loadTavernHearth();
+  }
+}, 1000);
 
 /* ---------------- saved posts ---------------- */
 function refreshPosts() {

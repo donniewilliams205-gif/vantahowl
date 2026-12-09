@@ -16,6 +16,7 @@ const automodLib = require('../lib/automod');
 const mottoLib = require('../lib/motto');
 const petsLib = require('../lib/pets');
 const questsLib = require('../lib/quests');
+const tavernLib = require('../lib/tavern');
 const releasesLib = require('../lib/releases');
 const { dayKey } = require('../lib/util');
 const { BUILTIN_EMOTES } = require('../lib/emotes');
@@ -600,6 +601,96 @@ async function main() {
     check('weekly coins landed exactly', wAfter === wBefore + 100, wBefore + ' -> ' + wAfter);
     const wAgain = await quester.post('/api/pack-quests/claim', { questId: 'pq-weekly' });
     check('weekly double claim 400', wAgain.status === 400);
+  });
+
+  /* ---------- The Tavern Hearth ---------- */
+  console.log('\n[tavern hearth]');
+  await test('tavern hearth: stage mapping boundaries (unit)', async () => {
+    check('level 0 is Cold Ashes', tavernLib.stageFor(0) === 'Cold Ashes');
+    check('levels 1 and 25 are Embers', tavernLib.stageFor(1) === 'Embers' && tavernLib.stageFor(25) === 'Embers');
+    check('levels 26 and 60 are Cozy Fire', tavernLib.stageFor(26) === 'Cozy Fire' && tavernLib.stageFor(60) === 'Cozy Fire');
+    check('levels 61 and 90 are Roaring Hearth', tavernLib.stageFor(61) === 'Roaring Hearth' && tavernLib.stageFor(90) === 'Roaring Hearth');
+    check('levels 91 and 100 are Blazing Feast Fire', tavernLib.stageFor(91) === 'Blazing Feast Fire' && tavernLib.stageFor(100) === 'Blazing Feast Fire');
+    check('stage indexes run 0..4 in order',
+      [0, 10, 40, 75, 95].map((l) => tavernLib.stageIndex(l)).join(',') === '0,1,2,3,4');
+  });
+  await test('tavern hearth: lazy decay math (unit)', async () => {
+    const fakeStore = { data: {} };
+    const now = Date.now();
+    const h = tavernLib.ensureHearth(fakeStore, now);
+    h.level = 50; h.updatedAt = now - 25 * 60 * 1000; // 25 idle minutes = 5 points
+    check('25 idle minutes burn 5 points', tavernLib.getHearth(fakeStore, now).level === 45,
+      'level ' + tavernLib.getHearth(fakeStore, now).level);
+    h.level = 10; h.updatedAt = now - 10 * 3600 * 1000; // way past a full fire's life
+    check('long-neglected fire dies to 0, never negative', tavernLib.getHearth(fakeStore, now).level === 0);
+    h.level = 30; h.updatedAt = now - 4 * 60 * 1000; // under one decay step
+    check('under 5 idle minutes costs nothing yet', tavernLib.getHearth(fakeStore, now).level === 30);
+    h.updatedAt = now - 6 * 60 * 1000; // 6 minutes: 1 point, 1 minute of credit kept
+    const after = tavernLib.getHearth(fakeStore, now);
+    check('partial decay step keeps the leftover minute', after.level === 29 && now - after.updatedAt === 60 * 1000,
+      JSON.stringify(after));
+  });
+  await test('tavern hearth: toss boosts, caps, cooldown (unit)', async () => {
+    const fakeStore = { data: {} };
+    const u = { id: 'user_fire', username: 'fire_wolf' };
+    const v = { id: 'user_ember', username: 'ember_wolf' };
+    const now = Date.now();
+    const t1 = tavernLib.tossLog(fakeStore, u, now);
+    check('first toss ok, +15 from cold', t1.ok === true && t1.hearth.level === 15, JSON.stringify(t1));
+    check('keeper recorded', t1.hearth.lastKeeper === 'fire_wolf' && t1.hearth.lastKeeperAt === now);
+    const t2 = tavernLib.tossLog(fakeStore, u, now + 1000);
+    check('second toss inside 30 min blocked', t2.ok === false && t2.cooldownSec > 0 && t2.cooldownSec <= 1800,
+      JSON.stringify(t2));
+    check('blocked toss did not raise the fire', tavernLib.getHearth(fakeStore, now + 1000).level === 15);
+    const t3 = tavernLib.tossLog(fakeStore, v, now + 1000);
+    check('a different wolf can still toss', t3.ok === true && t3.hearth.level === 30);
+    check('cooldown expires after 30 minutes',
+      tavernLib.cooldownSec(fakeStore, u, now + 31 * 60 * 1000) === 0 &&
+      tavernLib.tossLog(fakeStore, u, now + 31 * 60 * 1000).ok === true);
+    const h = tavernLib.ensureHearth(fakeStore, now);
+    h.level = 95; h.updatedAt = now + 31 * 60 * 1000;
+    const t4 = tavernLib.tossLog(fakeStore, v, now + 32 * 60 * 1000);
+    check('toss caps the fire at 100', t4.ok === true && t4.hearth.level === 100, JSON.stringify(t4.hearth.level));
+    const view = tavernLib.serialize(fakeStore, v, now + 32 * 60 * 1000);
+    check('serialize shape sane', view.level === 100 && view.stage === 'Blazing Feast Fire' &&
+      view.lastKeeper === 'ember_wolf' && view.myCooldownSec > 0, JSON.stringify(view));
+  });
+  await test('tavern hearth API: auth required', async () => {
+    const anonGet = await ANON.get('/api/tavern');
+    check('anon GET tavern 401', anonGet.status === 401, 'got ' + anonGet.status);
+    const ghost = new Client();
+    await ghost.post('/api/signup', { username: 'hearth_ghost', displayName: 'Ghost', password: 'ghostpass99', dob: '1995-05-05' });
+    delete ghost.cookies.vh_session; // keep CSRF, drop the session -> requireAuth must 401
+    const anonPost = await ghost.post('/api/tavern/log', {});
+    check('POST log without a session 401', anonPost.status === 401, 'got ' + anonPost.status);
+  });
+  const firekeeper = new Client();
+  await test('tavern hearth API: read, toss, cooldown, chat announcement', async () => {
+    const s = await firekeeper.post('/api/signup', { username: 'fire_keeper', displayName: 'Keeper', password: 'keeperpass99', dob: '1998-08-08' });
+    check('firekeeper signup 201', s.status === 201, JSON.stringify(s.data));
+    const before = (await firekeeper.get('/api/tavern')).data;
+    check('GET shape: level/stage/lastKeeper/myCooldownSec',
+      Number.isInteger(before.level) && before.level >= 0 && before.level <= 100 &&
+      typeof before.stage === 'string' && before.stage.length > 0 &&
+      (before.lastKeeper === null || typeof before.lastKeeper === 'string') &&
+      before.myCooldownSec === 0, JSON.stringify(before));
+    const toss = await firekeeper.post('/api/tavern/log', {});
+    check('toss ok', toss.status === 200 && toss.data.ok === true, JSON.stringify(toss.data));
+    check('toss raised the fire by exactly 15', toss.data.level === Math.min(100, before.level + 15),
+      before.level + ' -> ' + toss.data.level);
+    check('toss names the keeper', toss.data.lastKeeper === 'fire_keeper', JSON.stringify(toss.data.lastKeeper));
+    check('toss starts my cooldown', toss.data.myCooldownSec > 1700 && toss.data.myCooldownSec <= 1800,
+      'cooldown ' + toss.data.myCooldownSec);
+    const again = await firekeeper.post('/api/tavern/log', {});
+    check('immediate second toss 400 with cooldown', again.status === 400 && again.data.cooldownSec > 0,
+      JSON.stringify(again.data));
+    const boot = await ANON.get('/api/bootstrap');
+    const tavernCh = boot.data.channels.find((c) => c.name === 'The Tavern');
+    check('Tavern channel exists', !!tavernCh);
+    const hist = await firekeeper.get('/api/channels/' + tavernCh.id + '/messages');
+    check('log toss announced in Tavern chat',
+      hist.data.messages.some((m) => m.text && m.text.includes('tossed a log on the hearth') && m.text.includes('Keeper')),
+      JSON.stringify(hist.data.messages.slice(-2)));
   });
 
   /* ---------- LFG ---------- */
@@ -2127,13 +2218,12 @@ async function main() {
     check('versions are unique',
       new Set(releasesLib.RELEASES.map((r) => r.version)).size === releasesLib.RELEASES.length);
   });
-  await test('releases module: v1.4.1 covers the five new channels', async () => {
-    check('newest release is v1.4.1', latestRelease.version === 'v1.4.1', String(latestRelease.version));
+  await test('releases module: v1.5.0 covers the Tavern Hearth', async () => {
+    check('newest release is v1.5.0', latestRelease.version === 'v1.5.0', String(latestRelease.version));
     const body = latestRelease.notes.join('\n');
-    check('notes announce the five new rooms', ['Hall of Fame', 'Horror Corner', 'Anime Club', 'The Jukebox', 'The Mod Den']
-      .every((n) => body.includes(n)));
-    check('previous release v1.4.0 still in the changelog',
-      releasesLib.RELEASES.some((r) => r.version === 'v1.4.0' && r.notes.join('\n').includes('Pack Quests')));
+    check('notes announce the Tavern Hearth', body.includes('Tavern') && body.includes('Hearth'));
+    check('previous release v1.4.1 still in the changelog',
+      releasesLib.RELEASES.some((r) => r.version === 'v1.4.1' && r.notes.join('\n').includes('Hall of Fame')));
   });
   await test('auto patch notes: first boot posted the release exactly once', async () => {
     const posts = await releasePosts();
