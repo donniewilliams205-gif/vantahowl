@@ -74,6 +74,11 @@ if (!Array.isArray(db.channels) || db.channels.length === 0) {
     { name: 'Night Owls', emoji: '🌙', topic: "For the pack that's up way too late. Quiet hours, loud thoughts.", gate: null },
     { name: 'The Tavern', emoji: '🏰', topic: 'Pull up a stool by the fire. Quests, characters and glorious nonsense.', gate: null },
     { name: 'Quest Board', emoji: '📜', topic: 'Post and claim gaming quests: LFG, challenges, achievement hunts and co-op runs.', gate: null },
+    { name: 'Hall of Fame', emoji: '🏆', topic: 'The winners wall. Clip Contest champions, Pack MVPs and Game Night legends live here forever.', gate: null },
+    { name: 'Horror Corner', emoji: '👻', topic: 'Horror games, scary movies and things that go bump in the night. Enter if you dare.', gate: null },
+    { name: 'Anime Club', emoji: '🌸', topic: 'Anime talk, recommendations and watch picks. Dubs, subs and everything in between.', gate: null },
+    { name: 'The Jukebox', emoji: '🎵', topic: 'Songs on repeat, Pack-made tracks and the one stuck in your head right now.', gate: null },
+    { name: 'The Mod Den', emoji: '🐉', topic: 'Game mods and modded builds: showcases, loadouts, WIPs and help getting yours running.', gate: null },
   ];
   let changed = false;
   for (const w of want) {

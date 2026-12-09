@@ -170,7 +170,7 @@ async function main() {
   musicId = boot.data.channels.find((c) => c.name === 'Music').id;
   clipsId = boot.data.channels.find((c) => c.name === 'Clips & Videos').id;
   stonerId = boot.data.channels.find((c) => c.name === 'Stoner Lounge').id;
-  check('19 default channels seeded (incl. Pack Pets + Stoner Lounge + 12 added)', boot.data.channels.length === 19);
+  check('24 default channels seeded (incl. Pack Pets + Stoner Lounge + 17 added)', boot.data.channels.length === 24);
   check('Pack Pets channel seeded', boot.data.channels.some((c) => c.name === 'Pack Pets'));
   check('Setup Showcase channel seeded', boot.data.channels.some((c) => c.name === 'Setup Showcase'));
   check('Express Yourself channel seeded', boot.data.channels.some((c) => c.name === 'Express Yourself'));
@@ -184,14 +184,24 @@ async function main() {
   check('Night Owls channel seeded', boot.data.channels.some((c) => c.name === 'Night Owls'));
   check('The Tavern channel seeded', boot.data.channels.some((c) => c.name === 'The Tavern'));
   check('Quest Board channel seeded', boot.data.channels.some((c) => c.name === 'Quest Board'));
-  check('new channels are ungated', ['Game Night HQ', 'Patch Notes', 'Fan Art & Edits', 'Snack Bar', 'Night Owls', 'The Tavern', 'Quest Board']
+  check('Hall of Fame channel seeded', boot.data.channels.some((c) => c.name === 'Hall of Fame'));
+  check('Horror Corner channel seeded', boot.data.channels.some((c) => c.name === 'Horror Corner'));
+  check('Anime Club channel seeded', boot.data.channels.some((c) => c.name === 'Anime Club'));
+  check('The Jukebox channel seeded', boot.data.channels.some((c) => c.name === 'The Jukebox'));
+  check('The Mod Den channel seeded', boot.data.channels.some((c) => c.name === 'The Mod Den'));
+  check('new channels are ungated', ['Game Night HQ', 'Patch Notes', 'Fan Art & Edits', 'Snack Bar', 'Night Owls', 'The Tavern', 'Quest Board', 'Hall of Fame', 'Horror Corner', 'Anime Club', 'The Jukebox', 'The Mod Den']
     .every((n) => { const c = boot.data.channels.find((x) => x.name === n); return c && !c.gate; }));
   const tavernCh = boot.data.channels.find((c) => c.name === 'The Tavern');
   const questCh = boot.data.channels.find((c) => c.name === 'Quest Board');
-  check('fantasy channels appended last in order (Tavern 17, Quest Board 18)',
-    !!tavernCh && !!questCh && tavernCh.order === 17 && questCh.order === 18 &&
-    boot.data.channels[boot.data.channels.length - 2].name === 'The Tavern' &&
-    boot.data.channels[boot.data.channels.length - 1].name === 'Quest Board',
+  check('fantasy channels in order (Tavern 17, Quest Board 18)',
+    !!tavernCh && !!questCh && tavernCh.order === 17 && questCh.order === 18,
+    JSON.stringify(boot.data.channels.map((c) => c.name + ':' + c.order)));
+  const newFive = ['Hall of Fame', 'Horror Corner', 'Anime Club', 'The Jukebox', 'The Mod Den']
+    .map((n) => boot.data.channels.find((c) => c.name === n));
+  check('five newest channels appended last in order (Hall of Fame 19 … The Mod Den 23)',
+    newFive.every((c, i) => !!c && c.order === 19 + i) &&
+    boot.data.channels.slice(-5).map((c) => c.name).join('|') === 'Hall of Fame|Horror Corner|Anime Club|The Jukebox|The Mod Den' &&
+    newFive.every((c) => typeof c.id === 'string' && c.id.length > 0 && c.hidden === false),
     JSON.stringify(boot.data.channels.map((c) => c.name + ':' + c.order)));
 
   /* ---------- daily pack motto ---------- */
@@ -1720,14 +1730,14 @@ async function main() {
   await test('channel list: anon sees public rooms only, signed-in adult sees all', async () => {
     const anon = await ANON.get('/api/channels');
     check('anon /api/channels 200', anon.status === 200);
-    check('anon sees 18 public channels (fresh data: 19 total, Stoner Lounge gated)',
-      anon.data.channels.length === 18, 'got ' + anon.data.channels.length);
+    check('anon sees 23 public channels (fresh data: 24 total, Stoner Lounge gated)',
+      anon.data.channels.length === 23, 'got ' + anon.data.channels.length);
     check('anon does NOT see Stoner Lounge', !anon.data.channels.some((c) => c.name === 'Stoner Lounge'));
-    for (const n of ['Game Night HQ', 'Patch Notes', 'Fan Art & Edits', 'Snack Bar', 'Night Owls', 'The Tavern', 'Quest Board']) {
+    for (const n of ['Game Night HQ', 'Patch Notes', 'Fan Art & Edits', 'Snack Bar', 'Night Owls', 'The Tavern', 'Quest Board', 'Hall of Fame', 'Horror Corner', 'Anime Club', 'The Jukebox', 'The Mod Den']) {
       check('anon sees ' + n, anon.data.channels.some((c) => c.name === n));
     }
     const adult = await alice.get('/api/channels');
-    check('signed-in adult sees all 19 channels', adult.data.channels.length === 19, 'got ' + adult.data.channels.length);
+    check('signed-in adult sees all 24 channels', adult.data.channels.length === 24, 'got ' + adult.data.channels.length);
     check('adult sees Stoner Lounge', adult.data.channels.some((c) => c.name === 'Stoner Lounge'));
   });
 
@@ -2117,13 +2127,13 @@ async function main() {
     check('versions are unique',
       new Set(releasesLib.RELEASES.map((r) => r.version)).size === releasesLib.RELEASES.length);
   });
-  await test('releases module: v1.4.0 covers Pack Quests', async () => {
-    check('newest release is v1.4.0', latestRelease.version === 'v1.4.0', String(latestRelease.version));
+  await test('releases module: v1.4.1 covers the five new channels', async () => {
+    check('newest release is v1.4.1', latestRelease.version === 'v1.4.1', String(latestRelease.version));
     const body = latestRelease.notes.join('\n');
-    check('notes announce Pack Quests daily missions', body.includes('Pack Quests') && body.includes('daily missions'));
-    check('notes announce the Pack Grinder weekly', body.includes('Pack Grinder') && body.includes('100🪙'));
-    check('previous release v1.3.0 still in the changelog',
-      releasesLib.RELEASES.some((r) => r.version === 'v1.3.0' && r.notes.join('\n').includes('The Tavern')));
+    check('notes announce the five new rooms', ['Hall of Fame', 'Horror Corner', 'Anime Club', 'The Jukebox', 'The Mod Den']
+      .every((n) => body.includes(n)));
+    check('previous release v1.4.0 still in the changelog',
+      releasesLib.RELEASES.some((r) => r.version === 'v1.4.0' && r.notes.join('\n').includes('Pack Quests')));
   });
   await test('auto patch notes: first boot posted the release exactly once', async () => {
     const posts = await releasePosts();
