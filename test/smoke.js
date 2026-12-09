@@ -15,6 +15,7 @@ const nicknames = require('../lib/nicknames');
 const automodLib = require('../lib/automod');
 const mottoLib = require('../lib/motto');
 const petsLib = require('../lib/pets');
+const questsLib = require('../lib/quests');
 const releasesLib = require('../lib/releases');
 const { dayKey } = require('../lib/util');
 const { BUILTIN_EMOTES } = require('../lib/emotes');
@@ -461,6 +462,134 @@ async function main() {
   await test('pack leaderboard shows weekly points', async () => {
     const lb = await alice.get('/api/leaderboard');
     check('leaderboard has alice with points', lb.data.top.some((r) => r.user.username === 'luna_wolf' && r.weeklyPoints > 0));
+  });
+
+  /* ---------- Pack Quests (daily missions) ---------- */
+  console.log('\n[pack quests]');
+  await test('pack quest definitions are sane (unit)', async () => {
+    check('6 daily quests', questsLib.DAILY_QUESTS.length === 6);
+    check('daily ids unique', new Set(questsLib.DAILY_QUESTS.map((q) => q.id)).size === 6);
+    check('daily metrics unique', new Set(questsLib.DAILY_QUESTS.map((q) => q.metric)).size === 6);
+    check('targets + rewards modest', questsLib.DAILY_QUESTS.every((q) => q.target >= 1 && q.coins >= 10 && q.coins <= 25 && q.points >= 1),
+      JSON.stringify(questsLib.DAILY_QUESTS));
+    check('weekly quest: claim 5 dailies for 100 coins', questsLib.WEEKLY_QUEST.target === 5 && questsLib.WEEKLY_QUEST.coins === 100);
+  });
+  await test('pack quest state: bump caps, day reset, weekly counter (unit)', async () => {
+    const fakeStore = { data: {} };
+    const u = { id: 'user_unit' };
+    const now = Date.now();
+    questsLib.bump(fakeStore, u, 'posts', 1, now);
+    questsLib.bump(fakeStore, u, 'posts', 1, now);
+    const today = questsLib.dailyRecord(fakeStore, u, 'pq-post', now);
+    check('bump caps progress at target', today.progress === 1 && today.claimed === false, JSON.stringify(today));
+    const tomorrow = questsLib.dailyRecord(fakeStore, u, 'pq-post', now + 24 * 3600 * 1000);
+    check('new dayKey starts a fresh record', tomorrow.progress === 0 && tomorrow.claimed === false && tomorrow.dayKey !== today.dayKey,
+      JSON.stringify(tomorrow));
+    const view = questsLib.serialize(fakeStore, u, now + 24 * 3600 * 1000);
+    check('serialize on a new day shows zeroed progress', view.quests.every((q) => q.progress === 0 && !q.claimed));
+    questsLib.noteDailyClaim(fakeStore, u, now);
+    questsLib.noteDailyClaim(fakeStore, u, now);
+    check('weekly counter counts daily claims', questsLib.weeklyRecord(fakeStore, u, now).dailyClaims === 2);
+    const thisWeek = questsLib.weeklyRecord(fakeStore, u, now);
+    const nextWeek = questsLib.weeklyRecord(fakeStore, u, now + 7 * 24 * 3600 * 1000);
+    check('new weekKey starts a fresh weekly record', nextWeek.dailyClaims === 0 && nextWeek.weekKey !== thisWeek.weekKey);
+  });
+  await test('pack quests API: auth required', async () => {
+    const anonGet = await ANON.get('/api/pack-quests');
+    check('anon GET pack-quests 401', anonGet.status === 401, 'got ' + anonGet.status);
+    const ghost = new Client();
+    await ghost.post('/api/signup', { username: 'pq_ghost', displayName: 'Ghost', password: 'ghostpass99', dob: '1996-06-06' });
+    delete ghost.cookies.vh_session; // keep CSRF, drop the session -> requireAuth must 401
+    const anonClaim = await ghost.post('/api/pack-quests/claim', { questId: 'pq-post' });
+    check('claim without a session 401', anonClaim.status === 401, 'got ' + anonClaim.status);
+  });
+  const quester = new Client();
+  await test('pack quests API: progress via post/chat/react, claims pay once, weekly grinder', async () => {
+    const s = await quester.post('/api/signup', { username: 'quest_wolf', displayName: 'Quest', password: 'questpass99', dob: '1999-09-09' });
+    check('quester signup 201', s.status === 201, JSON.stringify(s.data));
+
+    /* Visit: loading the den (bootstrap) auto-progresses it. */
+    await quester.get('/api/bootstrap');
+    let view = (await quester.get('/api/pack-quests')).data;
+    check('6 daily quests listed', view.quests.length === 6, JSON.stringify(view.quests && view.quests.length));
+    check('weekly quest listed, 0 claims so far', !!view.weekly && view.weekly.target === 5 && view.weekly.dailyClaims === 0, JSON.stringify(view.weekly));
+    const visit = view.quests.find((q) => q.id === 'pq-visit');
+    check('bootstrap visit auto-progresses', !!visit && visit.progress === 1 && visit.complete === true, JSON.stringify(visit));
+
+    /* Post: progress, then claim pays exactly once. */
+    await quester.post('/api/channels/' + lobbyId + '/posts', { text: 'pack quest post ' + Date.now() });
+    view = (await quester.get('/api/pack-quests')).data;
+    const postQ = view.quests.find((q) => q.id === 'pq-post');
+    check('post progress 1/1', !!postQ && postQ.progress === 1 && postQ.complete === true, JSON.stringify(postQ));
+    const coinsBefore = (await quester.get('/api/me')).data.user.coins;
+    const claim = await quester.post('/api/pack-quests/claim', { questId: 'pq-post' });
+    check('post claim pays 15 coins', claim.status === 200 && claim.data.reward === 15, JSON.stringify(claim.data));
+    const coinsAfter = (await quester.get('/api/me')).data.user.coins;
+    check('coins increased by exactly the reward', coinsAfter === coinsBefore + 15, coinsBefore + ' -> ' + coinsAfter);
+    const again = await quester.post('/api/pack-quests/claim', { questId: 'pq-post' });
+    check('second claim of same quest 400', again.status === 400);
+    const early = await quester.post('/api/pack-quests/claim', { questId: 'pq-chat' });
+    check('claim before completion 400', early.status === 400);
+    const bogus = await quester.post('/api/pack-quests/claim', { questId: 'pq-nope' });
+    check('unknown quest claim 400', bogus.status === 400);
+    const wEarly = await quester.post('/api/pack-quests/claim', { questId: 'pq-weekly' });
+    check('weekly claim before 5 dailies 400', wEarly.status === 400);
+    view = (await quester.get('/api/pack-quests')).data;
+    check('weekly counter incremented by the daily claim', view.weekly.dailyClaims === 1 && view.weekly.progress === 1, JSON.stringify(view.weekly));
+    check('claimed daily shows the claimed flag', view.quests.find((q) => q.id === 'pq-post').claimed === true);
+
+    /* Chat: 5 messages over the socket (320ms apart clears the flood gate). */
+    const qSock = await connectSocket(quester);
+    for (let i = 0; i < 5; i++) {
+      qSock.emit('chat:send', { channelId: lobbyId, text: 'pack quest chat ' + i + ' ' + Date.now() });
+      await sleep(320);
+    }
+    await sleep(300);
+    qSock.disconnect();
+    view = (await quester.get('/api/pack-quests')).data;
+    const chatQ = view.quests.find((q) => q.id === 'pq-chat');
+    check('chat progress 5/5', !!chatQ && chatQ.progress === 5 && chatQ.complete === true, JSON.stringify(chatQ));
+
+    /* Reactions: only fresh adds count — react once to 3 different posts. */
+    for (let i = 0; i < 3; i++) {
+      const p = await bob.post('/api/channels/' + lobbyId + '/posts', { text: 'react target ' + i + ' ' + Date.now() });
+      await quester.post('/api/posts/' + p.data.post.id + '/react', { emoji: '🔥' });
+    }
+    view = (await quester.get('/api/pack-quests')).data;
+    const reactQ = view.quests.find((q) => q.id === 'pq-react');
+    check('reaction progress 3/3', !!reactQ && reactQ.progress === 3 && reactQ.complete === true, JSON.stringify(reactQ));
+
+    /* Kudos: give one to alice. */
+    const members = (await quester.get('/api/members')).data.members;
+    const aliceRow = members.find((m) => m.username === 'luna_wolf');
+    check('alice found in members', !!aliceRow);
+    const k = await quester.post('/api/users/' + aliceRow.id + '/kudos', {});
+    check('kudos given 201', k.status === 201, JSON.stringify(k.data));
+    view = (await quester.get('/api/pack-quests')).data;
+    check('kudos progress 1/1', view.quests.find((q) => q.id === 'pq-kudos').progress === 1);
+
+    /* Pet care: adopt a companion, then feed it. */
+    const adopt = await quester.post('/api/pets/adopt', { typeId: 'wolf-pup', name: 'Questpup' });
+    check('adopt 201', adopt.status === 201, JSON.stringify(adopt.data));
+    const feed = await quester.post('/api/pets/interact', { action: 'feed' });
+    check('feed 200', feed.status === 200, JSON.stringify(feed.data));
+    view = (await quester.get('/api/pack-quests')).data;
+    check('pet care progress 1/1', view.quests.find((q) => q.id === 'pq-pet').progress === 1);
+
+    /* Claim the remaining dailies, then cash in the Pack Grinder. */
+    for (const id of ['pq-visit', 'pq-chat', 'pq-react', 'pq-kudos', 'pq-pet']) {
+      const c = await quester.post('/api/pack-quests/claim', { questId: id });
+      check('claim ' + id + ' ok', c.status === 200, JSON.stringify(c.data));
+    }
+    view = (await quester.get('/api/pack-quests')).data;
+    check('weekly complete after 6 daily claims', view.weekly.complete === true && view.weekly.dailyClaims === 6, JSON.stringify(view.weekly));
+    const wBefore = (await quester.get('/api/me')).data.user.coins;
+    const wClaim = await quester.post('/api/pack-quests/claim', { questId: 'pq-weekly' });
+    check('weekly claim pays 100 coins', wClaim.status === 200 && wClaim.data.reward === 100, JSON.stringify(wClaim.data));
+    const wAfter = (await quester.get('/api/me')).data.user.coins;
+    check('weekly coins landed exactly', wAfter === wBefore + 100, wBefore + ' -> ' + wAfter);
+    const wAgain = await quester.post('/api/pack-quests/claim', { questId: 'pq-weekly' });
+    check('weekly double claim 400', wAgain.status === 400);
   });
 
   /* ---------- LFG ---------- */
@@ -1988,13 +2117,13 @@ async function main() {
     check('versions are unique',
       new Set(releasesLib.RELEASES.map((r) => r.version)).size === releasesLib.RELEASES.length);
   });
-  await test('releases module: v1.3.0 covers channels, fantasy emotes and the pet refresh', async () => {
-    check('newest release is v1.3.0', latestRelease.version === 'v1.3.0', String(latestRelease.version));
+  await test('releases module: v1.4.0 covers Pack Quests', async () => {
+    check('newest release is v1.4.0', latestRelease.version === 'v1.4.0', String(latestRelease.version));
     const body = latestRelease.notes.join('\n');
-    check('notes announce The Tavern + Quest Board', body.includes('The Tavern') && body.includes('Quest Board'));
-    check('notes announce the fantasy emote pack', body.includes(':wizard:') && body.includes(':cloak:') && body.includes('66 built-ins'));
-    check('notes announce the new companions', body.includes('Toadstool Imp') && body.includes('Dire Wolf') && body.includes('Hellpup'));
-    check('notes announce the retirements', body.includes('Chill Penguin') && body.includes('Turbo Hamster') && body.includes('Bamboo Panda'));
+    check('notes announce Pack Quests daily missions', body.includes('Pack Quests') && body.includes('daily missions'));
+    check('notes announce the Pack Grinder weekly', body.includes('Pack Grinder') && body.includes('100🪙'));
+    check('previous release v1.3.0 still in the changelog',
+      releasesLib.RELEASES.some((r) => r.version === 'v1.3.0' && r.notes.join('\n').includes('The Tavern')));
   });
   await test('auto patch notes: first boot posted the release exactly once', async () => {
     const posts = await releasePosts();

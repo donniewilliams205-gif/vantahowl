@@ -23,6 +23,7 @@ const emotesLib = require('./lib/emotes');
 const automod = require('./lib/automod');
 const mottoLib = require('./lib/motto');
 const petsLib = require('./lib/pets');
+const packQuests = require('./lib/quests');
 const releasesLib = require('./lib/releases');
 
 /* ---------------- config ---------------- */
@@ -681,6 +682,19 @@ function serializePoll(poll, viewer) {
   };
 }
 
+/**
+ * Pack Quests (daily missions) progress — see lib/quests.js. Every hook
+ * goes through this wrapper so a quest bug can never break a core flow
+ * (posting, chatting, reacting…): failures are logged and swallowed.
+ */
+function bumpPackQuest(user, metric, n) {
+  try {
+    packQuests.bump(store, user, metric, n || 1);
+  } catch (e) {
+    console.error('pack quest progress failed', e);
+  }
+}
+
 /** Activity reward bundle: coins (capped), points, quest progress, badges. */
 function reward(storeRef, user, opts) {
   const { coins = 0, points = 0, reason, metric } = opts;
@@ -889,6 +903,11 @@ app.get('/api/health', (req, res) => res.json({ ok: true, name: db.settings.site
 app.get('/api/motto', (req, res) => res.json(ensureMotto()));
 
 app.get('/api/bootstrap', optionalAuth, (req, res) => {
+  /* Pack Quests: loading the den counts as today's visit. */
+  if (req.user && !req.user.banned) {
+    bumpPackQuest(req.user, 'visit');
+    store.saveSoon();
+  }
   const s = db.settings;
   res.json({
     settings: {
@@ -1249,6 +1268,7 @@ app.post('/api/channels/:id/posts', requireAuth, (req, res) => {
   if (image) req.user.stats.imagePosts += 1;
   grantPetXp(req.user, petsLib.POST_XP);
   const { badges } = reward(store, req.user, { coins: 5, points: 10, reason: 'post', metric: 'posts' });
+  bumpPackQuest(req.user, 'posts');
   store.save();
   const dupReasons = noteDuplicate(req.user.id, text, post.channelId);
   guardianFlagWithDup('post', post.id, req.user, post.text, guardian, dupReasons);
@@ -1340,7 +1360,8 @@ app.post('/api/posts/:id/react', requireAuth, (req, res) => {
   if (!post.reactions[emoji]) post.reactions[emoji] = [];
   const list = post.reactions[emoji];
   const idx = list.indexOf(req.user.id);
-  if (idx >= 0) list.splice(idx, 1); else list.push(req.user.id);
+  if (idx >= 0) list.splice(idx, 1);
+  else { list.push(req.user.id); bumpPackQuest(req.user, 'reactions'); } // only fresh reactions count
   store.saveSoon();
   res.json({ reactions: serializePost(post, req.user).reactions });
 });
@@ -1397,6 +1418,7 @@ app.post('/api/pets/interact', requireAuth, (req, res) => {
   }
   req.user.pet[def.field] = Date.now();
   req.user.pet.xp = (req.user.pet.xp || 0) + def.xp;
+  bumpPackQuest(req.user, 'petCare');
   store.save();
   res.json({ pet: petsLib.summarize(req.user.pet), gained: def.xp });
 });
@@ -1543,6 +1565,46 @@ app.post('/api/quests/claim', requireAuth, (req, res) => {
   res.json({ ok: true, reward: quest.reward, coins: req.user.coins });
 });
 
+/* ---------------- Pack Quests (daily missions) ----------------
+ * Separate from the weekly quests above: /api/quests was already taken
+ * by those, so the daily missions live under /api/pack-quests. Progress
+ * is bumped by the real activity handlers via bumpPackQuest(); see
+ * lib/quests.js for definitions and state. */
+app.get('/api/pack-quests', requireAuth, (req, res) => {
+  const out = packQuests.serialize(store, req.user);
+  store.saveSoon(); // serialize lazily creates today's records
+  res.json(out);
+});
+
+app.post('/api/pack-quests/claim', requireAuth, (req, res) => {
+  const questId = req.body && req.body.questId;
+
+  /* The weekly Pack Grinder pays out on claimed daily missions. */
+  if (questId === packQuests.WEEKLY_QUEST.id) {
+    const wq = packQuests.WEEKLY_QUEST;
+    const rec = packQuests.weeklyRecord(store, req.user);
+    if (rec.claimed) return res.status(400).json({ error: 'Already claimed.' });
+    if (rec.dailyClaims < wq.target) return res.status(400).json({ error: 'Quest not finished yet.' });
+    rec.claimed = true;
+    game.awardCoins(store, req.user, wq.coins, 'packquest:' + wq.id);
+    game.addPoints(req.user, wq.points);
+    store.save();
+    return res.json({ ok: true, reward: wq.coins, coins: req.user.coins, points: req.user.points });
+  }
+
+  const quest = packQuests.dailyQuestById(questId);
+  if (!quest) return res.status(400).json({ error: 'Unknown quest.' });
+  const rec = packQuests.dailyRecord(store, req.user, quest.id);
+  if (rec.claimed) return res.status(400).json({ error: 'Already claimed.' });
+  if (rec.progress < quest.target) return res.status(400).json({ error: 'Quest not finished yet.' });
+  rec.claimed = true;
+  game.awardCoins(store, req.user, quest.coins, 'packquest:' + quest.id);
+  game.addPoints(req.user, quest.points);
+  packQuests.noteDailyClaim(store, req.user);
+  store.save();
+  res.json({ ok: true, reward: quest.coins, coins: req.user.coins, points: req.user.points });
+});
+
 /* ---------------- arcade ---------------- */
 app.post('/api/arcade/spin', requireAuth, (req, res) => {
   const today = dayKey();
@@ -1653,6 +1715,7 @@ app.post('/api/users/:id/kudos', requireAuth, (req, res) => {
   }
   req.user.kudosWeek.count += 1;
   req.user.stats.kudosGiven += 1;
+  bumpPackQuest(req.user, 'kudos');
   target.stats.kudosReceived += 1;
   const myBadges = game.checkBadges(req.user);
   const theirBadges = game.checkBadges(target);
@@ -2637,6 +2700,7 @@ io.on('connection', (socket) => {
     user.stats.chats += 1;
     grantPetXp(user, petsLib.CHAT_XP, { chat: true });
     reward(store, user, { coins: 1, points: 1, reason: 'chat', metric: 'chats' });
+    bumpPackQuest(user, 'chats');
     store.saveSoon();
     const out = { id: msg.id, text: msg.text, createdAt: msg.createdAt, author: publicUser(user, user) };
     io.to('chan:' + channel.id).emit('chat:message', { channelId: channel.id, message: out });

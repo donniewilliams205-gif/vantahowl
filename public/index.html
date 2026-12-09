@@ -16,13 +16,13 @@
 <meta name="twitter:image" content="https://vantahowl.onrender.com/wolf-banner.jpg">
 <meta name="twitter:title" content="Vantahowl — Where the Pack Lives">
 <meta name="twitter:description" content="The community home of Bludhound420 and the pack — channels, clips, live chat, a voice & video lounge, quests and Game Night Saturdays 8 PM CT. 🐺🌕">
-<link rel="icon" type="image/webp" href="/wolf.webp?v=forest25">
+<link rel="icon" type="image/webp" href="/wolf.webp?v=forest26">
 <link rel="manifest" href="/manifest.json">
 <link rel="apple-touch-icon" href="/wolf-icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Metal+Mania&family=Cinzel:wght@700;900&family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/style.css?v=forest25">
+<link rel="stylesheet" href="/style.css?v=forest26">
 </head>
 <body>
 <a class="skip-link" href="#mainContent">Skip to content</a>
@@ -165,7 +165,7 @@
 
 <header class="topbar">
   <div class="brand">
-    <img class="brand-wolf" src="/wolf.webp?v=forest25" alt="Vantahowl wolf">
+    <img class="brand-wolf" src="/wolf.webp?v=forest26" alt="Vantahowl wolf">
     <span class="brand-name" id="brandName">VANTAHOWL</span>
   </div>
   <div class="top-actions">
@@ -207,7 +207,7 @@
     <span class="leaf l7"></span>
   </div>
   <div class="hero-inner">
-    <div class="hero-wolf"><img src="/wolf.webp?v=forest25" alt="The Vantahowl wolf — Bludhound420's hellhound howling at the blood moon"></div>
+    <div class="hero-wolf"><img src="/wolf.webp?v=forest26" alt="The Vantahowl wolf — Bludhound420's hellhound howling at the blood moon"></div>
     <h1 id="heroTitle">VANTAHOWL</h1>
     <p class="tagline">ONE PACK. ONE HOWL.</p>
     <p class="announcement" id="announcement"></p>
@@ -231,6 +231,7 @@
     <nav class="side-nav">
       <button data-nav="feed" class="active">🏠 Den Feed</button>
       <button data-nav="pack">🐺 The Pack</button>
+      <button data-nav="quests">🎯 Pack Quests</button>
       <button data-nav="messages">✉️ Messages <span class="nav-badge" id="dmBadge" hidden>0</span></button>
       <button data-nav="saved">🔖 Saved</button>
       <button data-nav="watchparty">🎬 Watch Party</button>
@@ -421,6 +422,20 @@
         <div id="emoteMine"></div>
         <h4>Pack emotes</h4>
         <div id="emoteGallery" class="emote-gallery"></div>
+      </div>
+    </div>
+
+    <!-- PACK QUESTS -->
+    <div class="view" id="view-quests" hidden>
+      <div class="card">
+        <h3>🎯 Pack Quests — Daily Missions</h3>
+        <p class="muted">Fresh missions every day. Finish them for Howl Coins and rank points, then claim before the moon rolls over.</p>
+        <div id="packQuestList"></div>
+      </div>
+      <div class="card">
+        <h3>👑 Weekly Quest</h3>
+        <p class="muted">Claim 5 daily missions in one week to finish the Pack Grinder.</p>
+        <div id="packQuestWeekly"></div>
       </div>
     </div>
 
@@ -749,6 +764,6 @@
 <div id="toasts"></div>
 
 <script src="/socket.io/socket.io.js"></script>
-<script src="/app.js?v=forest25"></script>
+<script src="/app.js?v=forest26"></script>
 </body>
 </html>

@@ -1149,6 +1149,7 @@ $$('.side-nav button').forEach((b) => b.addEventListener('click', () => {
   $$('.view').forEach((v) => v.hidden = true);
   $('#view-' + b.dataset.nav).hidden = false;
   if (b.dataset.nav === 'pack') loadPack();
+  if (b.dataset.nav === 'quests') loadPackQuests();
   if (b.dataset.nav === 'arcade') loadArcade();
   if (b.dataset.nav === 'lfg') loadLfg();
   if (b.dataset.nav === 'members') loadMembers();
@@ -3050,6 +3051,48 @@ async function loadPackCounts() {
     $('#packCounts').hidden = false;
     $('#packCountText').textContent = '🐺 ' + data.members.length + ' pack members · 🟢 ' + online + ' online now';
   } catch (e) { /* counts are garnish */ }
+}
+
+/* ---------------- Pack Quests (daily missions) ---------------- */
+function packQuestRow(quest, onClaim) {
+  const pct = Math.max(0, Math.min(100, Math.round(quest.progress / quest.target * 100)));
+  const row = document.createElement('div');
+  row.className = 'quest' + (quest.complete || quest.claimed ? ' done' : '');
+  row.innerHTML = '<div><div>' + quest.icon + ' ' + esc(quest.label) + '</div>' +
+    '<div class="quest-bar"><div class="quest-fill" style="width:' + pct + '%"></div></div>' +
+    '<span class="muted tiny">' + quest.progress + '/' + quest.target + ' · <span class="quest-pct">' + pct + '%</span> · reward ' + quest.coins + '🪙 + ' + quest.points + ' pts</span></div>';
+  if (quest.claimed) row.innerHTML += '<span class="founder-badge">✅ Claimed</span>';
+  else if (quest.complete) {
+    const btn = document.createElement('button');
+    btn.className = 'btn gold small';
+    btn.textContent = 'Claim ' + quest.coins + '🪙';
+    btn.onclick = () => onClaim(quest);
+    row.appendChild(btn);
+  }
+  return row;
+}
+
+async function loadPackQuests() {
+  if (!state.me) {
+    $('#packQuestList').innerHTML = '<p class="muted">Sign in to take on daily missions.</p>';
+    $('#packQuestWeekly').innerHTML = '';
+    return;
+  }
+  try {
+    const q = await api('/api/pack-quests');
+    const claim = async (quest) => {
+      try {
+        const data = await api('/api/pack-quests/claim', { method: 'POST', body: { questId: quest.id } });
+        setCoins(data.coins);
+        toast('Quest reward claimed: +' + data.reward + ' Howl Coins 🪙');
+        loadPackQuests();
+      } catch (e) { toast(e.message); }
+    };
+    $('#packQuestList').innerHTML = '';
+    for (const quest of q.quests) $('#packQuestList').appendChild(packQuestRow(quest, claim));
+    $('#packQuestWeekly').innerHTML = '';
+    $('#packQuestWeekly').appendChild(packQuestRow(q.weekly, claim));
+  } catch (e) { toast(e.message); }
 }
 setInterval(loadPackCounts, 60000);
 
