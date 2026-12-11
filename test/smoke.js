@@ -2218,12 +2218,38 @@ async function main() {
     check('versions are unique',
       new Set(releasesLib.RELEASES.map((r) => r.version)).size === releasesLib.RELEASES.length);
   });
-  await test('releases module: v1.5.0 covers the Tavern Hearth', async () => {
-    check('newest release is v1.5.0', latestRelease.version === 'v1.5.0', String(latestRelease.version));
+  await test('releases module: v1.5.1 covers the contest last-call banner', async () => {
+    check('newest release is v1.5.1', latestRelease.version === 'v1.5.1', String(latestRelease.version));
     const body = latestRelease.notes.join('\n');
-    check('notes announce the Tavern Hearth', body.includes('Tavern') && body.includes('Hearth'));
-    check('previous release v1.4.1 still in the changelog',
-      releasesLib.RELEASES.some((r) => r.version === 'v1.4.1' && r.notes.join('\n').includes('Hall of Fame')));
+    check('notes announce the contest last-call banner', body.includes('CLIP CONTEST') && body.includes('banner'));
+    check('previous release v1.5.0 still in the changelog',
+      releasesLib.RELEASES.some((r) => r.version === 'v1.5.0' && r.notes.join('\n').includes('Hearth')));
+  });
+  await test('contest banner: site-wide markup, copy, expiry and dismiss are wired', async () => {
+    const html = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
+    const src = fs.readFileSync(path.join(ROOT, 'public', 'app.js'), 'utf8');
+    const css = fs.readFileSync(path.join(ROOT, 'public', 'style.css'), 'utf8');
+    check('banner element exists in the served page', html.includes('id="contestBanner"'));
+    check('banner carries the last-call copy',
+      html.includes('🏆 CLIP CONTEST — LAST CALL: entries close tonight, Fri Dec 11 at 11:59 PM CT!') &&
+      html.includes('Post your best clip in Clips &amp; Videos') &&
+      html.includes('most 🔥 takes the Champion Crown, crowned live Sat Dec 12 at Game Night (8 PM CT) 👑'));
+    check('banner sits above the hero (every view, signed in or out)',
+      html.indexOf('id="contestBanner"') > -1 &&
+      html.indexOf('id="contestBanner"') < html.indexOf('<section class="hero">'));
+    check('dismiss button exists', html.includes('id="contestBannerX"'));
+    check('banner styling exists and honors [hidden]',
+      css.includes('.contest-banner {') && css.includes('.contest-banner[hidden]'));
+    check('expiry constant matches the contest strip', src.includes("CONTEST_BANNER_UNTIL = '2026-12-13T06:00:00Z'"));
+    check('banner hides itself after expiry',
+      src.includes('Date.now() >= new Date(CONTEST_BANNER_UNTIL).getTime()'));
+    check('click finds Clips & Videos by name, no hardcoded id',
+      src.includes("c.name === 'Clips & Videos'") && src.includes('selectChannel(ch.id)'));
+    check('dismiss is session-scoped and does not navigate',
+      src.includes('sessionStorage.setItem(CONTEST_BANNER_DISMISS_KEY') &&
+      src.includes('sessionStorage.getItem(CONTEST_BANNER_DISMISS_KEY') &&
+      /contestBannerX'\)[\s\S]{0,200}stopPropagation/.test(src));
+    check('asset version bumped to forest29', html.includes('forest29') && !html.includes('forest28'));
   });
   await test('auto patch notes: first boot posted the release exactly once', async () => {
     const posts = await releasePosts();

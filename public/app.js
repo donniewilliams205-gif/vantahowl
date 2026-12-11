@@ -157,6 +157,38 @@ function applyLive() {
   if (live.url) banner.href = live.url;
 }
 
+/* ---------------- Clip Contest last-call banner (temporary) ----------------
+ * Site-wide banner for the Dec 9–11 Clip Contest, shown on every view,
+ * signed in or out. Clicking jumps to Clips & Videos; the × dismisses it
+ * for the rest of the browser session. Auto-expires with the in-channel
+ * contest strip after crowning night — no manual removal needed. */
+const CONTEST_BANNER_UNTIL = '2026-12-13T06:00:00Z';
+const CONTEST_BANNER_DISMISS_KEY = 'vh-contest-banner-dismissed';
+function initContestBanner() {
+  const banner = $('#contestBanner');
+  if (!banner) return;
+  let dismissed = false;
+  try { dismissed = sessionStorage.getItem(CONTEST_BANNER_DISMISS_KEY) === '1'; } catch (e) { /* private mode */ }
+  if (dismissed || Date.now() >= new Date(CONTEST_BANNER_UNTIL).getTime()) { banner.hidden = true; return; }
+  banner.hidden = false;
+  const go = () => {
+    const ch = (state.channels || []).find((c) => c.name === 'Clips & Videos');
+    document.querySelector('[data-nav="feed"]').click();
+    if (ch) selectChannel(ch.id);
+  };
+  banner.addEventListener('click', go);
+  banner.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); }
+  });
+  const x = $('#contestBannerX');
+  if (x) x.addEventListener('click', (e) => {
+    e.stopPropagation(); // dismissing must not navigate
+    banner.hidden = true;
+    try { sessionStorage.setItem(CONTEST_BANNER_DISMISS_KEY, '1'); } catch (err) { /* private mode */ }
+  });
+}
+initContestBanner();
+
 function renderMotto(motto) {
   const line = $('#mottoLine');
   const text = $('#mottoText');
