@@ -155,39 +155,9 @@ function applyLive() {
   if (!live) { banner.hidden = true; return; }
   banner.hidden = !live.show;
   if (live.url) banner.href = live.url;
+  const titleEl = $('#liveBannerTitle');
+  if (titleEl) titleEl.textContent = live.title ? ' — ' + live.title : '';
 }
-
-/* ---------------- Clip Contest last-call banner (temporary) ----------------
- * Site-wide banner for the Dec 9–11 Clip Contest, shown on every view,
- * signed in or out. Clicking jumps to Clips & Videos; the × dismisses it
- * for the rest of the browser session. Auto-expires with the in-channel
- * contest strip after crowning night — no manual removal needed. */
-const CONTEST_BANNER_UNTIL = '2026-12-13T06:00:00Z';
-const CONTEST_BANNER_DISMISS_KEY = 'vh-contest-banner-dismissed';
-function initContestBanner() {
-  const banner = $('#contestBanner');
-  if (!banner) return;
-  let dismissed = false;
-  try { dismissed = sessionStorage.getItem(CONTEST_BANNER_DISMISS_KEY) === '1'; } catch (e) { /* private mode */ }
-  if (dismissed || Date.now() >= new Date(CONTEST_BANNER_UNTIL).getTime()) { banner.hidden = true; return; }
-  banner.hidden = false;
-  const go = () => {
-    const ch = (state.channels || []).find((c) => c.name === 'Clips & Videos');
-    document.querySelector('[data-nav="feed"]').click();
-    if (ch) selectChannel(ch.id);
-  };
-  banner.addEventListener('click', go);
-  banner.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); }
-  });
-  const x = $('#contestBannerX');
-  if (x) x.addEventListener('click', (e) => {
-    e.stopPropagation(); // dismissing must not navigate
-    banner.hidden = true;
-    try { sessionStorage.setItem(CONTEST_BANNER_DISMISS_KEY, '1'); } catch (err) { /* private mode */ }
-  });
-}
-initContestBanner();
 
 function renderMotto(motto) {
   const line = $('#mottoLine');
@@ -334,6 +304,14 @@ function authorHtml(a) {
   let smoke = [], bats = [], flocks = [], skyAmb = 'low';
   let meteor = null, nextBatAt = 9000 + Math.random() * 14000, nextMeteorAt = 5000 + Math.random() * 9000;
   let nextFlockAt = 12000 + Math.random() * 16000;
+  /* forest wildlife (v1.6.0): deer wandering the tree line, rabbits
+     hopping the clearing, and a pair of wolves that now and then
+     climbs the cliff to howl at the blood moon. All silhouettes,
+     all occasional — the forest breathes, it does not parade. */
+  let deer = [], rabbits = [], cliffWolves = null;
+  let nextDeerAt = 7000 + Math.random() * 9000;
+  let nextRabbitAt = 4500 + Math.random() * 7000;
+  let nextWolfAt = 13000 + Math.random() * 12000;
   /* seasons: the background follows the real-world season (visitor's local
      date, northern hemisphere, meteorological seasons). Winter Dec–Feb,
      Spring Mar–May, Summer Jun–Aug, Autumn Sep–Nov. Published as
@@ -476,6 +454,213 @@ function authorHtml(a) {
         if (b.x < -90 || b.x > cv.width + 90) flocks.splice(i, 1);
       }
     }
+    /* ---------- forest wildlife: deer, rabbits, cliff wolves ---------- */
+    const groundScale = Math.max(.62, Math.min(1.05, cv.width / 1200));
+    const feetY = cv.height - 15 * groundScale;
+    const critterFill = '#150a0e';
+    const critterRim = 'rgba(255,90,110,.34)';
+    /* deer: a slow silhouette crossing the tree line every ~40–80s,
+       sometimes with a fawn trailing; may pause mid-clearing to graze */
+    if (!reduced && skyAmb !== 'off' && t >= nextDeerAt) {
+      nextDeerAt = t + 40000 + Math.random() * 40000;
+      if (deer.length < 2) {
+        const dir = Math.random() < .5 ? 1 : -1;
+        const mk = (size, behind) => ({
+          x: dir > 0 ? -90 - behind : cv.width + 90 + behind,
+          dir, size, v: (.32 + Math.random() * .16) * groundScale,
+          phase: Math.random() * Math.PI * 2,
+          grazeAt: .25 + Math.random() * .5, grazeUntil: 0, grazed: false,
+        });
+        deer.push(mk(1, 0));
+        if (Math.random() < .45) deer.push(mk(.58, 95 * groundScale)); // fawn
+      }
+    }
+    for (let i = deer.length - 1; i >= 0; i--) {
+      const d = deer[i];
+      const u = groundScale * d.size;
+      const grazing = t < d.grazeUntil;
+      const headDown = grazing ? Math.min(1, (d.grazeUntil - t) / 600) *
+        Math.min(1, Math.max(0, (t - (d.grazeUntil - 3200)) / 600)) : 0;
+      ctx.save();
+      ctx.translate(d.x, feetY);
+      ctx.scale(d.dir * u, u);
+      ctx.globalAlpha = .92;
+      ctx.fillStyle = critterFill;
+      ctx.strokeStyle = critterRim;
+      ctx.lineWidth = 1.1;
+      const bob = grazing ? 0 : Math.sin(d.phase * 2) * 1.1;
+      /* legs: diagonal pairs swing against each other */
+      ctx.lineCap = 'round';
+      const leg = (hipX, swing) => {
+        const kneeX = hipX + Math.sin(swing) * 7, hoofX = hipX + Math.sin(swing + .5) * 10;
+        ctx.lineWidth = 3.4;
+        ctx.strokeStyle = critterFill;
+        ctx.beginPath();
+        ctx.moveTo(hipX, -30 + bob);
+        ctx.lineTo(kneeX, -16);
+        ctx.lineTo(hoofX, 0);
+        ctx.stroke();
+      };
+      const sw = grazing ? .12 : d.phase;
+      leg(-15, sw + Math.PI); leg(13, sw);
+      leg(-10, sw); leg(17, sw + Math.PI);
+      /* body */
+      ctx.beginPath();
+      ctx.ellipse(0, -36 + bob, 23, 10.5, 0, 0, 7);
+      ctx.fill(); ctx.strokeStyle = critterRim; ctx.lineWidth = 1; ctx.stroke();
+      /* tail */
+      ctx.beginPath();
+      ctx.moveTo(-22, -42 + bob); ctx.lineTo(-27, -33 + bob); ctx.lineTo(-20, -33 + bob);
+      ctx.closePath(); ctx.fill();
+      /* neck + head (lowers to graze) */
+      const hx = 30 + headDown * 7, hy = -58 + bob + headDown * 30;
+      ctx.beginPath();
+      ctx.moveTo(13, -44 + bob);
+      ctx.quadraticCurveTo(22, -52 + bob + headDown * 14, hx - 3, hy + 3);
+      ctx.lineTo(hx + 3, hy + 8);
+      ctx.quadraticCurveTo(20, -38 + bob + headDown * 10, 17, -30 + bob);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.save();
+      ctx.translate(hx, hy);
+      ctx.rotate(.5 + headDown * .9);
+      ctx.beginPath(); ctx.ellipse(0, 0, 7.5, 4.2, 0, 0, 7); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); /* ear */
+      ctx.ellipse(-5, -4, 4.6, 1.9, -.7, 0, 7); ctx.fill();
+      ctx.restore();
+      /* antlers (the big one only) */
+      if (d.size > .8) {
+        ctx.strokeStyle = critterFill;
+        ctx.lineWidth = 1.9;
+        const ax = hx - 4, ay = hy - 3;
+        ctx.beginPath();
+        ctx.moveTo(ax, ay);
+        ctx.quadraticCurveTo(ax - 3, ay - 11 + headDown * 6, ax - 8, ay - 17 + headDown * 10);
+        ctx.moveTo(ax - 2, ay - 7 + headDown * 4);
+        ctx.lineTo(ax + 3, ay - 13 + headDown * 7);
+        ctx.moveTo(ax - 5, ay - 12 + headDown * 7);
+        ctx.lineTo(ax - 11, ay - 15 + headDown * 9);
+        ctx.stroke();
+      }
+      ctx.restore();
+      if (!reduced) {
+        const frac = d.dir > 0 ? d.x / cv.width : 1 - d.x / cv.width;
+        if (!d.grazed && frac > d.grazeAt && frac < .92) {
+          d.grazed = true;
+          d.grazeUntil = t + 3200;
+        }
+        if (!grazing) {
+          d.x += d.dir * d.v;
+          d.phase += .045 * (d.v / groundScale) * 2.4;
+        }
+        if (d.x < -130 || d.x > cv.width + 130) deer.splice(i, 1);
+      }
+    }
+    /* rabbits: hop-pause-hop across the clearing every ~25–55s */
+    if (!reduced && skyAmb !== 'off' && t >= nextRabbitAt) {
+      nextRabbitAt = t + 25000 + Math.random() * 30000;
+      if (rabbits.length < 3) {
+        const dir = Math.random() < .5 ? 1 : -1;
+        const n = 1 + Math.floor(Math.random() * 3);
+        for (let k = 0; k < n; k++) {
+          rabbits.push({
+            x: dir > 0 ? -40 - k * 55 : cv.width + 40 + k * 55,
+            dir, size: .8 + Math.random() * .35,
+            phase: Math.random() * Math.PI * 2, hop: 0,
+          });
+        }
+      }
+    }
+    for (let i = rabbits.length - 1; i >= 0; i--) {
+      const r = rabbits[i];
+      const u = groundScale * r.size;
+      const hopCycle = (t / 620 + r.phase) % 1;
+      const airborne = hopCycle < .55 ? Math.sin(hopCycle / .55 * Math.PI) : 0;
+      const lift = airborne * 15;
+      ctx.save();
+      ctx.translate(r.x, feetY - lift * u);
+      ctx.scale(r.dir * u, u);
+      ctx.globalAlpha = .92;
+      ctx.fillStyle = critterFill;
+      ctx.strokeStyle = critterRim;
+      ctx.lineWidth = 1;
+      /* body + head */
+      ctx.beginPath(); ctx.ellipse(0, -8, 10.5, 6.8, -.12, 0, 7); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.arc(10, -13, 4.8, 0, 7); ctx.fill(); ctx.stroke();
+      /* long ears swept back, bouncing with the hop */
+      const earSwing = airborne * .35;
+      ctx.beginPath(); ctx.ellipse(5.5, -20, 2.1, 7.5, .55 + earSwing, 0, 7); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(8.5, -20.5, 2.1, 8, .38 + earSwing, 0, 7); ctx.fill();
+      /* feet + pale tail */
+      ctx.beginPath(); ctx.ellipse(7, -1.6, 4.6, 1.9, 0, 0, 7); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(-6, -1.6, 5.2, 2.1, 0, 0, 7); ctx.fill();
+      ctx.globalAlpha = .5;
+      ctx.fillStyle = '#d8d3c8';
+      ctx.beginPath(); ctx.arc(-10.5, -10, 2.6, 0, 7); ctx.fill();
+      ctx.restore();
+      if (!reduced) {
+        /* advance only while airborne: hop, pause, hop */
+        if (airborne > 0) r.x += r.dir * (1.5 + airborne * 1.6) * groundScale;
+        if (r.x < -80 || r.x > cv.width + 80) rabbits.splice(i, 1);
+      }
+    }
+    /* cliff wolves: every ~55–100s a pair fades in on the left cliff
+       top, one howling at the blood moon, and melts back into the dark.
+       Anchored to the SVG scene's slice math so they stand on the rock;
+       on narrow screens the cliff is cropped away (like the cliff owl),
+       so they simply stay home. */
+    if (!reduced && skyAmb !== 'off' && !cliffWolves && t >= nextWolfAt) {
+      cliffWolves = { born: t, stay: 15000 };
+      nextWolfAt = t + 55000 + Math.random() * 45000;
+    }
+    if (cliffWolves) {
+      const age = t - cliffWolves.born;
+      if (age > cliffWolves.stay || reduced) cliffWolves = null;
+      else {
+        const forestH = cv.width <= 720 ? 140 : 250;
+        const sc = Math.max(cv.width / 1440, forestH / 260);
+        const cliffX = (vx) => cv.width / 2 + (vx - 720) * sc;
+        const cliffY = (vy) => cv.height - (260 - vy) * sc;
+        const fade = Math.min(1, age / 2600, (cliffWolves.stay - age) / 2600);
+        const drawWolf = (vx, size, howling, sway) => {
+          const x = cliffX(vx), y = cliffY(46);
+          if (x < 24 || x > cv.width - 10) return;
+          ctx.save();
+          ctx.translate(x, y);
+          ctx.scale(sc * size, sc * size);
+          ctx.rotate(Math.sin(t / 2600 + sway) * .012);
+          ctx.globalAlpha = .94 * Math.max(0, fade);
+          ctx.fillStyle = '#0a0406';
+          ctx.strokeStyle = 'rgba(255,90,110,.4)';
+          ctx.lineWidth = 1.1;
+          const snoutY = howling ? -59 : -47, snoutX = howling ? -21 : -24;
+          ctx.beginPath();
+          ctx.moveTo(15, 0);
+          ctx.quadraticCurveTo(21, -5, 17, -15);
+          ctx.quadraticCurveTo(13, -31, 3, -41);
+          ctx.lineTo(-1, -47);
+          ctx.lineTo(-5, -55); /* ear */
+          ctx.lineTo(-3, -48);
+          ctx.quadraticCurveTo(-12, snoutY + 6, snoutX, snoutY); /* muzzle */
+          ctx.lineTo(-13, -43); /* jaw */
+          ctx.quadraticCurveTo(-8, -37, -8, -29);
+          ctx.lineTo(-7, -11);
+          ctx.lineTo(-8, 0);
+          ctx.lineTo(-2, 0);
+          ctx.lineTo(-1, -10);
+          ctx.quadraticCurveTo(4, -6, 9, -2);
+          ctx.lineTo(15, 0);
+          ctx.closePath();
+          ctx.fill(); ctx.stroke();
+          /* tail curled around the haunch */
+          ctx.beginPath();
+          ctx.ellipse(17, -3, 8, 3.2, .35, 0, 7);
+          ctx.fill();
+          ctx.restore();
+        };
+        drawWolf(226, 1, true, 0);
+        drawWolf(256, .76, false, 2.1);
+      }
+    }
     /* shooting embers: a fast crimson-gold streak, every so often */
     if (!reduced && skyAmb !== 'off' && !meteor && t >= nextMeteorAt) {
       const dir = Math.random() < .5 ? 1 : -1;
@@ -577,6 +762,7 @@ async function boot() {
   state.vibes = data.vibes;
   state.emotes = data.emotes || [];
   state.live = data.live || null;
+  state.wheel = Array.isArray(data.wheel) ? data.wheel : null;
   if (data.motto) renderMotto(data.motto); else loadMotto();
   applyLive();
   setDmUnread(data.dmUnread || 0);
@@ -1057,6 +1243,7 @@ function bindPostEvents(root) {
     if (b.dataset.react === '🔥') fireBurst(b); // (10) 🔥 burst
     try {
       const data = await api('/api/posts/' + b.dataset.post + '/react', { method: 'POST', body: { emoji: b.dataset.react } });
+      badgeToasts(data.newBadges);
       const article = $('#post-' + b.dataset.post);
       if (article) article.querySelector('.reactions').innerHTML = state.reactions.map((e) => {
         const r = data.reactions[e]; const count = r ? r.count : 0;
@@ -1273,8 +1460,8 @@ function connectSocket() {
     $('#howlToday').textContent = data.today;
   });
   socket.on('howl:mine', (data) => {
-    $('#howlMine').textContent = data.total;
-    $('#howlStreak').textContent = data.streak;
+    if (data.total !== undefined) $('#howlMine').textContent = data.total;
+    if (data.streak !== undefined) $('#howlStreak').textContent = data.streak;
     badgeToasts(data.newBadges);
   });
   initLoungeSocket(socket);
@@ -1452,31 +1639,71 @@ async function loadArcadeBoard() {
     ? data.fastest.map((r, i) => '<div class="lb-row"><span>' + (i + 1) + '. ' + authorHtml(r.user) + '</span><b>' + r.ms + ' ms</b></div>').join('')
     : '<p class="muted">No sprints yet. Set the pace.</p>';
 }
+/* The Howl Wheel: twelve segments rendered from the server's table
+ * (bootstrap `wheel`), so the picture always matches the payout math.
+ * The server draws the prize; the wheel then spins to land its pointer
+ * on that exact segment. */
+const WHEEL_FALLBACK = [5, 10, 0, 15, 5, 25, 10, 0, 20, 50, 30, 100];
+const WHEEL_COLORS = ['#8f0420', '#1c0508', '#3a0a12', '#a30420', '#24060d', '#57030f',
+  '#8f0420', '#12040a', '#6d0318', '#3d2a08', '#a30420', '#8a6a14'];
+function renderWheel() {
+  const wheel = $('#spinWheel');
+  if (!wheel) return;
+  const amounts = (state.wheel && state.wheel.length === 12) ? state.wheel : WHEEL_FALLBACK;
+  const stops = amounts.map((a, i) =>
+    WHEEL_COLORS[i] + ' ' + (i * 30) + 'deg ' + ((i + 1) * 30) + 'deg').join(', ');
+  wheel.style.background = 'conic-gradient(' + stops + ')';
+  wheel.querySelectorAll('.spin-seg-label').forEach((el) => el.remove());
+  amounts.forEach((a, i) => {
+    const label = document.createElement('span');
+    label.className = 'spin-seg-label' + (a >= 100 ? ' jackpot' : a === 0 ? ' zero' : '');
+    label.textContent = a === 0 ? '🌑' : a;
+    /* segment center sits at i*30+15deg clockwise from the top */
+    label.style.transform = 'rotate(' + (i * 30 + 15) + 'deg) translateY(-88px)';
+    wheel.appendChild(label);
+  });
+}
 function loadArcade() {
   loadArcadeBoard();
+  renderWheel();
   const today = new Date().toISOString().slice(0, 10);
   const spun = state.me && state.me.lastSpinDate === today;
   $('#spinBtn').disabled = !!spun;
-  $('#spinBtn').textContent = spun ? 'Already spun today 🌙' : 'Spin the moon';
+  $('#spinBtn').textContent = spun ? 'Already spun today 🌙' : 'Spin the Howl Wheel';
 }
 $('#spinBtn').addEventListener('click', async () => {
   if (!state.me) return toast('Sign in to spin.');
-  /* (24) give the forest wheel a real spin while the moon decides */
-  const wheel = $('#spinWheel');
-  if (wheel) {
-    const deg = (parseInt(wheel.dataset.deg || '0', 10) || 0) + 1440 + Math.floor(Math.random() * 360);
-    wheel.dataset.deg = deg;
-    wheel.style.transform = 'rotate(' + deg + 'deg)';
-  }
+  const btn = $('#spinBtn');
+  btn.disabled = true;
   try {
     const data = await api('/api/arcade/spin', { method: 'POST' });
     state.me.lastSpinDate = new Date().toISOString().slice(0, 10);
-    setCoins(data.coins);
-    $('#spinResult').textContent = data.amount > 0 ? '+' + data.amount + ' 🪙' : '🌑 No coins — the moon keeps her secrets';
-    $('#spinBtn').disabled = true;
-    $('#spinBtn').textContent = 'Already spun today 🌙';
-    toast(data.amount > 0 ? 'The moon grants ' + data.amount + ' Howl Coins!' : 'No coins this time — tomorrow is another moon.');
-  } catch (e) { toast(e.message); }
+    /* Spin at least five full turns and settle with the drawn segment
+     * centered under the pointer at the top. */
+    const wheel = $('#spinWheel');
+    const seg = Number.isInteger(data.segment) ? data.segment : 2;
+    const current = parseFloat(wheel.dataset.deg || '0') || 0;
+    const targetMod = ((-(seg * 30 + 15)) % 360 + 360) % 360;
+    const base = Math.ceil((current + 1800) / 360) * 360;
+    const deg = base + targetMod;
+    wheel.dataset.deg = deg;
+    wheel.style.transform = 'rotate(' + deg + 'deg)';
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    setTimeout(() => {
+      setCoins(data.coins);
+      $('#spinResult').textContent = data.amount >= 100
+        ? '🎡 JACKPOT! +' + data.amount + ' 🪙'
+        : data.amount > 0 ? '+' + data.amount + ' 🪙' : '🌑 No coins — the moon keeps her secrets';
+      btn.textContent = 'Already spun today 🌙';
+      toast(data.amount >= 100
+        ? '🎡 MOONSTRUCK! The Howl Wheel jackpot: ' + data.amount + ' Howl Coins!'
+        : data.amount > 0 ? 'The wheel grants ' + data.amount + ' Howl Coins!' : 'No coins this time — tomorrow is another moon.');
+      badgeToasts(data.newBadges);
+    }, reduced ? 60 : 4500);
+  } catch (e) {
+    btn.disabled = false;
+    toast(e.message);
+  }
 });
 
 /* ---------------- LFG ---------------- */
@@ -2546,8 +2773,10 @@ async function loadPets() {
   if (!state.me) {
     main.innerHTML = '<p class="muted">Sign in to adopt a companion. 🐾</p>';
     board.innerHTML = '<p class="muted">Sign in to see the pack\'s companions.</p>';
+    $('#duelMain').innerHTML = '<p class="muted">Sign in to enter the arena. ⚔️</p>';
     return;
   }
+  loadDuels();
   try {
     const data = await api('/api/pets/catalog');
     renderPetMain(data);
@@ -2590,6 +2819,7 @@ function renderPetMain(data) {
       try {
         const d = await api('/api/pets/adopt', { method: 'POST', body: { typeId: b.dataset.adopt, name } });
         if (state.me) state.me.pet = { typeId: d.pet.typeId, name: d.pet.name, emoji: d.pet.emoji, level: d.pet.level };
+        badgeToasts(d.newBadges);
         toast(d.pet.emoji + ' ' + d.pet.name + ' joined your den!');
         loadPets();
       } catch (e) { toast(e.message); }
@@ -2618,6 +2848,7 @@ function renderPetMain(data) {
     try {
       const d = await api('/api/pets/interact', { method: 'POST', body: { action: b.dataset.interact } });
       if (state.me && state.me.pet) state.me.pet.level = d.pet.level;
+      badgeToasts(d.newBadges);
       toast(d.pet.emoji + ' +' + d.gained + ' XP — ' + d.pet.name + ' is ' + d.pet.mood + ' (Lv ' + d.pet.level + ')');
       loadPets();
     } catch (e) { toast(e.message); }
@@ -2632,6 +2863,94 @@ function renderPetMain(data) {
       loadPets();
     } catch (e) { toast(e.message); }
   };
+}
+
+
+/* ---------------- Companion Duels ---------------- */
+async function loadDuels() {
+  const main = $('#duelMain');
+  if (!main || !state.me) return;
+  try {
+    const data = await api('/api/duels');
+    renderDuels(data);
+  } catch (e) {
+    main.innerHTML = '<p class="muted">The arena is quiet right now — try again in a moment.</p>';
+  }
+}
+function renderDuels(data) {
+  const main = $('#duelMain');
+  const hist = $('#duelHistory');
+  if (!data.myPet) {
+    main.innerHTML = '<p class="muted">Adopt a companion above first — then bring them to the arena. 🐾</p>';
+  } else if (!data.opponents.length) {
+    main.innerHTML = '<p class="muted">No other companions in the den yet. When a packmate adopts one, the arena opens. ⚔️</p>';
+  } else {
+    const cd = fmtCooldown(data.cooldownMs);
+    const status = cd
+      ? '⏳ Your companion is resting — next duel in ' + cd + '.'
+      : data.duelsLeftToday <= 0
+        ? '🌙 Daily duel cap reached — the arena reopens tomorrow.'
+        : '⚔️ Ready to duel — ' + data.duelsLeftToday + ' left today · your power ' + data.myPower +
+          ' · record ' + data.record.won + 'W / ' + (data.record.played - data.record.won) + 'L';
+    main.innerHTML = '<p class="muted">' + esc(status) + '</p>' +
+      '<div class="duel-opponents">' + data.opponents.map((o) =>
+        '<div class="duel-card">' +
+        '<div class="duel-pet">' + o.pet.emoji + '</div>' +
+        '<div class="duel-name">' + esc(o.pet.name) + ' ' + rarityChip(o.pet.rarity) + '</div>' +
+        '<p class="muted">Lv ' + o.pet.level + ' ' + esc(o.pet.species) + ' with ' +
+        esc(o.user.displayName) + ' (@' + esc(o.user.username) + ')</p>' +
+        '<p>Power <b>' + o.power + '</b> · your win chance <span class="duel-odds">' + o.winChance + '%</span></p>' +
+        '<div class="duel-wager-row">' +
+        '<input type="number" min="' + data.minWager + '" max="' + data.maxWager + '" value="10" data-wager="' + esc(o.user.id) + '" aria-label="Wager in Howl Coins">' +
+        '<button class="btn primary small" data-duel="' + esc(o.user.id) + '"' +
+        ((cd || data.duelsLeftToday <= 0) ? ' disabled' : '') + '>⚔️ Duel</button>' +
+        '</div></div>').join('') + '</div>';
+    $$('#duelMain [data-duel]').forEach((b) => b.onclick = async () => {
+      const input = document.querySelector('[data-wager="' + b.dataset.duel + '"]');
+      const wager = parseInt(input && input.value, 10);
+      b.disabled = true;
+      try {
+        const d = await api('/api/duels/challenge', {
+          method: 'POST', body: { opponentId: b.dataset.duel, wager },
+        });
+        setCoins(d.coins);
+        badgeToasts(d.newBadges);
+        const mine = d.myPet, theirs = d.opponent.pet;
+        $('#duelResult').innerHTML =
+          '<div class="duel-result' + (d.win ? ' win' : '') + '">' +
+          '<div class="duel-vs">' + mine.emoji + ' ⚔️ ' + theirs.emoji + '</div>' +
+          '<p><b>' + esc(mine.name) + '</b> vs <b>' + esc(theirs.name) + '</b> (' +
+          esc(d.opponent.user.displayName) + ') — your odds were ' + d.chance + '%</p>' +
+          '<p>' + (d.win
+            ? '🏆 <b>' + esc(mine.name) + ' wins!</b> The house returns ' + d.payout + ' 🪙 on your ' + d.wager + ' wager.'
+            : '💀 <b>' + esc(theirs.name) + ' holds the den.</b> Your ' + d.wager + ' 🪙 stays with the house — good sport, +' + '3 XP.') +
+          '</p></div>';
+        toast(d.win ? '⚔️ Duel won! +' + (d.payout - d.wager) + ' Howl Coins profit.' : '⚔️ Duel lost — your companion fought bravely.');
+        loadDuels();
+        loadPetsBoardOnly();
+      } catch (e) {
+        b.disabled = false;
+        toast(e.message);
+      }
+    });
+  }
+  if (hist) {
+    hist.innerHTML = data.history && data.history.length
+      ? '<h4>Recent duels</h4>' + data.history.map((h) =>
+        '<div class="duel-history-row"><span>' +
+        (h.mine
+          ? (h.win ? '🏆 You beat ' : '💀 You lost to ') + esc(h.opponent ? h.opponent.displayName : 'a packmate')
+          : (h.win ? '💀 ' : '🏆 ') + esc(h.opponent ? h.opponent.displayName : 'A packmate') +
+            (h.win ? ' beat your companion' : ' lost to your companion')) +
+        '</span><span class="muted">' + h.wager + ' 🪙 wager</span></div>').join('')
+      : '';
+  }
+}
+async function loadPetsBoardOnly() {
+  try {
+    const lb = await api('/api/pets/leaderboard');
+    renderPetBoard(lb.top || []);
+  } catch (e) { /* board refresh is a bonus */ }
 }
 
 /* ---------------- console ---------------- */
@@ -2658,6 +2977,7 @@ async function loadConsole() {
       $('#setSignupsOpen').checked = !!s.signupsOpen;
       $('#setProfanity').checked = !!s.profanityMask;
       $('#setLiveManual').checked = !!s.liveManual;
+      $('#setLiveTitle').value = s.liveTitle || '';
       renderEventAdmin();
       loadEmoteAdmin();
       $('#setGnLabel').value = s.gameNight ? s.gameNight.label : '';
@@ -2803,6 +3123,7 @@ $('#settingsSave').addEventListener('click', async () => {
     signupsOpen: $('#setSignupsOpen').checked,
     profanityMask: $('#setProfanity').checked,
     liveManual: $('#setLiveManual').checked,
+    liveTitle: $('#setLiveTitle').value,
     gameNight: gnAt ? { label: $('#setGnLabel').value, at: new Date(gnAt).toISOString() } : null,
     songOfDay: sodUrl ? { title: $('#setSodTitle').value, youtube: sodUrl } : null,
   };
@@ -3232,6 +3553,7 @@ async function loadPackQuests() {
       try {
         const data = await api('/api/pack-quests/claim', { method: 'POST', body: { questId: quest.id } });
         setCoins(data.coins);
+        badgeToasts(data.newBadges);
         toast('Quest reward claimed: +' + data.reward + ' Howl Coins 🪙');
         loadPackQuests();
       } catch (e) { toast(e.message); }

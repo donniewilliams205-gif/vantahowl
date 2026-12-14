@@ -26,6 +26,8 @@ const petsLib = require('./lib/pets');
 const packQuests = require('./lib/quests');
 const tavernLib = require('./lib/tavern');
 const releasesLib = require('./lib/releases');
+const diceLib = require('./lib/dice');
+const duelsLib = require('./lib/duels');
 
 /* ---------------- config ---------------- */
 const PORT = process.env.PORT || 3000;
@@ -80,6 +82,11 @@ if (!Array.isArray(db.channels) || db.channels.length === 0) {
     { name: 'Anime Club', emoji: '🌸', topic: 'Anime talk, recommendations and watch picks. Dubs, subs and everything in between.', gate: null },
     { name: 'The Jukebox', emoji: '🎵', topic: 'Songs on repeat, Pack-made tracks and the one stuck in your head right now.', gate: null },
     { name: 'The Mod Den', emoji: '🐉', topic: 'Game mods and modded builds: showcases, loadouts, WIPs and help getting yours running.', gate: null },
+    { name: 'The Dice Den', emoji: '🎲', topic: 'Tabletop, D&D and character talk. Roll initiative — /roll works right in chat.', gate: null },
+    { name: 'Loadouts & Builds', emoji: '🏹', topic: 'Warzone and MW4 loadouts, class setups and meta talk. Drop your build.', gate: null },
+    { name: 'Movie Night', emoji: '🎬', topic: 'Watch-party picks and what-to-watch talk. Horror Fridays, anyone?', gate: null },
+    { name: 'Starwatch', emoji: '🌌', topic: 'Moon phases, night skies and stargazing. The blood moon keeps the schedule.', gate: null },
+    { name: 'Grind & Gains', emoji: '🏋️', topic: 'Workouts, progress pics and accountability. Small reps, big howls.', gate: null },
   ];
   let changed = false;
   for (const w of want) {
@@ -750,6 +757,7 @@ function liveState() {
     autoOk: kickCache.ok,
     channel: KICK_CHANNEL,
     url: 'https://kick.com/' + KICK_CHANNEL,
+    title: db.settings.liveTitle || '',
     checkedAt: kickCache.checkedAt || null,
   };
 }
@@ -926,6 +934,7 @@ app.get('/api/bootstrap', optionalAuth, (req, res) => {
     gifts: game.GIFTS, badges: game.BADGES.map(({ id, icon, name, desc }) => ({ id, icon, name, desc })),
     reactions: REACTIONS, vibes: VIBES,
     emotes: db.emotes.filter((e) => e.status === 'approved').map((e) => ({ name: e.name, image: e.image })),
+    wheel: game.WHEEL_SEGMENTS.map((s) => s.amount),
     live: liveState(),
     motto: ensureMotto(),
     dmUnread: req.user && !req.user.banned ? dmUnreadCount(req.user) : 0,
@@ -1366,10 +1375,16 @@ app.post('/api/posts/:id/react', requireAuth, (req, res) => {
   if (!post.reactions[emoji]) post.reactions[emoji] = [];
   const list = post.reactions[emoji];
   const idx = list.indexOf(req.user.id);
+  let newBadges = [];
   if (idx >= 0) list.splice(idx, 1);
-  else { list.push(req.user.id); bumpPackQuest(req.user, 'reactions'); } // only fresh reactions count
+  else {
+    list.push(req.user.id);
+    bumpPackQuest(req.user, 'reactions'); // only fresh reactions count
+    req.user.stats.reactionsGiven = (req.user.stats.reactionsGiven || 0) + 1;
+    newBadges = game.checkBadges(req.user);
+  }
   store.saveSoon();
-  res.json({ reactions: serializePost(post, req.user).reactions });
+  res.json({ reactions: serializePost(post, req.user).reactions, newBadges });
 });
 
 /* ---------------- Pack Companions (virtual pets) ----------------
@@ -1398,8 +1413,9 @@ app.post('/api/pets/adopt', requireAuth, (req, res) => {
     typeId: def.id, name, xp: 0, adoptedAt: now,
     lastFeed: 0, lastPlay: 0, lastPet: 0, chatXpDate: '', chatXpToday: 0,
   };
+  const newBadges = game.checkBadges(req.user);
   store.save();
-  res.status(201).json({ pet: petsLib.summarize(req.user.pet) });
+  res.status(201).json({ pet: petsLib.summarize(req.user.pet), newBadges });
 });
 
 app.post('/api/pets/release', requireAuth, (req, res) => {
@@ -1425,8 +1441,9 @@ app.post('/api/pets/interact', requireAuth, (req, res) => {
   req.user.pet[def.field] = Date.now();
   req.user.pet.xp = (req.user.pet.xp || 0) + def.xp;
   bumpPackQuest(req.user, 'petCare');
+  const newBadges = game.checkBadges(req.user);
   store.save();
-  res.json({ pet: petsLib.summarize(req.user.pet), gained: def.xp });
+  res.json({ pet: petsLib.summarize(req.user.pet), gained: def.xp, newBadges });
 });
 
 app.get('/api/pets/leaderboard', requireAuth, (req, res) => {
@@ -1443,6 +1460,129 @@ app.get('/api/pets/leaderboard', requireAuth, (req, res) => {
       };
     });
   res.json({ top });
+});
+
+/* ---------------- Companion Duels ----------------
+ * Arena-style: the challenger stakes a small wager against another
+ * member's companion and the match resolves instantly on the server
+ * (lib/duels.js owns the math). The defender never loses coins; both
+ * companions earn a little XP. Cooldown + daily cap stop farming. */
+function duelOpponentView(u, viewer) {
+  const pet = petsLib.summarize(u.pet);
+  if (!pet) return null;
+  return {
+    user: publicUser(u, viewer),
+    pet,
+    power: duelsLib.powerOf(u.pet),
+    winChance: viewer && viewer.pet
+      ? Math.round(duelsLib.winChance(viewer.pet, u.pet) * 100) : null,
+  };
+}
+app.get('/api/duels', requireAuth, (req, res) => {
+  const opponents = db.users
+    .filter((u) => !u.banned && u.role !== 'bot' && u.id !== req.user.id &&
+      u.pet && petsLib.petById(u.pet.typeId))
+    .map((u) => duelOpponentView(u, req.user))
+    .filter(Boolean)
+    .sort((a, b) => b.power - a.power);
+  const history = (Array.isArray(db.duels) ? db.duels : [])
+    .filter((d) => d.challengerId === req.user.id || d.defenderId === req.user.id)
+    .slice(-10).reverse()
+    .map((d) => ({
+      id: d.id, at: d.at, wager: d.wager, win: d.win, payout: d.payout,
+      mine: d.challengerId === req.user.id,
+      opponent: publicUser(findUser(d.challengerId === req.user.id ? d.defenderId : d.challengerId), req.user),
+    }));
+  res.json({
+    opponents,
+    history,
+    myPet: req.user.pet ? petsLib.summarize(req.user.pet) : null,
+    myPower: req.user.pet ? duelsLib.powerOf(req.user.pet) : null,
+    coins: req.user.coins,
+    cooldownMs: duelsLib.cooldownLeft(req.user),
+    duelsLeftToday: duelsLib.duelsLeftToday(req.user),
+    minWager: duelsLib.MIN_WAGER, maxWager: duelsLib.MAX_WAGER,
+    record: {
+      played: req.user.stats.duelsPlayed || 0,
+      won: req.user.stats.duelsWon || 0,
+    },
+  });
+});
+
+app.post('/api/duels/challenge', requireAuth, (req, res) => {
+  const me = req.user;
+  if (!me.pet || !petsLib.petById(me.pet.typeId)) {
+    return res.status(400).json({ error: 'Adopt a Pack Companion first — your duelist awaits in 🐾 Pets.' });
+  }
+  const defender = findUser(req.body && req.body.opponentId);
+  if (!defender || defender.banned || defender.role === 'bot' ||
+      !defender.pet || !petsLib.petById(defender.pet.typeId)) {
+    return res.status(400).json({ error: 'That packmate has no companion to duel.' });
+  }
+  if (defender.id === me.id) return res.status(400).json({ error: 'Your companion refuses to fight itself.' });
+  const wager = req.body && req.body.wager;
+  if (!Number.isInteger(wager) || wager < duelsLib.MIN_WAGER || wager > duelsLib.MAX_WAGER) {
+    return res.status(400).json({
+      error: 'Wager must be a whole number of coins between ' +
+        duelsLib.MIN_WAGER + ' and ' + duelsLib.MAX_WAGER + '.',
+    });
+  }
+  if (me.coins < wager) return res.status(400).json({ error: 'Not enough Howl Coins for that wager.' });
+  const cd = duelsLib.cooldownLeft(me);
+  if (cd > 0) {
+    return res.status(429).json({
+      error: 'Your companion is catching its breath — next duel in ' +
+        Math.ceil(cd / 60000) + ' min.',
+      cooldownMs: cd,
+    });
+  }
+  if (duelsLib.duelsLeftToday(me) <= 0) {
+    return res.status(429).json({ error: 'Daily duel cap reached — the arena reopens tomorrow.' });
+  }
+  /* Stake first, then resolve: the ledger tells the whole story. */
+  game.awardCoins(store, me, -wager, 'duel:wager');
+  const outcome = duelsLib.resolveDuel(me.pet, defender.pet);
+  const payout = outcome.win ? duelsLib.payoutFor(wager) : 0;
+  if (payout > 0) game.awardCoins(store, me, payout, 'duel:prize');
+  me.pet.xp = (me.pet.xp || 0) + (outcome.win ? duelsLib.WIN_XP : duelsLib.LOSS_XP);
+  defender.pet.xp = (defender.pet.xp || 0) + duelsLib.DEFENDER_XP;
+  me.stats.duelsPlayed = (me.stats.duelsPlayed || 0) + 1;
+  if (outcome.win) me.stats.duelsWon = (me.stats.duelsWon || 0) + 1;
+  const st = duelsLib.ensureDuelState(me);
+  st.lastAt = Date.now();
+  st.today += 1;
+  if (!Array.isArray(db.duels)) db.duels = [];
+  const record = {
+    id: uid('duel_'), challengerId: me.id, defenderId: defender.id,
+    wager, win: outcome.win, payout,
+    chance: Math.round(outcome.chance * 100), at: Date.now(),
+  };
+  db.duels.push(record);
+  if (db.duels.length > 200) db.duels.splice(0, db.duels.length - 200);
+  const newBadges = game.checkBadges(me);
+  game.checkBadges(defender); // defender XP may cross a pet-level badge
+  store.save();
+  try {
+    const myPetName = me.pet.name || petsLib.petById(me.pet.typeId).name;
+    const theirPetName = defender.pet.name || petsLib.petById(defender.pet.typeId).name;
+    notifyUser(defender.id, 'duel',
+      '⚔️ ' + me.displayName + "'s " + myPetName + ' dueled your ' + theirPetName +
+      ' — ' + (outcome.win ? myPetName + ' took the match.' : theirPetName + ' defended the den!') +
+      ' Your companion earned +' + duelsLib.DEFENDER_XP + ' XP.',
+      me.id, null);
+  } catch (e) { console.error('duel notify failed', e); }
+  res.json({
+    ok: true,
+    win: outcome.win,
+    chance: record.chance,
+    wager, payout,
+    coins: me.coins,
+    myPet: petsLib.summarize(me.pet),
+    opponent: duelOpponentView(defender, me),
+    cooldownMs: duelsLib.cooldownLeft(me),
+    duelsLeftToday: duelsLib.duelsLeftToday(me),
+    newBadges,
+  });
 });
 
 /* ---------------- polls ---------------- */
@@ -1594,8 +1734,10 @@ app.post('/api/pack-quests/claim', requireAuth, (req, res) => {
     rec.claimed = true;
     game.awardCoins(store, req.user, wq.coins, 'packquest:' + wq.id);
     game.addPoints(req.user, wq.points);
+    req.user.stats.questClaims = (req.user.stats.questClaims || 0) + 1;
+    const newBadges = game.checkBadges(req.user);
     store.save();
-    return res.json({ ok: true, reward: wq.coins, coins: req.user.coins, points: req.user.points });
+    return res.json({ ok: true, reward: wq.coins, coins: req.user.coins, points: req.user.points, newBadges });
   }
 
   const quest = packQuests.dailyQuestById(questId);
@@ -1607,8 +1749,10 @@ app.post('/api/pack-quests/claim', requireAuth, (req, res) => {
   game.awardCoins(store, req.user, quest.coins, 'packquest:' + quest.id);
   game.addPoints(req.user, quest.points);
   packQuests.noteDailyClaim(store, req.user);
+  req.user.stats.questClaims = (req.user.stats.questClaims || 0) + 1;
+  const newBadges = game.checkBadges(req.user);
   store.save();
-  res.json({ ok: true, reward: quest.coins, coins: req.user.coins, points: req.user.points });
+  res.json({ ok: true, reward: quest.coins, coins: req.user.coins, points: req.user.points, newBadges });
 });
 
 /* ---------------- The Tavern Hearth ----------------
@@ -1653,15 +1797,20 @@ app.post('/api/tavern/log', requireAuth, (req, res) => {
 });
 
 /* ---------------- arcade ---------------- */
+/* The Howl Wheel: one free spin per member per server day. The draw is
+ * server-authoritative; the segment index lets the client wheel land
+ * its pointer on the exact prize drawn. */
 app.post('/api/arcade/spin', requireAuth, (req, res) => {
   const today = dayKey();
   if (req.user.lastSpinDate === today) return res.status(400).json({ error: 'Already spun today — come back tomorrow.' });
   req.user.lastSpinDate = today;
-  const amount = game.drawSpin();
+  const { amount, segment } = game.drawSpin();
   if (amount > 0) game.awardCoins(store, req.user, amount, 'arcade:spin');
+  if (amount >= game.WHEEL_JACKPOT) req.user.stats.wheelJackpots = (req.user.stats.wheelJackpots || 0) + 1;
   game.addPoints(req.user, 1);
+  const newBadges = game.checkBadges(req.user);
   store.save();
-  res.json({ ok: true, amount, coins: req.user.coins });
+  res.json({ ok: true, amount, segment, coins: req.user.coins, newBadges });
 });
 
 app.post('/api/arcade/sprint', requireAuth, (req, res) => {
@@ -2345,6 +2494,7 @@ app.patch('/api/admin/settings', requireAuth, requireFounder, (req, res) => {
     s.liveManual = b.liveManual;
     securityLog('live_toggle', req.user.username + ' set manual live banner ' + (b.liveManual ? 'ON' : 'OFF'));
   }
+  if (typeof b.liveTitle === 'string') s.liveTitle = cleanText(b.liveTitle, 100);
   if ('gameNight' in b) {
     if (b.gameNight === null) s.gameNight = null;
     else if (b.gameNight && !Number.isNaN(Date.parse(b.gameNight.at))) {
@@ -2728,6 +2878,26 @@ io.on('connection', (socket) => {
     /* Pack Guardian: score the RAW text; >6 sends in 5s feeds a flood signal. */
     while (chatBurst.length && now - chatBurst[0] > 5000) chatBurst.shift();
     chatBurst.push(now);
+    /* Dice roller: /roll lines never post as chat — the server rolls
+     * and announces the result as a system message for the whole room.
+     * A malformed roll whispers the usage back to the roller only. */
+    if (diceLib.isRollCommand(text)) {
+      const spec = diceLib.parseRoll(text);
+      if (spec.error) {
+        socket.emit('chat:blocked', { error: spec.error });
+        return;
+      }
+      const result = diceLib.rollDice(spec);
+      user.stats.chats += 1;
+      if (result.crit) user.stats.nat20s = (user.stats.nat20s || 0) + 1;
+      grantPetXp(user, petsLib.CHAT_XP, { chat: true });
+      bumpPackQuest(user, 'chats');
+      const newBadges = game.checkBadges(user);
+      store.saveSoon();
+      postSystemMessage(channel.id, diceLib.formatRoll(user.displayName, spec, result));
+      if (newBadges.length) socket.emit('howl:mine', { newBadges });
+      return;
+    }
     const guardian = guardianCheck(text, guardianOptsFor(user, text, { flood: chatBurst.length > 6 }));
     const gSettings = automodSettings();
     if (gSettings.enabled && gSettings.mode === 'strict' && guardian.action === 'block') {

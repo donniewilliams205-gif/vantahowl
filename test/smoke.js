@@ -18,6 +18,9 @@ const petsLib = require('../lib/pets');
 const questsLib = require('../lib/quests');
 const tavernLib = require('../lib/tavern');
 const releasesLib = require('../lib/releases');
+const diceLib = require('../lib/dice');
+const duelsLib = require('../lib/duels');
+const gameLib = require('../lib/game');
 const { dayKey } = require('../lib/util');
 const { BUILTIN_EMOTES } = require('../lib/emotes');
 
@@ -171,7 +174,7 @@ async function main() {
   musicId = boot.data.channels.find((c) => c.name === 'Music').id;
   clipsId = boot.data.channels.find((c) => c.name === 'Clips & Videos').id;
   stonerId = boot.data.channels.find((c) => c.name === 'Stoner Lounge').id;
-  check('24 default channels seeded (incl. Pack Pets + Stoner Lounge + 17 added)', boot.data.channels.length === 24);
+  check('29 default channels seeded (incl. Pack Pets + Stoner Lounge + 22 added)', boot.data.channels.length === 29);
   check('Pack Pets channel seeded', boot.data.channels.some((c) => c.name === 'Pack Pets'));
   check('Setup Showcase channel seeded', boot.data.channels.some((c) => c.name === 'Setup Showcase'));
   check('Express Yourself channel seeded', boot.data.channels.some((c) => c.name === 'Express Yourself'));
@@ -190,18 +193,28 @@ async function main() {
   check('Anime Club channel seeded', boot.data.channels.some((c) => c.name === 'Anime Club'));
   check('The Jukebox channel seeded', boot.data.channels.some((c) => c.name === 'The Jukebox'));
   check('The Mod Den channel seeded', boot.data.channels.some((c) => c.name === 'The Mod Den'));
-  check('new channels are ungated', ['Game Night HQ', 'Patch Notes', 'Fan Art & Edits', 'Snack Bar', 'Night Owls', 'The Tavern', 'Quest Board', 'Hall of Fame', 'Horror Corner', 'Anime Club', 'The Jukebox', 'The Mod Den']
+  check('The Dice Den channel seeded', boot.data.channels.some((c) => c.name === 'The Dice Den'));
+  check('Loadouts & Builds channel seeded', boot.data.channels.some((c) => c.name === 'Loadouts & Builds'));
+  check('Movie Night channel seeded', boot.data.channels.some((c) => c.name === 'Movie Night'));
+  check('Starwatch channel seeded', boot.data.channels.some((c) => c.name === 'Starwatch'));
+  check('Grind & Gains channel seeded', boot.data.channels.some((c) => c.name === 'Grind & Gains'));
+  check('new channels are ungated', ['Game Night HQ', 'Patch Notes', 'Fan Art & Edits', 'Snack Bar', 'Night Owls', 'The Tavern', 'Quest Board', 'Hall of Fame', 'Horror Corner', 'Anime Club', 'The Jukebox', 'The Mod Den', 'The Dice Den', 'Loadouts & Builds', 'Movie Night', 'Starwatch', 'Grind & Gains']
     .every((n) => { const c = boot.data.channels.find((x) => x.name === n); return c && !c.gate; }));
   const tavernCh = boot.data.channels.find((c) => c.name === 'The Tavern');
   const questCh = boot.data.channels.find((c) => c.name === 'Quest Board');
   check('fantasy channels in order (Tavern 17, Quest Board 18)',
     !!tavernCh && !!questCh && tavernCh.order === 17 && questCh.order === 18,
     JSON.stringify(boot.data.channels.map((c) => c.name + ':' + c.order)));
-  const newFive = ['Hall of Fame', 'Horror Corner', 'Anime Club', 'The Jukebox', 'The Mod Den']
+  const prevFive = ['Hall of Fame', 'Horror Corner', 'Anime Club', 'The Jukebox', 'The Mod Den']
     .map((n) => boot.data.channels.find((c) => c.name === n));
-  check('five newest channels appended last in order (Hall of Fame 19 … The Mod Den 23)',
-    newFive.every((c, i) => !!c && c.order === 19 + i) &&
-    boot.data.channels.slice(-5).map((c) => c.name).join('|') === 'Hall of Fame|Horror Corner|Anime Club|The Jukebox|The Mod Den' &&
+  check('v1.4.1 channels keep their order (Hall of Fame 19 … The Mod Den 23)',
+    prevFive.every((c, i) => !!c && c.order === 19 + i),
+    JSON.stringify(boot.data.channels.map((c) => c.name + ':' + c.order)));
+  const newFive = ['The Dice Den', 'Loadouts & Builds', 'Movie Night', 'Starwatch', 'Grind & Gains']
+    .map((n) => boot.data.channels.find((c) => c.name === n));
+  check('five v1.6.0 channels appended last in order (Dice Den 24 … Grind & Gains 28)',
+    newFive.every((c, i) => !!c && c.order === 24 + i) &&
+    boot.data.channels.slice(-5).map((c) => c.name).join('|') === 'The Dice Den|Loadouts & Builds|Movie Night|Starwatch|Grind & Gains' &&
     newFive.every((c) => typeof c.id === 'string' && c.id.length > 0 && c.hidden === false),
     JSON.stringify(boot.data.channels.map((c) => c.name + ':' + c.order)));
 
@@ -418,9 +431,15 @@ async function main() {
     const broke = await pup.post('/api/gifts', { gift: '👑', postId: alicesPostId });
     check('crown (50) with 25 coins -> 400', broke.status === 400);
   });
-  await test('daily spin: once per day only', async () => {
+  await test('howl wheel: once per day only, segment matches table', async () => {
     const s1 = await alice.post('/api/arcade/spin', {});
-    check('first spin ok, amount 0..40', s1.status === 200 && s1.data.amount >= 0 && s1.data.amount <= 40);
+    check('first spin ok, amount 0..100', s1.status === 200 && s1.data.amount >= 0 && s1.data.amount <= 100);
+    check('spin returns a wheel segment 0..11', Number.isInteger(s1.data.segment) && s1.data.segment >= 0 && s1.data.segment <= 11);
+    const bootW = await alice.get('/api/bootstrap');
+    check('bootstrap wheel table matches the drawn segment',
+      Array.isArray(bootW.data.wheel) && bootW.data.wheel.length === 12 &&
+      bootW.data.wheel[s1.data.segment] === s1.data.amount,
+      JSON.stringify(bootW.data.wheel));
     const s2 = await alice.post('/api/arcade/spin', {});
     check('second spin same day 400', s2.status === 400);
   });
@@ -1199,6 +1218,13 @@ async function main() {
     await founder.patch('/api/admin/settings', { liveManual: false });
     const off = await ANON.get('/api/bootstrap');
     check('manual source clears after toggle off', off.data.live.source !== 'manual');
+    const titled = await founder.patch('/api/admin/settings', { liveManual: true, liveTitle: 'Warzone ranked grind' });
+    check('founder sets a stream title', titled.status === 200 && titled.data.settings.liveTitle === 'Warzone ranked grind');
+    const lit2 = await ANON.get('/api/bootstrap');
+    check('banner payload carries the stream title', lit2.data.live.title === 'Warzone ranked grind');
+    const memberTitle = await alice.patch('/api/admin/settings', { liveTitle: 'hacked' });
+    check('member cannot set the stream title (403)', memberTitle.status === 403);
+    await founder.patch('/api/admin/settings', { liveManual: false, liveTitle: '' });
   });
 
   /* ---------- feature pack: watch party ---------- */
@@ -1821,14 +1847,14 @@ async function main() {
   await test('channel list: anon sees public rooms only, signed-in adult sees all', async () => {
     const anon = await ANON.get('/api/channels');
     check('anon /api/channels 200', anon.status === 200);
-    check('anon sees 23 public channels (fresh data: 24 total, Stoner Lounge gated)',
-      anon.data.channels.length === 23, 'got ' + anon.data.channels.length);
+    check('anon sees 28 public channels (fresh data: 29 total, Stoner Lounge gated)',
+      anon.data.channels.length === 28, 'got ' + anon.data.channels.length);
     check('anon does NOT see Stoner Lounge', !anon.data.channels.some((c) => c.name === 'Stoner Lounge'));
-    for (const n of ['Game Night HQ', 'Patch Notes', 'Fan Art & Edits', 'Snack Bar', 'Night Owls', 'The Tavern', 'Quest Board', 'Hall of Fame', 'Horror Corner', 'Anime Club', 'The Jukebox', 'The Mod Den']) {
+    for (const n of ['Game Night HQ', 'Patch Notes', 'Fan Art & Edits', 'Snack Bar', 'Night Owls', 'The Tavern', 'Quest Board', 'Hall of Fame', 'Horror Corner', 'Anime Club', 'The Jukebox', 'The Mod Den', 'The Dice Den', 'Loadouts & Builds', 'Movie Night', 'Starwatch', 'Grind & Gains']) {
       check('anon sees ' + n, anon.data.channels.some((c) => c.name === n));
     }
     const adult = await alice.get('/api/channels');
-    check('signed-in adult sees all 24 channels', adult.data.channels.length === 24, 'got ' + adult.data.channels.length);
+    check('signed-in adult sees all 29 channels', adult.data.channels.length === 29, 'got ' + adult.data.channels.length);
     check('adult sees Stoner Lounge', adult.data.channels.some((c) => c.name === 'Stoner Lounge'));
   });
 
@@ -2218,38 +2244,33 @@ async function main() {
     check('versions are unique',
       new Set(releasesLib.RELEASES.map((r) => r.version)).size === releasesLib.RELEASES.length);
   });
-  await test('releases module: v1.5.1 covers the contest last-call banner', async () => {
-    check('newest release is v1.5.1', latestRelease.version === 'v1.5.1', String(latestRelease.version));
+  await test('releases module: v1.6.0 covers wildlife, rooms, wheel, duels, dice', async () => {
+    check('newest release is v1.6.0', latestRelease.version === 'v1.6.0', String(latestRelease.version));
     const body = latestRelease.notes.join('\n');
-    check('notes announce the contest last-call banner', body.includes('CLIP CONTEST') && body.includes('banner'));
-    check('previous release v1.5.0 still in the changelog',
-      releasesLib.RELEASES.some((r) => r.version === 'v1.5.0' && r.notes.join('\n').includes('Hearth')));
+    check('notes announce the forest wildlife', body.includes('FOREST IS ALIVE') && body.includes('deer') && body.includes('rabbits') && body.includes('wolves'));
+    check('notes announce the five new rooms', body.includes('Dice Den') && body.includes('Loadouts') && body.includes('Movie Night') && body.includes('Starwatch') && body.includes('Grind & Gains'));
+    check('notes announce wheel, duels, dice, achievements',
+      body.includes('HOWL WHEEL') && body.includes('COMPANION DUELS') && body.includes('/roll') && body.includes('ACHIEVEMENTS'));
+    check('previous release v1.5.1 still in the changelog',
+      releasesLib.RELEASES.some((r) => r.version === 'v1.5.1' && r.notes.join('\n').includes('CLIP CONTEST')));
   });
-  await test('contest banner: site-wide markup, copy, expiry and dismiss are wired', async () => {
+  await test('v1.6.0 client: wildlife, wheel, duels wired; contest banner retired', async () => {
     const html = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
     const src = fs.readFileSync(path.join(ROOT, 'public', 'app.js'), 'utf8');
     const css = fs.readFileSync(path.join(ROOT, 'public', 'style.css'), 'utf8');
-    check('banner element exists in the served page', html.includes('id="contestBanner"'));
-    check('banner carries the last-call copy',
-      html.includes('🏆 CLIP CONTEST — LAST CALL: entries close tonight, Fri Dec 11 at 11:59 PM CT!') &&
-      html.includes('Post your best clip in Clips &amp; Videos') &&
-      html.includes('most 🔥 takes the Champion Crown, crowned live Sat Dec 12 at Game Night (8 PM CT) 👑'));
-    check('banner sits above the hero (every view, signed in or out)',
-      html.indexOf('id="contestBanner"') > -1 &&
-      html.indexOf('id="contestBanner"') < html.indexOf('<section class="hero">'));
-    check('dismiss button exists', html.includes('id="contestBannerX"'));
-    check('banner styling exists and honors [hidden]',
-      css.includes('.contest-banner {') && css.includes('.contest-banner[hidden]'));
-    check('expiry constant matches the contest strip', src.includes("CONTEST_BANNER_UNTIL = '2026-12-13T06:00:00Z'"));
-    check('banner hides itself after expiry',
-      src.includes('Date.now() >= new Date(CONTEST_BANNER_UNTIL).getTime()'));
-    check('click finds Clips & Videos by name, no hardcoded id',
-      src.includes("c.name === 'Clips & Videos'") && src.includes('selectChannel(ch.id)'));
-    check('dismiss is session-scoped and does not navigate',
-      src.includes('sessionStorage.setItem(CONTEST_BANNER_DISMISS_KEY') &&
-      src.includes('sessionStorage.getItem(CONTEST_BANNER_DISMISS_KEY') &&
-      /contestBannerX'\)[\s\S]{0,200}stopPropagation/.test(src));
-    check('asset version bumped to forest29', html.includes('forest29') && !html.includes('forest28'));
+    check('expired contest banner fully removed', !html.includes('contestBanner') && !src.includes('CONTEST_BANNER'));
+    check('asset version bumped to forest30', html.includes('forest30') && !html.includes('forest29'));
+    check('wildlife spawners present (deer/rabbits/cliff wolves)',
+      src.includes('nextDeerAt') && src.includes('nextRabbitAt') && src.includes('nextWolfAt') && src.includes('cliffWolves'));
+    check('wildlife respects ambience + reduced motion',
+      src.includes("skyAmb !== 'off'") && src.includes('prefers-reduced-motion'));
+    check('howl wheel renders segments and lands on the drawn one',
+      src.includes('renderWheel') && src.includes('data.segment') && css.includes('.spin-seg-label'));
+    check('duels arena markup + client present',
+      html.includes('id="duelMain"') && src.includes('/api/duels/challenge') && css.includes('.duel-card'));
+    check('live banner carries an optional stream title',
+      html.includes('id="liveBannerTitle"') && html.includes('id="setLiveTitle"') && src.includes('liveTitle'));
+    check('chat placeholder hints at /roll', html.includes('/roll 2d6'));
   });
   await test('auto patch notes: first boot posted the release exactly once', async () => {
     const posts = await releasePosts();
@@ -2321,8 +2342,8 @@ async function main() {
       !!boot.data.settings.gameNight && Date.parse(boot.data.settings.gameNight.at) === ms);
   });
   await test('local times: event at round-trips as the exact instant set', async () => {
-    const at = '2026-12-13T02:00:00.000Z';
-    const ms = Date.parse(at);
+    const ms = Date.now() + 7 * 24 * 3600 * 1000;
+    const at = new Date(ms).toISOString();
     const created = await founder.post('/api/events', { title: 'TZ Check Night', kind: 'Game Night', at, description: 'timezone test event' });
     check('event created', created.status === 201, JSON.stringify(created.data));
     const list = await founder.get('/api/events');
@@ -2406,6 +2427,118 @@ async function main() {
   });
 
   /* ---------- restart persistence ---------- */
+  /* ---------- v1.6.0: dice, duels, achievements ---------- */
+  console.log('\n[v1.6.0: dice roller]');
+  await test('dice lib: parsing, caps and formatting', async () => {
+    check('bare /roll is 1d20', JSON.stringify(diceLib.parseRoll('/roll')) === JSON.stringify({ count: 1, sides: 20, mod: 0 }));
+    check('/roll 2d6+3 parses', JSON.stringify(diceLib.parseRoll('/roll 2d6+3')) === JSON.stringify({ count: 2, sides: 6, mod: 3 }));
+    check('/roll d8 parses as 1d8', diceLib.parseRoll('/roll d8').sides === 8);
+    check('/roll 1d20-2 parses negative mod', diceLib.parseRoll('/roll 1d20-2').mod === -2);
+    check('too many dice rejected', !!diceLib.parseRoll('/roll 99d6').error);
+    check('too many sides rejected', !!diceLib.parseRoll('/roll 1d9999').error);
+    check('garbage rejected', !!diceLib.parseRoll('/roll banana').error);
+    check('plain chat is not a roll', !diceLib.isRollCommand('rolling with the pack'));
+    const crit = diceLib.rollDice({ count: 1, sides: 20, mod: 0 }, () => 19);
+    check('forced 20 is a crit', crit.total === 20 && crit.crit === true);
+    const line = diceLib.formatRoll('Luna', { count: 2, sides: 6, mod: 3 }, { rolls: [4, 5], total: 12 });
+    check('roll line reads clearly', line.includes('Luna rolled 2d6+3: [4, 5] + 3 = 12'), line);
+  });
+  await test('dice in chat: /roll announces a system message, bad rolls whisper usage', async () => {
+    const roller = new Client();
+    await roller.post('/api/signup', { username: 'dice_wolf', displayName: 'Dicey', password: 'rollthedice1', dob: '1999-09-09' });
+    const sock = await connectSocket(roller);
+    try {
+      sock.emit('chat:join', lobbyId);
+      await sleep(250);
+      const announced = waitEvent(sock, 'chat:message',
+        (d) => d.message && d.message.text.includes('Dicey rolled 2d6'), 5000);
+      sock.emit('chat:send', { channelId: lobbyId, text: '/roll 2d6' });
+      const msg = await announced;
+      check('roll announced to the room as system', msg.message.author.id === 'system', JSON.stringify(msg.message.author));
+      check('roll total in range', / = (?:[2-9]|1[0-2])$/.test(msg.message.text.trim()), msg.message.text);
+      await sleep(350); // clear the anti-flood window
+      const usage = waitEvent(sock, 'chat:blocked',
+        (d) => d && typeof d.error === 'string' && d.error.includes('Usage'), 5000);
+      sock.emit('chat:send', { channelId: lobbyId, text: '/roll banana' });
+      await usage;
+      check('bad roll whispers usage to the roller only', true);
+    } finally { sock.disconnect(); }
+  });
+
+  console.log('\n[v1.6.0: companion duels]');
+  await test('duels lib: power, clamped odds, payout', async () => {
+    const weak = { typeId: 'slime', xp: 0 };
+    const strong = { typeId: 'phoenix', xp: 5000 };
+    check('legendary veteran out-powers a fresh common', duelsLib.powerOf(strong) > duelsLib.powerOf(weak));
+    const under = duelsLib.winChance(weak, strong);
+    const favored = duelsLib.winChance(strong, weak);
+    check('underdog odds clamped at 32%', Math.abs(under - 0.32) < 1e-9, String(under));
+    check('favorite odds clamped at 68%', Math.abs(favored - 0.68) < 1e-9, String(favored));
+    check('even match is a coin flip', Math.abs(duelsLib.winChance(weak, weak) - 0.5) < 1e-9);
+    check('payout returns wager + 75% prize', duelsLib.payoutFor(20) === 35 && duelsLib.payoutFor(10) === 18);
+    check('forced roll resolves deterministically',
+      duelsLib.resolveDuel(weak, weak, () => 0.1).win === true &&
+      duelsLib.resolveDuel(weak, weak, () => 0.9).win === false);
+  });
+  await test('duels: arena flow, wager math, cooldown, guards', async () => {
+    const d1 = new Client(); const d2 = new Client(); const d3 = new Client();
+    await d1.post('/api/signup', { username: 'duelist_one', displayName: 'DuelOne', password: 'arenapass11', dob: '1997-01-01' });
+    const s2 = await d2.post('/api/signup', { username: 'duelist_two', displayName: 'DuelTwo', password: 'arenapass22', dob: '1997-02-02' });
+    await d3.post('/api/signup', { username: 'duelist_none', displayName: 'NoPet', password: 'arenapass33', dob: '1997-03-03' });
+    const noPet = await d3.post('/api/duels/challenge', { opponentId: s2.data.user.id, wager: 10 });
+    check('dueling without a companion 400', noPet.status === 400);
+    const adopt1 = await d1.post('/api/pets/adopt', { typeId: 'wolf-pup', name: 'Fanglet' });
+    check('adopt grants the Sidekick achievement',
+      adopt1.status === 201 && adopt1.data.newBadges.some((b) => b.id === 'companion'),
+      JSON.stringify(adopt1.data.newBadges));
+    await d2.post('/api/pets/adopt', { typeId: 'fox', name: 'Ember' });
+    const arena = await d1.get('/api/duels');
+    check('arena lists the opponent with odds',
+      arena.status === 200 && arena.data.opponents.some((o) => o.user.id === s2.data.user.id &&
+        o.winChance >= 32 && o.winChance <= 68),
+      JSON.stringify(arena.data.opponents.map((o) => o.winChance)));
+    check('arena reports wager bounds + duels left',
+      arena.data.minWager === 5 && arena.data.maxWager === 25 && arena.data.duelsLeftToday === 6);
+    const selfDuel = await d1.post('/api/duels/challenge', { opponentId: arena.data.opponents[0].user.id === s2.data.user.id ? (await d1.get('/api/me')).data.user.id : 'x', wager: 10 });
+    check('self-duel refused 400', selfDuel.status === 400);
+    const badWager = await d1.post('/api/duels/challenge', { opponentId: s2.data.user.id, wager: 100 });
+    check('oversized wager 400', badWager.status === 400);
+    const coinsBefore = (await d1.get('/api/me')).data.user.coins;
+    const duel = await d1.post('/api/duels/challenge', { opponentId: s2.data.user.id, wager: 10 });
+    check('duel resolves with a result', duel.status === 200 && typeof duel.data.win === 'boolean',
+      JSON.stringify(duel.data));
+    check('coin math balances (win: -10+18, loss: -10)',
+      duel.data.coins === coinsBefore + (duel.data.win ? 8 : -10),
+      coinsBefore + ' -> ' + duel.data.coins + ' win=' + duel.data.win);
+    check('payout matches the table', duel.data.payout === (duel.data.win ? 18 : 0));
+    const again = await d1.post('/api/duels/challenge', { opponentId: s2.data.user.id, wager: 10 });
+    check('immediate rematch hits the cooldown (429)', again.status === 429, 'got ' + again.status);
+    const after = await d1.get('/api/duels');
+    check('history + record updated',
+      after.data.history.length >= 1 && after.data.record.played === 1 &&
+      after.data.duelsLeftToday === 5 && after.data.cooldownMs > 0);
+    const defenderView = await d2.get('/api/duels');
+    check('defender sees the duel in their history',
+      defenderView.data.history.some((h) => h.mine === false));
+    const anon = await ANON.get('/api/duels');
+    check('arena requires sign-in (401)', anon.status === 401);
+  });
+
+  console.log('\n[v1.6.0: achievements]');
+  await test('achievements: expanded badge set is served and earnable', async () => {
+    check('badge catalog grew to 31', gameLib.BADGES.length === 31, String(gameLib.BADGES.length));
+    const boot = await ANON.get('/api/bootstrap');
+    check('bootstrap serves every badge def', boot.data.badges.length === gameLib.BADGES.length);
+    const ids = boot.data.badges.map((b) => b.id);
+    for (const id of ['posts-10', 'chats-1000', 'companion', 'pet-lv5', 'quest-10', 'streak-7', 'duel-first', 'wheel-jackpot', 'nat20']) {
+      check('badge ' + id + ' in catalog', ids.includes(id));
+    }
+    check('wheel table weights sum to 100',
+      gameLib.WHEEL_SEGMENTS.reduce((a, s) => a + s.weight, 0) === 100);
+    check('wheel has exactly one jackpot segment',
+      gameLib.WHEEL_SEGMENTS.filter((s) => s.amount === 100).length === 1);
+  });
+
   console.log('\n[persistence]');
   await test('data survives a full server restart', async () => {
     const coinsBefore = (await alice.get('/api/me')).data.user.coins;

@@ -16,13 +16,13 @@
 <meta name="twitter:image" content="https://vantahowl.onrender.com/wolf-banner.jpg">
 <meta name="twitter:title" content="Vantahowl — Where the Pack Lives">
 <meta name="twitter:description" content="The community home of Bludhound420 and the pack — channels, clips, live chat, a voice & video lounge, quests and Game Night Saturdays 8 PM CT. 🐺🌕">
-<link rel="icon" type="image/webp" href="/wolf.webp?v=forest29">
+<link rel="icon" type="image/webp" href="/wolf.webp?v=forest30">
 <link rel="manifest" href="/manifest.json">
 <link rel="apple-touch-icon" href="/wolf-icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Metal+Mania&family=Cinzel:wght@700;900&family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/style.css?v=forest29">
+<link rel="stylesheet" href="/style.css?v=forest30">
 </head>
 <body>
 <a class="skip-link" href="#mainContent">Skip to content</a>
@@ -165,7 +165,7 @@
 
 <header class="topbar">
   <div class="brand">
-    <img class="brand-wolf" src="/wolf.webp?v=forest29" alt="Vantahowl wolf">
+    <img class="brand-wolf" src="/wolf.webp?v=forest30" alt="Vantahowl wolf">
     <span class="brand-name" id="brandName">VANTAHOWL</span>
   </div>
   <div class="top-actions">
@@ -196,13 +196,8 @@
 <div class="conn-banner" id="connBanner" hidden>🔴 Reconnecting…</div>
 
 <a class="live-banner" id="liveBanner" href="https://kick.com/bludhound420" target="_blank" rel="noopener" hidden>
-  🔴 HOUNDY IS LIVE ON KICK — tap to watch the stream! 🐺
+  🔴 HOUNDY IS LIVE ON KICK<span id="liveBannerTitle"></span> — tap to watch the stream! 🐺
 </a>
-
-<div class="contest-banner" id="contestBanner" role="button" tabindex="0" title="Go to Clips &amp; Videos" hidden>
-  <span class="contest-banner-text">🏆 CLIP CONTEST — LAST CALL: entries close tonight, Fri Dec 11 at 11:59 PM CT! Post your best clip in Clips &amp; Videos — most 🔥 takes the Champion Crown, crowned live Sat Dec 12 at Game Night (8 PM CT) 👑</span>
-  <button class="contest-banner-x" id="contestBannerX" aria-label="Dismiss contest banner">×</button>
-</div>
 
 <section class="hero">
   <div class="moon" id="moonEl" aria-hidden="true"><span class="moon-shade" id="moonShade"></span></div>
@@ -212,7 +207,7 @@
     <span class="leaf l7"></span>
   </div>
   <div class="hero-inner">
-    <div class="hero-wolf"><img src="/wolf.webp?v=forest29" alt="The Vantahowl wolf — Bludhound420's hellhound howling at the blood moon"></div>
+    <div class="hero-wolf"><img src="/wolf.webp?v=forest30" alt="The Vantahowl wolf — Bludhound420's hellhound howling at the blood moon"></div>
     <h1 id="heroTitle">VANTAHOWL</h1>
     <p class="tagline">ONE PACK. ONE HOWL.</p>
     <p class="announcement" id="announcement"></p>
@@ -456,14 +451,14 @@
         <div id="sprintBoard"></div>
       </div>
       <div class="card">
-        <h3>🎡 Daily Spin</h3>
-        <p class="muted">One spin a day, drawn by the moon. Up to 40 Howl Coins.</p>
+        <h3>🎡 The Howl Wheel</h3>
+        <p class="muted">One free spin a day. Twelve segments, mostly small prizes — and one golden 100🪙 jackpot hiding in the dark.</p>
         <div class="spin-wheel-wrap">
           <div class="spin-pointer" aria-hidden="true">▼</div>
-          <div class="spin-wheel" id="spinWheel" aria-hidden="true"><span class="spin-hub">🌕</span></div>
+          <div class="spin-wheel" id="spinWheel" aria-hidden="true"><span class="spin-hub">🐺</span></div>
         </div>
         <div class="spin-result" id="spinResult">🌕</div>
-        <button class="btn primary" id="spinBtn">Spin the moon</button>
+        <button class="btn primary" id="spinBtn">Spin the Howl Wheel</button>
       </div>
     </div>
 
@@ -617,6 +612,13 @@
         <div id="petMain"></div>
       </div>
       <div class="card">
+        <h3>⚔️ Companion Duels</h3>
+        <p class="muted">Pit your companion against a packmate's. Stake 5–25 Howl Coins — level and rarity tilt the odds, the underdog always has a shot, and the defender never loses coins. 30-minute cooldown, 6 duels a day.</p>
+        <div id="duelMain"></div>
+        <div id="duelResult"></div>
+        <div id="duelHistory"></div>
+      </div>
+      <div class="card">
         <h3>🏆 Top Pets</h3>
         <div id="petBoard"></div>
       </div>
@@ -631,6 +633,7 @@
         <label class="check"><input type="checkbox" id="setSignupsOpen"> Signups open</label>
         <label class="check"><input type="checkbox" id="setProfanity"> Profanity masking on</label>
         <label class="check"><input type="checkbox" id="setLiveManual"> 🔴 "HOUNDY IS LIVE" banner (manual override)</label>
+        <label>Stream title on the LIVE banner <input type="text" id="setLiveTitle" maxlength="100" placeholder="e.g. Warzone ranked grind with the pack"></label>
         <div><button class="btn ghost small" id="liveCheckBtn">Check Kick now</button> <span class="muted tiny" id="liveStatus"></span></div>
         <label>Game Night label <input type="text" id="setGnLabel" maxlength="80" placeholder="Game Night in Vantahowl"></label>
         <label>Game Night date/time <input type="datetime-local" id="setGnAt"></label>
@@ -706,7 +709,7 @@
     <div id="chatMessages" class="chat-messages"></div>
     <div id="emoteBar" class="emote-bar"></div>
     <form id="chatForm" class="chat-form">
-      <input type="text" id="chatInput" maxlength="500" placeholder="Message the pack…" autocomplete="off">
+      <input type="text" id="chatInput" maxlength="500" placeholder="Message the pack… (try /roll 2d6 🎲)" autocomplete="off">
       <button class="btn primary small" type="submit">Send</button>
     </form>
     <p class="muted tiny" id="chatHint">Sign in to chat.</p>
@@ -770,6 +773,6 @@
 <div id="toasts"></div>
 
 <script src="/socket.io/socket.io.js"></script>
-<script src="/app.js?v=forest29"></script>
+<script src="/app.js?v=forest30"></script>
 </body>
 </html>
