@@ -28,6 +28,7 @@ const tavernLib = require('./lib/tavern');
 const releasesLib = require('./lib/releases');
 const diceLib = require('./lib/dice');
 const duelsLib = require('./lib/duels');
+const weeklyQuest = require('./lib/weekly-quest');
 
 /* ---------------- config ---------------- */
 const PORT = process.env.PORT || 3000;
@@ -125,10 +126,15 @@ if (!db.motto || typeof db.motto !== 'object') {
   if (!Array.isArray(db.motto.used)) db.motto.used = [];
 }
 
-/* Vantahowl Bot activity counters (welcomes sent, motto posts). */
-if (!db.botStats || typeof db.botStats !== 'object') db.botStats = { welcomes: 0, mottoPosts: 0 };
+/* Vantahowl Bot activity counters (welcomes sent, motto posts, quest pins). */
+if (!db.botStats || typeof db.botStats !== 'object') db.botStats = { welcomes: 0, mottoPosts: 0, weeklyQuestPosts: 0 };
 if (typeof db.botStats.welcomes !== 'number') db.botStats.welcomes = 0;
 if (typeof db.botStats.mottoPosts !== 'number') db.botStats.mottoPosts = 0;
+if (typeof db.botStats.weeklyQuestPosts !== 'number') db.botStats.weeklyQuestPosts = 0;
+
+/* Weekly Quest migration: which week the bot last pinned to the board. */
+if (!db.weeklyQuest || typeof db.weeklyQuest !== 'object') db.weeklyQuest = { announcedWeek: '' };
+if (typeof db.weeklyQuest.announcedWeek !== 'string') db.weeklyQuest.announcedWeek = '';
 
 /** Roll (once per dayKey) and return the public Daily Pack Motto payload. */
 function ensureMotto() {
@@ -503,6 +509,54 @@ function botAnnounceMotto(text) {
     store.saveSoon();
   }
 }
+function questBoardChannel() {
+  return db.channels.find((c) => c.name === 'Quest Board') || null;
+}
+/**
+ * The automatic Weekly Quest (v1.7.0): when a new week's quest becomes
+ * active, the bot pins it to the 📜 Quest Board as a post and drops a
+ * one-liner in The Lobby. Lazy, motto-style — checked on boot, on
+ * bootstrap, and on /api/weekly-quest reads — and guarded by
+ * db.weeklyQuest.announcedWeek so restarts and repeat reads can never
+ * double-post the same week. With the weeklyQuestBot toggle off the
+ * marker still advances WITHOUT posting (same house rule as patch
+ * notes), so re-enabling later never dumps a stale quest. Returns the
+ * current quest payload either way; a bot hiccup never breaks the quest.
+ */
+function ensureWeeklyQuest() {
+  const quest = weeklyQuest.questForWeek();
+  try {
+    if (db.weeklyQuest.announcedWeek !== quest.weekKey) {
+      if (!automodSettings().weeklyQuestBot) {
+        db.weeklyQuest.announcedWeek = quest.weekKey;
+        store.save(); // durable: the marker must survive a crash, not just 250ms
+      } else {
+        const board = questBoardChannel();
+        if (board && getBotUser()) {
+          /* Mark first, then post: even if a post throws midway, this
+           * week can never be announced twice. */
+          db.weeklyQuest.announcedWeek = quest.weekKey;
+          const deadline = new Date(quest.endsAt).toUTCString().slice(0, 16);
+          botPost(board,
+            '📜 WEEKLY QUEST — ' + quest.icon + ' ' + quest.title + '\n\n' +
+            quest.desc + '\n\n' +
+            '🎯 Goal: ' + quest.goal + '\n' +
+            '🏆 Reward: ' + quest.coins + ' Howl Coins + ' + quest.points + ' rank points\n' +
+            '⏳ Deadline: ' + deadline + ' 00:00 UTC — a fresh quest pins itself here every Monday.\n\n' +
+            'Track your progress and claim in 🎯 Pack Quests. One claim per wolf, pack — good hunting! 🐺');
+          const lobby = lobbyChannel();
+          if (lobby) {
+            botSay(lobby, '📜 New Weekly Quest on the Quest Board: ' + quest.icon + ' ' + quest.title +
+              ' — ' + quest.goal.toLowerCase() + ' for ' + quest.coins + '🪙. Resets Monday!');
+          }
+          db.botStats.weeklyQuestPosts = (db.botStats.weeklyQuestPosts || 0) + 1;
+          store.save();
+        }
+      }
+    }
+  } catch (e) { console.error('weekly quest bot failed', e); }
+  return quest;
+}
 /** Persist a bot POST in a feed channel (📰 Patch Notes is a post feed, not
  * a chat). Mirrors the post-create handler's stored shape exactly. Posts are
  * served via REST feeds — the create handler emits no socket event — so
@@ -705,6 +759,21 @@ function bumpPackQuest(user, metric, n) {
     packQuests.bump(store, user, metric, n || 1);
   } catch (e) {
     console.error('pack quest progress failed', e);
+  }
+  /* The same activity may also feed this week's Quest Board quest —
+   * metric names line up (posts/chats/reactions/kudos/petCare). */
+  bumpWeeklyQuest(user, metric, n);
+}
+
+/**
+ * Weekly Quest progress — see lib/weekly-quest.js. Same swallow-and-log
+ * contract as bumpPackQuest: a quest bug never breaks a core flow.
+ */
+function bumpWeeklyQuest(user, metric, n) {
+  try {
+    weeklyQuest.bump(store, user, metric, n || 1);
+  } catch (e) {
+    console.error('weekly quest progress failed', e);
   }
 }
 
@@ -937,6 +1006,10 @@ app.get('/api/bootstrap', optionalAuth, (req, res) => {
     wheel: game.WHEEL_SEGMENTS.map((s) => s.amount),
     live: liveState(),
     motto: ensureMotto(),
+    /* The pinned Weekly Quest (also the lazy trigger that lets the bot
+     * announce a fresh week the first time anyone loads the den). */
+    weeklyQuest: (ensureWeeklyQuest(),
+      weeklyQuest.serialize(store, req.user && !req.user.banned ? req.user : null)),
     dmUnread: req.user && !req.user.banned ? dmUnreadCount(req.user) : 0,
     /* Presence: distinct members with a live socket (the bot never
      * connects, so it is never counted). */
@@ -1319,6 +1392,7 @@ app.post('/api/posts/:id/comments', requireAuth, (req, res) => {
   db.comments.push(comment);
   req.user.stats.comments += 1;
   const { badges } = reward(store, req.user, { coins: 2, points: 4, reason: 'comment', metric: 'comments' });
+  bumpWeeklyQuest(req.user, 'comments');
   store.save();
   guardianFlag('comment', comment.id, req.user, comment.text, guardian);
   /* Bell for the post's author — comments finally notify (known gap). */
@@ -1548,6 +1622,8 @@ app.post('/api/duels/challenge', requireAuth, (req, res) => {
   defender.pet.xp = (defender.pet.xp || 0) + duelsLib.DEFENDER_XP;
   me.stats.duelsPlayed = (me.stats.duelsPlayed || 0) + 1;
   if (outcome.win) me.stats.duelsWon = (me.stats.duelsWon || 0) + 1;
+  bumpWeeklyQuest(me, 'duelsPlayed');
+  if (outcome.win) bumpWeeklyQuest(me, 'duelsWon');
   const st = duelsLib.ensureDuelState(me);
   st.lastAt = Date.now();
   st.today += 1;
@@ -1749,10 +1825,46 @@ app.post('/api/pack-quests/claim', requireAuth, (req, res) => {
   game.awardCoins(store, req.user, quest.coins, 'packquest:' + quest.id);
   game.addPoints(req.user, quest.points);
   packQuests.noteDailyClaim(store, req.user);
+  bumpWeeklyQuest(req.user, 'dailyClaims');
   req.user.stats.questClaims = (req.user.stats.questClaims || 0) + 1;
   const newBadges = game.checkBadges(req.user);
   store.save();
   res.json({ ok: true, reward: quest.coins, coins: req.user.coins, points: req.user.points, newBadges });
+});
+
+/* ---------------- The Weekly Quest (Quest Board) ----------------
+ * One automatic quest a week, pinned by the bot — see
+ * lib/weekly-quest.js. The quest itself is public (it sits on a public
+ * board), so GET is optionalAuth; claiming needs a signed-in wolf and
+ * pays exactly once per member per week. */
+app.get('/api/weekly-quest', optionalAuth, (req, res) => {
+  ensureWeeklyQuest(); // lazy: first read of a new week pins the quest
+  const viewer = req.user && !req.user.banned ? req.user : null;
+  const out = weeklyQuest.serialize(store, viewer);
+  if (viewer) store.saveSoon(); // serialize lazily creates this week's record
+  res.json(out);
+});
+
+app.post('/api/weekly-quest/claim', requireAuth, (req, res) => {
+  ensureWeeklyQuest();
+  const quest = weeklyQuest.questForWeek();
+  const rec = weeklyQuest.record(store, req.user);
+  if (rec.claimed) return res.status(400).json({ error: 'Already claimed — a fresh quest pins itself here Monday.' });
+  if (rec.progress < quest.target) {
+    return res.status(400).json({ error: 'Quest not finished yet — ' + rec.progress + '/' + quest.target + ' so far.' });
+  }
+  rec.claimed = true;
+  rec.claimedAt = Date.now();
+  game.awardCoins(store, req.user, quest.coins, 'weeklyquest:' + quest.id);
+  game.addPoints(req.user, quest.points);
+  req.user.stats.weeklyQuestClaims = (req.user.stats.weeklyQuestClaims || 0) + 1;
+  const newBadges = game.checkBadges(req.user);
+  store.save();
+  res.json({
+    ok: true, reward: quest.coins, points: quest.points,
+    coins: req.user.coins, newBadges,
+    weeklyQuest: weeklyQuest.serialize(store, req.user),
+  });
 });
 
 /* ---------------- The Tavern Hearth ----------------
@@ -1773,6 +1885,7 @@ app.get('/api/tavern', requireAuth, (req, res) => {
 app.post('/api/tavern/log', requireAuth, (req, res) => {
   try {
     const out = tavernLib.tossLog(store, req.user);
+    if (out.ok) bumpWeeklyQuest(req.user, 'tavernLogs');
     if (!out.ok) {
       return res.status(400).json({
         error: 'You just tossed a log — let the fire settle a bit.',
@@ -1804,6 +1917,7 @@ app.post('/api/arcade/spin', requireAuth, (req, res) => {
   const today = dayKey();
   if (req.user.lastSpinDate === today) return res.status(400).json({ error: 'Already spun today — come back tomorrow.' });
   req.user.lastSpinDate = today;
+  bumpWeeklyQuest(req.user, 'wheelSpins');
   const { amount, segment } = game.drawSpin();
   if (amount > 0) game.awardCoins(store, req.user, amount, 'arcade:spin');
   if (amount >= game.WHEEL_JACKPOT) req.user.stats.wheelJackpots = (req.user.stats.wheelJackpots || 0) + 1;
@@ -2518,13 +2632,13 @@ app.patch('/api/admin/settings', requireAuth, requireFounder, (req, res) => {
 app.get('/api/admin/automod', requireAuth, requireFounder, (req, res) => {
   res.json({
     automod: automodSettings(), wordlistSize: automod.PROFANITY.length,
-    botStats: db.botStats || { welcomes: 0, mottoPosts: 0 },
+    botStats: db.botStats || { welcomes: 0, mottoPosts: 0, weeklyQuestPosts: 0 },
   });
 });
 
 app.put('/api/admin/automod', requireAuth, requireFounder, (req, res) => {
   const b = req.body || {};
-  const boolKeys = ['enabled', 'profanity', 'linkGuard', 'floodGuard', 'autoApproveEmotes', 'welcomeBot', 'mottoBot', 'releasesBot'];
+  const boolKeys = ['enabled', 'profanity', 'linkGuard', 'floodGuard', 'autoApproveEmotes', 'welcomeBot', 'mottoBot', 'releasesBot', 'weeklyQuestBot'];
   for (const k of boolKeys) {
     if (k in b && typeof b[k] !== 'boolean') {
       return res.status(400).json({ error: 'Setting "' + k + '" must be true or false.' });
@@ -2889,7 +3003,10 @@ io.on('connection', (socket) => {
       }
       const result = diceLib.rollDice(spec);
       user.stats.chats += 1;
-      if (result.crit) user.stats.nat20s = (user.stats.nat20s || 0) + 1;
+      if (result.crit) {
+        user.stats.nat20s = (user.stats.nat20s || 0) + 1;
+        bumpWeeklyQuest(user, 'nat20s');
+      }
       grantPetXp(user, petsLib.CHAT_XP, { chat: true });
       bumpPackQuest(user, 'chats');
       const newBadges = game.checkBadges(user);
@@ -3113,4 +3230,7 @@ app.get('*', (req, res, next) => {
 
 server.listen(PORT, () => {
   console.log('Vantahowl is howling on port ' + PORT + ' (data: ' + DATA_DIR + ')');
+  /* Pin this week's Weekly Quest if the week turned while we slept
+   * (no-op when already announced; lazy reads cover the rest). */
+  ensureWeeklyQuest();
 });

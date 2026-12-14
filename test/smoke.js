@@ -20,6 +20,7 @@ const tavernLib = require('../lib/tavern');
 const releasesLib = require('../lib/releases');
 const diceLib = require('../lib/dice');
 const duelsLib = require('../lib/duels');
+const weeklyQuestLib = require('../lib/weekly-quest');
 const gameLib = require('../lib/game');
 const { dayKey } = require('../lib/util');
 const { BUILTIN_EMOTES } = require('../lib/emotes');
@@ -2244,14 +2245,16 @@ async function main() {
     check('versions are unique',
       new Set(releasesLib.RELEASES.map((r) => r.version)).size === releasesLib.RELEASES.length);
   });
-  await test('releases module: v1.6.0 covers wildlife, rooms, wheel, duels, dice', async () => {
-    check('newest release is v1.6.0', latestRelease.version === 'v1.6.0', String(latestRelease.version));
+  await test('releases module: v1.7.0 covers the automatic Weekly Quest', async () => {
+    check('newest release is v1.7.0', latestRelease.version === 'v1.7.0', String(latestRelease.version));
     const body = latestRelease.notes.join('\n');
-    check('notes announce the forest wildlife', body.includes('FOREST IS ALIVE') && body.includes('deer') && body.includes('rabbits') && body.includes('wolves'));
-    check('notes announce the five new rooms', body.includes('Dice Den') && body.includes('Loadouts') && body.includes('Movie Night') && body.includes('Starwatch') && body.includes('Grind & Gains'));
-    check('notes announce wheel, duels, dice, achievements',
-      body.includes('HOWL WHEEL') && body.includes('COMPANION DUELS') && body.includes('/roll') && body.includes('ACHIEVEMENTS'));
-    check('previous release v1.5.1 still in the changelog',
+    check('notes announce the weekly quest + Monday reset',
+      body.includes('WEEKLY QUEST') && body.includes('Quest Board') && body.includes('Monday'));
+    check('notes announce rotation size + rewards + achievements',
+      body.includes('24 quests') && body.includes('75–200') && body.includes('Questbound'));
+    check('previous release v1.6.0 still in the changelog',
+      releasesLib.RELEASES.some((r) => r.version === 'v1.6.0' && r.notes.join('\n').includes('FOREST IS ALIVE')));
+    check('v1.5.1 still in the changelog',
       releasesLib.RELEASES.some((r) => r.version === 'v1.5.1' && r.notes.join('\n').includes('CLIP CONTEST')));
   });
   await test('v1.6.0 client: wildlife, wheel, duels wired; contest banner retired', async () => {
@@ -2259,7 +2262,7 @@ async function main() {
     const src = fs.readFileSync(path.join(ROOT, 'public', 'app.js'), 'utf8');
     const css = fs.readFileSync(path.join(ROOT, 'public', 'style.css'), 'utf8');
     check('expired contest banner fully removed', !html.includes('contestBanner') && !src.includes('CONTEST_BANNER'));
-    check('asset version bumped to forest30', html.includes('forest30') && !html.includes('forest29'));
+    check('asset version bumped to forest31', html.includes('forest31') && !html.includes('forest30'));
     check('wildlife spawners present (deer/rabbits/cliff wolves)',
       src.includes('nextDeerAt') && src.includes('nextRabbitAt') && src.includes('nextWolfAt') && src.includes('cliffWolves'));
     check('wildlife respects ambience + reduced motion',
@@ -2526,7 +2529,7 @@ async function main() {
 
   console.log('\n[v1.6.0: achievements]');
   await test('achievements: expanded badge set is served and earnable', async () => {
-    check('badge catalog grew to 31', gameLib.BADGES.length === 31, String(gameLib.BADGES.length));
+    check('badge catalog grew to 33', gameLib.BADGES.length === 33, String(gameLib.BADGES.length));
     const boot = await ANON.get('/api/bootstrap');
     check('bootstrap serves every badge def', boot.data.badges.length === gameLib.BADGES.length);
     const ids = boot.data.badges.map((b) => b.id);
@@ -2537,6 +2540,260 @@ async function main() {
       gameLib.WHEEL_SEGMENTS.reduce((a, s) => a + s.weight, 0) === 100);
     check('wheel has exactly one jackpot segment',
       gameLib.WHEEL_SEGMENTS.filter((s) => s.amount === 100).length === 1);
+  });
+
+  /* ---------- v1.7.0: the automatic Weekly Quest ---------- */
+  console.log('\n[v1.7.0: weekly quest]');
+  await test('weekly quest pool: 24 quests, sane rewards, known metrics (unit)', async () => {
+    const pool = weeklyQuestLib.WEEKLY_QUEST_POOL;
+    check('pool has 24 quests', pool.length === 24, String(pool.length));
+    check('quest ids unique', new Set(pool.map((q) => q.id)).size === pool.length);
+    check('every metric is server-trackable',
+      pool.every((q) => weeklyQuestLib.METRICS.includes(q.metric)),
+      JSON.stringify(pool.map((q) => q.metric)));
+    check('rewards 75-200 coins + points',
+      pool.every((q) => q.coins >= 75 && q.coins <= 200 && q.points >= 1 && q.target >= 1));
+    check('rotation deals every quest exactly once',
+      new Set(weeklyQuestLib.ROTATION).size === pool.length &&
+      weeklyQuestLib.ROTATION.every((i) => i >= 0 && i < pool.length));
+    check('titles/goals/descs present',
+      pool.every((q) => q.title && q.goal && q.desc && q.icon));
+  });
+  await test('weekly quest rotation: stable in-week, no repeat for 24 weeks (unit)', async () => {
+    const mon = Date.UTC(2026, 11, 14); // Monday Dec 14 2026
+    const sun = mon + 6 * 864e5 + 23 * 36e5; // Sunday night, same week
+    check('Monday and Sunday agree on the quest',
+      weeklyQuestLib.questForWeek(mon).id === weeklyQuestLib.questForWeek(sun).id);
+    check('week starts Monday 00:00 UTC',
+      weeklyQuestLib.questForWeek(sun).startsAt === mon &&
+      new Date(mon).getUTCDay() === 1);
+    check('ends exactly 7 days later (next Monday)',
+      weeklyQuestLib.questForWeek(mon).endsAt === mon + 7 * 864e5);
+    const nextMon = mon + 7 * 864e5;
+    check('next Monday rolls a different quest',
+      weeklyQuestLib.questForWeek(nextMon).id !== weeklyQuestLib.questForWeek(mon).id &&
+      weeklyQuestLib.questForWeek(nextMon).weekKey !== weeklyQuestLib.questForWeek(mon).weekKey);
+    const ids = new Set();
+    let adjacentSameMetric = false;
+    let prevMetric = '';
+    for (let i = 0; i < 24; i++) {
+      const q = weeklyQuestLib.questForWeek(mon + i * 7 * 864e5);
+      ids.add(q.id);
+      if (q.metric === prevMetric) adjacentSameMetric = true;
+      prevMetric = q.metric;
+    }
+    check('24 consecutive weeks, zero repeats', ids.size === 24, String(ids.size));
+    check('adjacent weeks never share a metric', !adjacentSameMetric);
+    check('week 25 deals the cycle again',
+      weeklyQuestLib.questForWeek(mon + 24 * 7 * 864e5).id === weeklyQuestLib.questForWeek(mon).id);
+  });
+  await test('weekly quest state: bump caps, wrong metric ignored, week reset (unit)', async () => {
+    const fakeStore = { data: {} };
+    const u = { id: 'user_wq_unit' };
+    const mon = Date.UTC(2026, 11, 14);
+    const quest = weeklyQuestLib.questForWeek(mon);
+    const wrong = weeklyQuestLib.METRICS.find((m) => m !== quest.metric);
+    check('wrong metric does not count',
+      weeklyQuestLib.bump(fakeStore, u, wrong, 1, mon) === null &&
+      weeklyQuestLib.record(fakeStore, u, mon).progress === 0);
+    for (let i = 0; i < quest.target + 3; i++) weeklyQuestLib.bump(fakeStore, u, quest.metric, 1, mon);
+    check('bump caps progress at target',
+      weeklyQuestLib.record(fakeStore, u, mon).progress === quest.target);
+    const view = weeklyQuestLib.serialize(fakeStore, u, mon);
+    check('serialize shows complete + unclaimed',
+      view.me.complete === true && view.me.claimed === false && view.quest.id === quest.id);
+    const anonView = weeklyQuestLib.serialize(fakeStore, null, mon);
+    check('serialize for anon hides personal progress', anonView.me === null && !!anonView.quest);
+    const nextWeek = weeklyQuestLib.record(fakeStore, u, mon + 7 * 864e5);
+    check('new week starts a fresh record',
+      nextWeek.progress === 0 && nextWeek.claimed === false && nextWeek.weekKey !== quest.weekKey);
+  });
+  const wqWolf = new Client();
+  let wqQuest = null;
+  await test('weekly quest API: public quest, auth claim, early claim refused', async () => {
+    const anon = await ANON.get('/api/weekly-quest');
+    check('anon GET weekly-quest 200 (public board)', anon.status === 200, 'got ' + anon.status);
+    check('anon sees the quest, no personal progress',
+      !!anon.data.quest && anon.data.me === null && anon.data.msLeft > 0,
+      JSON.stringify(anon.data).slice(0, 200));
+    wqQuest = anon.data.quest;
+    check('API quest matches the deterministic rotation',
+      wqQuest.id === weeklyQuestLib.questForWeek().id, wqQuest.id);
+    const boot = await ANON.get('/api/bootstrap');
+    check('bootstrap carries the same weekly quest',
+      !!boot.data.weeklyQuest && boot.data.weeklyQuest.quest.id === wqQuest.id);
+    const ghost = new Client();
+    await ghost.post('/api/signup', { username: 'wq_ghost', displayName: 'Ghost', password: 'ghostpass99', dob: '1996-06-06' });
+    delete ghost.cookies.vh_session;
+    const anonClaim = await ghost.post('/api/weekly-quest/claim', {});
+    check('claim without a session 401', anonClaim.status === 401, 'got ' + anonClaim.status);
+    const s = await wqWolf.post('/api/signup', { username: 'wq_wolf', displayName: 'Questy', password: 'questpass99', dob: '1999-09-09' });
+    check('wq wolf signup 201', s.status === 201, JSON.stringify(s.data));
+    const mine = await wqWolf.get('/api/weekly-quest');
+    check('fresh member starts at 0 progress',
+      mine.data.me.progress === 0 && mine.data.me.claimed === false && mine.data.me.complete === false,
+      JSON.stringify(mine.data.me));
+    const early = await wqWolf.post('/api/weekly-quest/claim', {});
+    check('claim before goal met 400', early.status === 400, 'got ' + early.status);
+  });
+  await test('weekly quest API: real activity bumps progress', async () => {
+    /* Drive one unit of whatever metric this week asks for. duelsWon and
+     * nat20s are luck-based, so those weeks rely on the unit bump tests. */
+    const metric = wqQuest.metric;
+    if (metric === 'duelsWon' || metric === 'nat20s') {
+      const view = (await wqWolf.get('/api/weekly-quest')).data;
+      check('luck-metric week: progress starts clean (bump covered by unit tests)',
+        view.me.progress === 0);
+      return;
+    }
+    if (metric === 'posts') {
+      await wqWolf.post('/api/channels/' + lobbyId + '/posts', { text: 'weekly quest post ' + Date.now() });
+    } else if (metric === 'chats') {
+      const sock = await connectSocket(wqWolf);
+      sock.emit('chat:send', { channelId: lobbyId, text: 'weekly quest chat ' + Date.now() });
+      await sleep(500);
+      sock.disconnect();
+    } else if (metric === 'reactions' || metric === 'comments') {
+      const p = await bob.post('/api/channels/' + lobbyId + '/posts', { text: 'wq target ' + Date.now() });
+      if (metric === 'reactions') await wqWolf.post('/api/posts/' + p.data.post.id + '/react', { emoji: '🔥' });
+      else await wqWolf.post('/api/posts/' + p.data.post.id + '/comments', { text: 'weekly quest comment' });
+    } else if (metric === 'kudos') {
+      const members = (await wqWolf.get('/api/members')).data.members;
+      const aliceRow = members.find((m) => m.username === 'luna_wolf');
+      await wqWolf.post('/api/users/' + aliceRow.id + '/kudos', {});
+    } else if (metric === 'petCare' || metric === 'duelsPlayed') {
+      await wqWolf.post('/api/pets/adopt', { typeId: 'wolf-pup', name: 'Questpup' });
+      if (metric === 'petCare') await wqWolf.post('/api/pets/interact', { action: 'feed' });
+      else {
+        const members = (await wqWolf.get('/api/members')).data.members;
+        const questerRow = members.find((m) => m.username === 'quest_wolf');
+        await wqWolf.post('/api/duels/challenge', { opponentId: questerRow.id, wager: 5 });
+      }
+    } else if (metric === 'wheelSpins') {
+      await wqWolf.post('/api/arcade/spin', {});
+    } else if (metric === 'tavernLogs') {
+      await wqWolf.post('/api/tavern/log', {});
+    } else if (metric === 'dailyClaims') {
+      await wqWolf.get('/api/bootstrap'); // visit mission completes
+      await wqWolf.post('/api/pack-quests/claim', { questId: 'pq-visit' });
+    }
+    const view = (await wqWolf.get('/api/weekly-quest')).data;
+    check('one ' + metric + ' action = 1 progress', view.me.progress === 1,
+      metric + ' progress ' + view.me.progress);
+  });
+  await test('weekly quest bot: pinned once to Quest Board + Lobby shout', async () => {
+    const boot = await ANON.get('/api/bootstrap');
+    const board = boot.data.channels.find((c) => c.name === 'Quest Board');
+    check('Quest Board channel exists', !!board);
+    const feed = await founder.get('/api/channels/' + board.id + '/feed');
+    const pins = feed.data.posts.filter((p) =>
+      p.author && p.author.username === 'vantahowl_bot' && p.text.includes('WEEKLY QUEST'));
+    check('exactly one bot weekly-quest pin', pins.length === 1, 'count ' + pins.length);
+    check('pin carries title, goal and reward',
+      pins.length === 1 && pins[0].text.includes(wqQuest.title) &&
+      pins[0].text.includes(wqQuest.goal) && pins[0].text.includes(wqQuest.coins + ' Howl Coins'),
+      pins.length ? pins[0].text.slice(0, 120) : 'none');
+    await ANON.get('/api/weekly-quest');
+    await ANON.get('/api/bootstrap');
+    const feed2 = await founder.get('/api/channels/' + board.id + '/feed');
+    check('repeat reads never re-pin the same week',
+      feed2.data.posts.filter((p) => p.author && p.author.username === 'vantahowl_bot' &&
+        p.text.includes('WEEKLY QUEST')).length === 1);
+  });
+  await test('weekly quest claim: pays once, badge, double-claim refused (restart-seeded)', async () => {
+    await stopServer();
+    const dbFile = path.join(DATA_DIR, 'db.json');
+    const raw = JSON.parse(fs.readFileSync(dbFile, 'utf8'));
+    const board = raw.channels.find((c) => c.name === 'Quest Board');
+    const lobby = raw.channels.find((c) => c.name === 'The Lobby');
+    const bot = raw.users.find((u) => u.username === 'vantahowl_bot');
+    check('db: one bot pin on the board', raw.posts.filter((p) =>
+      p.channelId === board.id && p.authorId === bot.id && p.text.includes('WEEKLY QUEST')).length === 1);
+    check('db: one bot Lobby shout', (raw.messages[lobby.id] || []).filter((m) =>
+      m.authorId === bot.id && m.text.includes('New Weekly Quest')).length === 1);
+    check('db: announcedWeek marker + counter recorded',
+      raw.weeklyQuest.announcedWeek === weeklyQuestLib.questForWeek().weekKey &&
+      raw.botStats.weeklyQuestPosts === 1,
+      JSON.stringify(raw.weeklyQuest) + ' posts=' + raw.botStats.weeklyQuestPosts);
+    /* Seed a finished quest for wq_wolf, then claim through the real API. */
+    const wolf = raw.users.find((u) => u.username === 'wq_wolf');
+    let rec = raw.weeklyQuestProgress.find((r) => r.userId === wolf.id);
+    if (!rec) {
+      rec = { userId: wolf.id, weekKey: weeklyQuestLib.questForWeek().weekKey,
+        questId: wqQuest.id, progress: 0, claimed: false, claimedAt: null };
+      raw.weeklyQuestProgress.push(rec);
+    }
+    rec.progress = wqQuest.target;
+    fs.writeFileSync(dbFile, JSON.stringify(raw));
+    await startServer();
+    const relogin = await wqWolf.post('/api/login', { username: 'wq_wolf', password: 'questpass99' });
+    check('wq wolf logs back in after restart', relogin.status === 200);
+    const view = (await wqWolf.get('/api/weekly-quest')).data;
+    check('seeded progress shows complete', view.me.complete === true && view.me.claimed === false,
+      JSON.stringify(view.me));
+    const coinsBefore = (await wqWolf.get('/api/me')).data.user.coins;
+    const claim = await wqWolf.post('/api/weekly-quest/claim', {});
+    check('claim pays the quest reward', claim.status === 200 && claim.data.reward === wqQuest.coins,
+      JSON.stringify(claim.data).slice(0, 200));
+    const coinsAfter = (await wqWolf.get('/api/me')).data.user.coins;
+    check('coins increased by exactly the reward', coinsAfter === coinsBefore + wqQuest.coins,
+      coinsBefore + ' -> ' + coinsAfter);
+    check('Questbound achievement granted',
+      claim.data.newBadges.some((b) => b.id === 'wq-first'),
+      JSON.stringify(claim.data.newBadges));
+    const again = await wqWolf.post('/api/weekly-quest/claim', {});
+    check('double claim 400', again.status === 400, 'got ' + again.status);
+    const after = (await wqWolf.get('/api/weekly-quest')).data;
+    check('claimed state sticks', after.me.claimed === true);
+    const feed = await founder.get('/api/channels/' + board.id + '/feed');
+    check('restart did not re-pin the quest',
+      feed.data.posts.filter((p) => p.author && p.author.username === 'vantahowl_bot' &&
+        p.text.includes('WEEKLY QUEST')).length === 1);
+  });
+  await test('weekly quest bot toggle: round-trips; off advances marker silently', async () => {
+    const before = await founder.get('/api/admin/automod');
+    check('weeklyQuestBot defaults on', before.data.automod.weeklyQuestBot === true,
+      JSON.stringify(before.data.automod.weeklyQuestBot));
+    const bad = await founder.req('PUT', '/api/admin/automod', { weeklyQuestBot: 'yes' });
+    check('PUT weeklyQuestBot non-boolean 400', bad.status === 400, 'got ' + bad.status);
+    await stopServer();
+    const dbFile = path.join(DATA_DIR, 'db.json');
+    const raw = JSON.parse(fs.readFileSync(dbFile, 'utf8'));
+    raw.automod.weeklyQuestBot = false;
+    raw.weeklyQuest = { announcedWeek: '' }; // pretend a fresh, unannounced week
+    const pinsBefore = raw.posts.filter((p) => p.text.includes('WEEKLY QUEST')).length;
+    fs.writeFileSync(dbFile, JSON.stringify(raw));
+    await startServer();
+    await ANON.get('/api/weekly-quest'); // first read of the "new week"
+    await stopServer();
+    const raw2 = JSON.parse(fs.readFileSync(dbFile, 'utf8'));
+    check('nothing pinned while the toggle is off',
+      raw2.posts.filter((p) => p.text.includes('WEEKLY QUEST')).length === pinsBefore);
+    check('marker advanced without posting',
+      raw2.weeklyQuest.announcedWeek === weeklyQuestLib.questForWeek().weekKey,
+      JSON.stringify(raw2.weeklyQuest));
+    raw2.automod.weeklyQuestBot = true; // restore for the persistence section
+    fs.writeFileSync(dbFile, JSON.stringify(raw2));
+    await startServer();
+    const boot = await ANON.get('/api/bootstrap');
+    const board = boot.data.channels.find((c) => c.name === 'Quest Board');
+    const feed = await founder.get('/api/channels/' + board.id + '/feed');
+    check('re-enabling does not dump a stale pin',
+      feed.data.posts.filter((p) => p.author && p.author.username === 'vantahowl_bot' &&
+        p.text.includes('WEEKLY QUEST')).length === 1);
+  });
+  await test('v1.7.0 client: quest card, board pin, console toggle wired', async () => {
+    const html = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
+    const src = fs.readFileSync(path.join(ROOT, 'public', 'app.js'), 'utf8');
+    const css = fs.readFileSync(path.join(ROOT, 'public', 'style.css'), 'utf8');
+    check('weekly quest card + board pin markup present',
+      html.includes('id="weeklyQuestCard"') && html.includes('id="questBoardPin"'));
+    check('client fetches + claims the weekly quest',
+      src.includes('/api/weekly-quest') && src.includes('/api/weekly-quest/claim') &&
+      src.includes('renderWeeklyQuest') && src.includes('updateQuestBoardPin'));
+    check('console toggle present + wired',
+      html.includes('id="amWeeklyQuestBot"') && src.includes('weeklyQuestBot'));
+    check('quest styles present', css.includes('.quest-board-pin') && css.includes('.wq-title'));
   });
 
   console.log('\n[persistence]');

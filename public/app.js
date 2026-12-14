@@ -858,6 +858,7 @@ function selectChannel(id) {
   $('#chatChannelName').textContent = ch ? ch.name : '';
   renderChannelBanner(ch);
   updateTavernHearth(ch);
+  updateQuestBoardPin(ch);
   restoreDraft(); // (12) bring back this channel's unsent words
   loadFeed();
   if (state.socket) state.socket.emit('chat:join', id);
@@ -3231,10 +3232,12 @@ async function loadGuardian() {
     const wb = $('#amWelcomeBot'); if (wb) wb.checked = s.welcomeBot !== false;
     const mb = $('#amMottoBot'); if (mb) mb.checked = s.mottoBot !== false;
     const rb = $('#amReleasesBot'); if (rb) rb.checked = s.releasesBot !== false;
+    const wqb = $('#amWeeklyQuestBot'); if (wqb) wqb.checked = s.weeklyQuestBot !== false;
     const act = $('#botActivity');
     if (act && data.botStats) {
       act.textContent = '🤖 Bot activity: ' + (data.botStats.welcomes || 0) + ' welcomes sent · ' +
-        (data.botStats.mottoPosts || 0) + ' motto posts';
+        (data.botStats.mottoPosts || 0) + ' motto posts · ' +
+        (data.botStats.weeklyQuestPosts || 0) + ' weekly quests pinned';
     }
   } catch (e) { /* founder only */ }
 }
@@ -3252,6 +3255,7 @@ $('#guardianSave').addEventListener('click', async () => {
         welcomeBot: $('#amWelcomeBot') ? $('#amWelcomeBot').checked : true,
         mottoBot: $('#amMottoBot') ? $('#amMottoBot').checked : true,
         releasesBot: $('#amReleasesBot') ? $('#amReleasesBot').checked : true,
+        weeklyQuestBot: $('#amWeeklyQuestBot') ? $('#amWeeklyQuestBot').checked : true,
       },
     });
     toast('Pack Guardian settings saved 🛡️');
@@ -3522,6 +3526,75 @@ async function loadPackCounts() {
   } catch (e) { /* counts are garnish */ }
 }
 
+/* ---------------- The Weekly Quest (Quest Board, v1.7.0) ----------------
+ * One automatic quest a week, pinned by the bot. The same card renders
+ * in 🎯 Pack Quests and pinned atop the 📜 Quest Board channel. The
+ * quest itself is public; progress + claiming need a signed-in wolf. */
+function weeklyQuestCountdown(endsAt) {
+  const ms = Math.max(0, endsAt - Date.now());
+  const d = Math.floor(ms / 864e5), h = Math.floor(ms / 36e5) % 24, m = Math.floor(ms / 6e4) % 60;
+  if (d > 0) return d + 'd ' + h + 'h left';
+  if (h > 0) return h + 'h ' + m + 'm left';
+  return m + 'm left';
+}
+function renderWeeklyQuest(box, data) {
+  if (!box || !data || !data.quest) return;
+  const q = data.quest;
+  const me = data.me;
+  const pct = me ? Math.max(0, Math.min(100, Math.round(me.progress / q.target * 100))) : 0;
+  box.innerHTML =
+    '<div class="wq-head"><span class="wq-icon">' + esc(q.icon) + '</span>' +
+    '<div><div class="wq-title">' + esc(q.title) + '</div>' +
+    '<div class="muted tiny">📜 This week\'s quest · resets Monday · ⏳ ' + weeklyQuestCountdown(data.endsAt) + '</div></div></div>' +
+    '<p class="wq-desc">' + esc(q.desc) + '</p>' +
+    '<div class="wq-goal">🎯 ' + esc(q.goal) + ' · 🏆 ' + q.coins + '🪙 + ' + q.points + ' pts</div>' +
+    (me
+      ? '<div class="quest-bar wq-bar"><div class="quest-fill" style="width:' + pct + '%"></div></div>' +
+        '<div class="muted tiny">' + me.progress + '/' + q.target + ' · <span class="quest-pct">' + pct + '%</span></div>'
+      : '<p class="muted tiny">Sign in to track your progress and claim the reward. 🐺</p>');
+  if (me && me.claimed) {
+    box.innerHTML += '<span class="founder-badge">✅ Claimed — see you Monday</span>';
+  } else if (me && me.complete) {
+    const btn = document.createElement('button');
+    btn.className = 'btn gold small wq-claim';
+    btn.textContent = 'Claim ' + q.coins + '🪙';
+    btn.onclick = () => claimWeeklyQuest(box);
+    box.appendChild(btn);
+  }
+}
+async function claimWeeklyQuest(box) {
+  try {
+    const data = await api('/api/weekly-quest/claim', { method: 'POST', body: {} });
+    setCoins(data.coins);
+    badgeToasts(data.newBadges);
+    toast('📜 Weekly Quest claimed: +' + data.reward + ' Howl Coins 🪙');
+    renderWeeklyQuest(box, data.weeklyQuest);
+    loadWeeklyQuestCard(); // keep the Pack Quests card in sync too
+  } catch (e) { toast(e.message); }
+}
+async function loadWeeklyQuestCard() {
+  const box = $('#weeklyQuestCard');
+  if (!box) return;
+  try {
+    renderWeeklyQuest(box, await api('/api/weekly-quest'));
+  } catch (e) { /* the card retries next visit */ }
+}
+/* Pinned atop the Quest Board channel, Tavern-Hearth style. */
+function inQuestBoard() {
+  const ch = state.channels.find((c) => c.id === state.currentChannel);
+  return !!ch && ch.name === 'Quest Board';
+}
+async function updateQuestBoardPin(ch) {
+  const box = $('#questBoardPin');
+  if (!box) return;
+  if (!ch || ch.name !== 'Quest Board') { box.hidden = true; box.innerHTML = ''; return; }
+  box.hidden = false;
+  try {
+    const data = await api('/api/weekly-quest');
+    if (inQuestBoard()) renderWeeklyQuest(box, data);
+  } catch (e) { /* pin stays empty; the bot post below carries the quest */ }
+}
+
 /* ---------------- Pack Quests (daily missions) ---------------- */
 function packQuestRow(quest, onClaim) {
   const pct = Math.max(0, Math.min(100, Math.round(quest.progress / quest.target * 100)));
@@ -3542,6 +3615,7 @@ function packQuestRow(quest, onClaim) {
 }
 
 async function loadPackQuests() {
+  loadWeeklyQuestCard(); // public quest — shows signed-in or not
   if (!state.me) {
     $('#packQuestList').innerHTML = '<p class="muted">Sign in to take on daily missions.</p>';
     $('#packQuestWeekly').innerHTML = '';
