@@ -21,6 +21,7 @@ const releasesLib = require('../lib/releases');
 const diceLib = require('../lib/dice');
 const duelsLib = require('../lib/duels');
 const weeklyQuestLib = require('../lib/weekly-quest');
+const shopLib = require('../lib/shop');
 const gameLib = require('../lib/game');
 const { dayKey } = require('../lib/util');
 const { BUILTIN_EMOTES } = require('../lib/emotes');
@@ -2245,13 +2246,15 @@ async function main() {
     check('versions are unique',
       new Set(releasesLib.RELEASES.map((r) => r.version)).size === releasesLib.RELEASES.length);
   });
-  await test('releases module: v1.7.0 covers the automatic Weekly Quest', async () => {
-    check('newest release is v1.7.0', latestRelease.version === 'v1.7.0', String(latestRelease.version));
+  await test('releases module: v1.8.0 covers the Pack Shop', async () => {
+    check('newest release is v1.8.0', latestRelease.version === 'v1.8.0', String(latestRelease.version));
     const body = latestRelease.notes.join('\n');
-    check('notes announce the weekly quest + Monday reset',
-      body.includes('WEEKLY QUEST') && body.includes('Quest Board') && body.includes('Monday'));
-    check('notes announce rotation size + rewards + achievements',
-      body.includes('24 quests') && body.includes('75–200') && body.includes('Questbound'));
+    check('notes announce the Pack Shop + Howl Coins',
+      body.includes('PACK SHOP') && body.includes('Howl Coins') && body.includes('16 items'));
+    check('v1.7.0 weekly quest notes still in the changelog',
+      releasesLib.RELEASES.some((r) => r.version === 'v1.7.0' && r.notes.join('\n').includes('WEEKLY QUEST')));
+    check('notes announce shop highlights + achievements',
+      body.includes('HOWL BLAST') && body.includes('Moon Treats') && body.includes('Big Spender'));
     check('previous release v1.6.0 still in the changelog',
       releasesLib.RELEASES.some((r) => r.version === 'v1.6.0' && r.notes.join('\n').includes('FOREST IS ALIVE')));
     check('v1.5.1 still in the changelog',
@@ -2262,7 +2265,7 @@ async function main() {
     const src = fs.readFileSync(path.join(ROOT, 'public', 'app.js'), 'utf8');
     const css = fs.readFileSync(path.join(ROOT, 'public', 'style.css'), 'utf8');
     check('expired contest banner fully removed', !html.includes('contestBanner') && !src.includes('CONTEST_BANNER'));
-    check('asset version bumped to forest31', html.includes('forest31') && !html.includes('forest30'));
+    check('asset version bumped to forest32', html.includes('forest32') && !html.includes('forest31'));
     check('wildlife spawners present (deer/rabbits/cliff wolves)',
       src.includes('nextDeerAt') && src.includes('nextRabbitAt') && src.includes('nextWolfAt') && src.includes('cliffWolves'));
     check('wildlife respects ambience + reduced motion',
@@ -2529,7 +2532,7 @@ async function main() {
 
   console.log('\n[v1.6.0: achievements]');
   await test('achievements: expanded badge set is served and earnable', async () => {
-    check('badge catalog grew to 33', gameLib.BADGES.length === 33, String(gameLib.BADGES.length));
+    check('badge catalog grew to 35', gameLib.BADGES.length === 35, String(gameLib.BADGES.length));
     const boot = await ANON.get('/api/bootstrap');
     check('bootstrap serves every badge def', boot.data.badges.length === gameLib.BADGES.length);
     const ids = boot.data.badges.map((b) => b.id);
@@ -2794,6 +2797,231 @@ async function main() {
     check('console toggle present + wired',
       html.includes('id="amWeeklyQuestBot"') && src.includes('weeklyQuestBot'));
     check('quest styles present', css.includes('.quest-board-pin') && css.includes('.wq-title'));
+  });
+
+  /* ---------- v1.8.0: the Pack Shop ---------- */
+  console.log('\n[v1.8.0: pack shop]');
+  await test('shop catalog: 16 items, sane prices, valid slots (unit)', async () => {
+    const cat = shopLib.CATALOG;
+    check('catalog has 16 items', cat.length === 16, String(cat.length));
+    check('item ids unique', new Set(cat.map((i) => i.id)).size === cat.length);
+    check('every item priced 30-1200 with icon/name/desc',
+      cat.every((i) => i.price >= 30 && i.price <= 1200 && i.icon && i.name && i.desc));
+    check('categories all known',
+      cat.every((i) => shopLib.CATEGORIES.some((c) => c.id === i.category)));
+    check('unlock cosmetics carry a valid slot; consumables never do',
+      cat.every((i) => i.kind === 'consumable' ? !i.slot
+        : (i.id === 'custom-title' || shopLib.SLOTS.includes(i.slot))));
+    check('starter/mid/prestige tiers all present',
+      cat.some((i) => i.price <= 80) && cat.some((i) => i.price >= 200 && i.price <= 600) &&
+      cat.some((i) => i.price >= 900));
+    check('treat is duel-safe: +10 XP, capped 1/day',
+      shopLib.TREAT_XP === 10 && shopLib.TREAT_DAILY_CAP === 1);
+  });
+  await test('shop logic: buy, gift, equip, use (unit)', async () => {
+    const fakeStore = { data: { ledger: [] } };
+    const mkUser = (id, coins) => gameLib.ensureUserShape({
+      id, username: id, displayName: id, coins, points: 0, badges: [], stats: {},
+      pet: { typeId: 'wolf-pup', name: 'Pup', xp: 0, adoptedAt: 1, lastFeed: 9e12, lastPlay: 9e12, lastPet: 9e12 },
+    });
+    const rich = mkUser('shop_rich', 2000);
+    const pal = mkUser('shop_pal', 0);
+    const buy = (u, id, to) => shopLib.buy(fakeStore, u, id, to || null, gameLib.awardCoins);
+    let r = buy(rich, 'glow-blood');
+    check('buy unlock deducts exactly the price', r.ok && rich.coins === 2000 - 350, String(rich.coins));
+    check('buy grants ownership + stats', rich.shop.owned.includes('glow-blood') &&
+      rich.stats.shopPurchases === 1 && rich.stats.shopSpent === 350);
+    r = buy(rich, 'glow-blood');
+    check('double-buy of unlock refused, no charge', !!r.error && rich.coins === 1650);
+    r = buy(pal, 'moon-treat');
+    check('insufficient funds refused, no charge', !!r.error && pal.coins === 0);
+    r = buy(rich, 'nope-item');
+    check('unknown item refused', !!r.error && rich.coins === 1650);
+    r = buy(rich, 'ember-aura', pal);
+    check('gift grants to recipient, buyer pays', r.ok && r.gifted &&
+      pal.shop.owned.includes('ember-aura') && rich.coins === 1650 - 350);
+    r = buy(rich, 'ember-aura', pal);
+    check('gift of already-owned refused, no charge', !!r.error && rich.coins === 1300);
+    /* equip / unequip */
+    r = shopLib.equip(rich, 'glow-blood');
+    check('equip owned glow', r.ok && shopLib.publicCosmetics(rich).glow === 'glow-blood');
+    r = shopLib.equip(rich, 'glow-gold');
+    check('equip unowned refused', !!r.error && shopLib.publicCosmetics(rich).glow === 'glow-blood');
+    r = shopLib.equip(rich, null, 'nameGlow');
+    check('unequip clears the slot', r.ok && shopLib.publicCosmetics(rich).glow === null);
+    r = shopLib.equip(pal, 'ember-aura');
+    check('pet aura equips + shows publicly', r.ok && shopLib.publicPetAura(pal) === 'ember-aura');
+    /* consumables */
+    buy(rich, 'moon-treat'); buy(rich, 'moon-treat');
+    check('consumables stack in inventory', rich.shop.inventory['moon-treat'] === 2);
+    const xpBefore = rich.pet.xp;
+    r = shopLib.useItem(rich, 'moon-treat');
+    check('treat grants +10 XP and depletes', r.ok && rich.pet.xp === xpBefore + 10 &&
+      rich.shop.inventory['moon-treat'] === 1);
+    r = shopLib.useItem(rich, 'moon-treat');
+    check('second treat same day refused (duel cap), item kept',
+      !!r.error && rich.shop.inventory['moon-treat'] === 1 && rich.pet.xp === xpBefore + 10);
+    r = shopLib.useItem(rich, 'moon-treat', {}, Date.now() + 864e5);
+    check('treat works again next day', r.ok && rich.pet.xp === xpBefore + 20);
+    buy(rich, 'second-wind');
+    r = shopLib.useItem(rich, 'second-wind');
+    check('second wind clears care cooldowns', r.ok &&
+      petsLib.cooldownLeft(rich.pet, 'feed') === 0 && petsLib.cooldownLeft(rich.pet, 'play') === 0);
+    buy(rich, 'cozy-blanket');
+    rich.pet.lastFeed = 0; rich.pet.lastPlay = 0; rich.pet.lastPet = 0; rich.pet.adoptedAt = 1;
+    check('pet is lonely before blanket', petsLib.moodFromPet(rich.pet) === '🥺 Lonely');
+    r = shopLib.useItem(rich, 'cozy-blanket');
+    check('blanket pins mood to Happy', r.ok && petsLib.moodFromPet(rich.pet) === '😊 Happy');
+    buy(rich, 'name-tag');
+    r = shopLib.useItem(rich, 'name-tag', { name: '  Doom Pup  ' });
+    check('name tag renames companion', r.ok && rich.pet.name === 'Doom Pup');
+    buy(rich, 'name-tag');
+    r = shopLib.useItem(rich, 'name-tag', { name: '   ' });
+    check('blank rename refused, tag kept', !!r.error && rich.shop.inventory['name-tag'] === 1);
+    buy(rich, 'howl-blast'); buy(rich, 'howl-blast');
+    r = shopLib.useItem(rich, 'howl-blast');
+    check('howl blast fires with effect', r.ok && r.effect === 'howl-blast');
+    r = shopLib.useItem(rich, 'howl-blast');
+    check('howl blast cooldown refuses, item kept',
+      !!r.error && rich.shop.inventory['howl-blast'] === 1);
+    const noPet = mkUser('shop_nopet', 500); noPet.pet = null;
+    buy(noPet, 'moon-treat');
+    r = shopLib.useItem(noPet, 'moon-treat');
+    check('pet item without a companion refused, item kept',
+      !!r.error && noPet.shop.inventory['moon-treat'] === 1);
+    r = shopLib.useItem(rich, 'glow-blood');
+    check('using an unlock refused', !!r.error);
+    /* custom title */
+    r = shopLib.setTitle(rich, 'Moon Menace');
+    check('title without unlock refused', !!r.error);
+    buy(rich, 'custom-title');
+    r = shopLib.setTitle(rich, 'Moon Menace of the Den and Beyond!!');
+    check('title set + capped at 24 chars', r.ok && r.title.length === 24 &&
+      shopLib.publicCosmetics(rich).title === r.title);
+    /* serialize + state sanitation */
+    const anonView = shopLib.serialize(null);
+    check('serialize anon: catalog, no me', anonView.items.length === 16 && anonView.me === null);
+    const myView = shopLib.serialize(rich);
+    check('serialize me: balance + owned/equipped flags',
+      myView.me.coins === rich.coins &&
+      myView.items.find((i) => i.id === 'custom-title').owned === true);
+    const junk = mkUser('shop_junk', 10);
+    junk.shop = { owned: ['glow-gold', 'bogus', 'moon-treat'], inventory: { 'moon-treat': 2, 'glow-gold': 5, nope: 1 },
+      equipped: { nameGlow: 'frame-thorn', frame: 'frame-thorn' }, title: 'Sneaky' };
+    shopLib.ensureShopState(junk);
+    check('ensureShopState sanitizes junk state',
+      junk.shop.owned.join() === 'glow-gold' &&
+      junk.shop.inventory['moon-treat'] === 2 && !junk.shop.inventory['glow-gold'] &&
+      junk.shop.equipped.nameGlow === null && junk.shop.equipped.frame === null &&
+      junk.shop.title === '');
+  });
+  const shopper = new Client();
+  await test('shop API: anon catalog, auth gates, buy + use treat', async () => {
+    const anon = await ANON.get('/api/shop');
+    check('anon GET shop 200 with catalog', anon.status === 200 && anon.data.items.length === 16);
+    check('anon sees no balance', anon.data.me === null);
+    const ghost = new Client();
+    await ghost.post('/api/signup', { username: 'shop_ghost', displayName: 'Ghost', password: 'ghostpass99', dob: '1996-06-06' });
+    delete ghost.cookies.vh_session;
+    const anonBuy = await ghost.post('/api/shop/buy', { itemId: 'moon-treat' });
+    check('buy without a session 401', anonBuy.status === 401, 'got ' + anonBuy.status);
+    const s = await shopper.post('/api/signup', { username: 'shop_wolf', displayName: 'Shoppy', password: 'shoppass99', dob: '1999-09-09' });
+    check('shopper signup 201', s.status === 201, JSON.stringify(s.data).slice(0, 120));
+    await shopper.post('/api/pets/adopt', { typeId: 'wolf-pup', name: 'Cart Pup' });
+    await shopper.post('/api/channels/' + lobbyId + '/posts', { text: 'shop test post ' + Date.now() });
+    await shopper.post('/api/pack-quests/claim', { questId: 'pq-post' });
+    const before = (await shopper.get('/api/me')).data.user.coins;
+    check('shopper earned enough for a treat', before >= 40, String(before));
+    const broke = await shopper.post('/api/shop/buy', { itemId: 'frame-hellhound' });
+    check('prestige frame with small balance 400', broke.status === 400, 'got ' + broke.status);
+    const unknown = await shopper.post('/api/shop/buy', { itemId: 'nope' });
+    check('unknown item 400', unknown.status === 400);
+    const buyRes = await shopper.post('/api/shop/buy', { itemId: 'moon-treat' });
+    check('buy treat 201, coins deducted exactly',
+      buyRes.status === 201 && buyRes.data.coins === before - 40,
+      JSON.stringify(buyRes.data).slice(0, 160));
+    check('First Haul badge granted', (buyRes.data.newBadges || []).some((b) => b.id === 'shop-first'));
+    const useRes = await shopper.post('/api/shop/use', { itemId: 'moon-treat' });
+    check('use treat: pet +10 XP', useRes.status === 200 && useRes.data.pet.xp >= 10,
+      JSON.stringify(useRes.data).slice(0, 160));
+    const useAgain = await shopper.post('/api/shop/use', { itemId: 'moon-treat' });
+    check('use with empty stash 400', useAgain.status === 400);
+    const titleRes = await shopper.post('/api/shop/title', { title: 'Sneaky Title' });
+    check('title without unlock 400', titleRes.status === 400);
+  });
+  await test('shop API: gift flow + notification + guards', async () => {
+    const gifter = new Client();
+    await gifter.post('/api/signup', { username: 'shop_gifter', displayName: 'Gifty', password: 'giftpass99', dob: '1998-08-08' });
+    await gifter.post('/api/channels/' + lobbyId + '/posts', { text: 'gifter post ' + Date.now() });
+    await gifter.post('/api/pack-quests/claim', { questId: 'pq-post' });
+    const selfGift = await gifter.post('/api/shop/buy', { itemId: 'moon-cookie', toUsername: 'shop_gifter' });
+    check('gift to self 400', selfGift.status === 400);
+    const noOne = await gifter.post('/api/shop/buy', { itemId: 'moon-cookie', toUsername: 'no_such_wolf' });
+    check('gift to unknown member 404', noOne.status === 404, 'got ' + noOne.status);
+    const giftRes = await gifter.post('/api/shop/buy', { itemId: 'moon-cookie', toUsername: 'shop_wolf' });
+    check('gift cookie 201', giftRes.status === 201 && giftRes.data.gifted === true,
+      JSON.stringify(giftRes.data).slice(0, 160));
+    const notifs = await shopper.get('/api/notifications');
+    check('recipient notified of shop gift',
+      (notifs.data.notifications || []).some((n) => n.text.includes('Moon Cookie') && n.text.includes('Pack Shop')),
+      JSON.stringify(notifs.data).slice(0, 200));
+    const shopView = await shopper.get('/api/shop');
+    check('gifted cookie sits in recipient stash',
+      shopView.data.items.find((i) => i.id === 'moon-cookie').count === 1);
+    const eat = await shopper.post('/api/shop/use', { itemId: 'moon-cookie' });
+    check('eat gifted cookie ok', eat.status === 200 && eat.data.effect === 'moon-cookie');
+  });
+  await test('shop API: cosmetics equip + render in payloads; howl blast announces', async () => {
+    /* Funnel welcome coins from fresh members via the gift system so the
+     * shopper can afford a glow + a blast through real API paths. */
+    for (let i = 1; i <= 11; i++) {
+      const funder = new Client();
+      await funder.post('/api/signup', { username: 'shop_fund' + i, displayName: 'Fund' + i, password: 'fundpass99', dob: '1997-07-07' });
+      const shopperId = (await shopper.get('/api/me')).data.user.id;
+      await funder.post('/api/gifts', { gift: '🐺', toUserId: shopperId });
+    }
+    const balance = (await shopper.get('/api/me')).data.user.coins;
+    check('shopper funded for glow + blast', balance >= 275, String(balance));
+    const glowBuy = await shopper.post('/api/shop/buy', { itemId: 'glow-ember' });
+    check('buy Ember Glow 201', glowBuy.status === 201, JSON.stringify(glowBuy.data).slice(0, 120));
+    const glowAgain = await shopper.post('/api/shop/buy', { itemId: 'glow-ember' });
+    check('double-buy glow 400', glowAgain.status === 400);
+    const equipRes = await shopper.post('/api/shop/equip', { itemId: 'glow-ember' });
+    check('equip glow ok + cosmetics in user payload',
+      equipRes.status === 200 && equipRes.data.user.cosmetics.glow === 'glow-ember');
+    const members = await ANON.get('/api/members');
+    const meRow = (members.data.members || []).find((m) => m.username === 'shop_wolf');
+    check('glow renders in members payload', !!meRow && meRow.cosmetics.glow === 'glow-ember',
+      JSON.stringify(meRow && meRow.cosmetics));
+    const feed = await ANON.get('/api/channels/' + lobbyId + '/feed');
+    const myPost = (feed.data.posts || []).find((p) => p.author && p.author.username === 'shop_wolf');
+    check('glow renders in post author payload',
+      !!myPost && myPost.author.cosmetics.glow === 'glow-ember');
+    const blastBuy = await shopper.post('/api/shop/buy', { itemId: 'howl-blast' });
+    check('buy Howl Blast 201', blastBuy.status === 201);
+    const blastUse = await shopper.post('/api/shop/use', { itemId: 'howl-blast' });
+    check('use Howl Blast ok', blastUse.status === 200 && blastUse.data.effect === 'howl-blast');
+    const msgs = await ANON.get('/api/channels/' + lobbyId + '/messages');
+    check('bot announced the blast in The Lobby',
+      (msgs.data.messages || []).some((m) => m.text.includes('HOWL BLAST') && m.text.includes('Shoppy')),
+      JSON.stringify((msgs.data.messages || []).slice(-3)).slice(0, 200));
+    const unequip = await shopper.post('/api/shop/equip', { itemId: null, slot: 'nameGlow' });
+    check('unequip glow ok', unequip.status === 200 && unequip.data.user.cosmetics.glow === null);
+  });
+  await test('v1.8.0 client: shop view, cosmetics rendering wired', async () => {
+    const html = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
+    const src = fs.readFileSync(path.join(ROOT, 'public', 'app.js'), 'utf8');
+    const css = fs.readFileSync(path.join(ROOT, 'public', 'style.css'), 'utf8');
+    check('shop nav + view markup present',
+      html.includes('data-nav="shop"') && html.includes('id="view-shop"') && html.includes('id="shopMain"'));
+    check('client loads + buys + equips + uses + gifts',
+      src.includes("loadShop") && src.includes('/api/shop/buy') && src.includes('/api/shop/equip') &&
+      src.includes('/api/shop/use') && src.includes('/api/shop/title') && src.includes('toUsername'));
+    check('cosmetics render in author/avatar html',
+      src.includes('cosmeticClass') && src.includes('title-flair') && src.includes('auraClass'));
+    check('shop + cosmetic styles present',
+      css.includes('.shop-grid') && css.includes('.author.glow-glow-blood') &&
+      css.includes('.avatar.frame-frame-hellhound') && css.includes('.aura-ember-aura'));
   });
 
   console.log('\n[persistence]');

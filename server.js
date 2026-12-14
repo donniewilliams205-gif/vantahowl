@@ -29,6 +29,7 @@ const releasesLib = require('./lib/releases');
 const diceLib = require('./lib/dice');
 const duelsLib = require('./lib/duels');
 const weeklyQuest = require('./lib/weekly-quest');
+const shopLib = require('./lib/shop');
 
 /* ---------------- config ---------------- */
 const PORT = process.env.PORT || 3000;
@@ -247,6 +248,7 @@ function petBadge(u) {
   return {
     typeId: def.id, name: u.pet.name || def.name, emoji: def.emoji,
     level: petsLib.levelFromXp(u.pet.xp || 0),
+    aura: shopLib.publicPetAura(u), // Pack Shop cosmetic (item id or null)
   };
 }
 
@@ -278,6 +280,7 @@ function publicUser(u, viewer) {
     id: u.id, username: u.username, displayName: u.displayName, role: u.role,
     bot: u.role === 'bot',
     pet: petBadge(u),
+    cosmetics: shopLib.publicCosmetics(u), // Pack Shop glow/frame/title
     // Pack nickname: visible to others only while equipped; the owner always sees their own.
     nickname: u.nickname && (u.nicknameEquipped || (viewer && viewer.id === u.id)) ? u.nickname : null,
     nicknameEquipped: !!u.nicknameEquipped,
@@ -350,7 +353,7 @@ const SYSTEM_AUTHOR = {
   avatar: '', bio: '', pronouns: '', location: '', favoriteGame: '', platform: '',
   links: { kick: '', youtube: '', twitch: '', instagram: '', tiktok: '', x: '' },
   gamertags: { steam: '', xbox: '', psn: '', nintendo: '', epic: '', discord: '' },
-  pet: null, bot: false,
+  pet: null, bot: false, cosmetics: { glow: null, frame: null, title: '' },
 };
 function authorFor(authorId, viewer) {
   if (authorId === 'system') return SYSTEM_AUTHOR;
@@ -1467,6 +1470,7 @@ app.post('/api/posts/:id/react', requireAuth, (req, res) => {
 app.get('/api/pets/catalog', optionalAuth, (req, res) => {
   const mine = req.user && !req.user.banned && req.user.pet
     ? petsLib.summarize(req.user.pet) : null;
+  if (mine) mine.aura = shopLib.publicPetAura(req.user);
   /* The catalog is the ADOPTABLE list: retired species are filtered out,
    * but `mine` above still summarizes an owned retired companion. */
   res.json({ pets: petsLib.adoptablePets(), mine });
@@ -1531,6 +1535,7 @@ app.get('/api/pets/leaderboard', requireAuth, (req, res) => {
         username: u.username, displayName: u.displayName,
         petName: u.pet.name || def.name, emoji: def.emoji,
         level: petsLib.levelFromXp(u.pet.xp || 0), xp: u.pet.xp || 0,
+        aura: shopLib.publicPetAura(u),
       };
     });
   res.json({ top });
@@ -1544,6 +1549,7 @@ app.get('/api/pets/leaderboard', requireAuth, (req, res) => {
 function duelOpponentView(u, viewer) {
   const pet = petsLib.summarize(u.pet);
   if (!pet) return null;
+  pet.aura = shopLib.publicPetAura(u);
   return {
     user: publicUser(u, viewer),
     pet,
@@ -1653,7 +1659,7 @@ app.post('/api/duels/challenge', requireAuth, (req, res) => {
     chance: record.chance,
     wager, payout,
     coins: me.coins,
-    myPet: petsLib.summarize(me.pet),
+    myPet: Object.assign(petsLib.summarize(me.pet), { aura: shopLib.publicPetAura(me) }),
     opponent: duelOpponentView(defender, me),
     cooldownMs: duelsLib.cooldownLeft(me),
     duelsLeftToday: duelsLib.duelsLeftToday(me),
@@ -1865,6 +1871,96 @@ app.post('/api/weekly-quest/claim', requireAuth, (req, res) => {
     coins: req.user.coins, newBadges,
     weeklyQuest: weeklyQuest.serialize(store, req.user),
   });
+});
+
+/* ---------------- The Pack Shop (v1.8.0) ----------------
+ * Howl Coin sink: cosmetics + companion care + social noise. All logic
+ * (catalog, pricing, ownership, effects) lives in lib/shop.js; these
+ * handlers own auth, gift resolution, notifications and announcements.
+ * Prices and balances are never trusted from the client. */
+app.get('/api/shop', optionalAuth, (req, res) => {
+  const viewer = req.user && !req.user.banned ? req.user : null;
+  res.json(shopLib.serialize(viewer));
+});
+
+app.post('/api/shop/buy', requireAuth, (req, res) => {
+  const buyer = req.user;
+  let recipient = null;
+  const toUsername = req.body && typeof req.body.toUsername === 'string'
+    ? req.body.toUsername.trim() : '';
+  if (toUsername) {
+    recipient = findUserByName(toUsername);
+    if (!recipient) return res.status(404).json({ error: 'No pack member named @' + toUsername + '.' });
+    if (recipient.id === buyer.id) return res.status(400).json({ error: 'That is you — just buy it for yourself, no gift wrap needed.' });
+    if (recipient.banned || recipient.role === 'bot') {
+      return res.status(400).json({ error: 'That member cannot receive shop gifts.' });
+    }
+  }
+  const result = shopLib.buy(store, buyer, req.body && req.body.itemId, recipient, game.awardCoins);
+  if (result.error) return res.status(400).json({ error: result.error });
+  const newBadges = game.checkBadges(buyer);
+  store.save();
+  if (recipient) {
+    notifyUser(recipient.id, 'gift',
+      buyer.displayName + ' gifted you ' + result.item.icon + ' ' + result.item.name + ' from the Pack Shop!',
+      buyer.id, null);
+  }
+  res.status(201).json({
+    ok: true, item: result.item, gifted: result.gifted,
+    to: recipient ? recipient.displayName : null,
+    coins: buyer.coins, newBadges, shop: shopLib.serialize(buyer),
+  });
+});
+
+app.post('/api/shop/equip', requireAuth, (req, res) => {
+  const result = shopLib.equip(req.user, req.body && req.body.itemId, req.body && req.body.slot);
+  if (result.error) return res.status(400).json({ error: result.error });
+  store.save();
+  res.json({ ok: true, equipped: result.equipped, user: publicUser(req.user, req.user), shop: shopLib.serialize(req.user) });
+});
+
+app.post('/api/shop/use', requireAuth, (req, res) => {
+  const result = shopLib.useItem(req.user, req.body && req.body.itemId, { name: req.body && req.body.name });
+  if (result.error) return res.status(400).json({ error: result.error });
+  /* Social effects announce in The Lobby via the bot (never guardian-checked,
+   * never rewarded — the item price was the cost of the noise). */
+  if (result.effect === 'howl-blast') {
+    if (!db.howl || typeof db.howl !== 'object') db.howl = { total: 0, daily: { date: '', count: 0 } };
+    db.howl.total += 1;
+    if (db.howl.daily.date !== dayKey()) db.howl.daily = { date: dayKey(), count: 0 };
+    db.howl.daily.count += 1;
+    if (req.user.howls) req.user.howls.total += 1;
+    botSay(lobbyChannel(), '🐺💥 ' + req.user.displayName + ' unleashes a HOWL BLAST! AWOOOOO 🌕');
+  } else if (result.effect === 'moon-cookie') {
+    botSay(lobbyChannel(), '🌕 ' + req.user.displayName + ' eats a Moon Cookie. The pack approves. 🍪');
+  }
+  const newBadges = game.checkBadges(req.user);
+  store.save();
+  res.json({
+    ok: true, item: result.item, message: result.message, effect: result.effect || null,
+    pet: req.user.pet ? petsLib.summarize(req.user.pet) : null,
+    newBadges, shop: shopLib.serialize(req.user),
+  });
+});
+
+app.post('/api/shop/title', requireAuth, (req, res) => {
+  const raw = req.body && typeof req.body.title === 'string' ? req.body.title : '';
+  if (raw.trim()) {
+    /* Titles ride beside every name the member shows — no links, and the
+     * Guardian's block-level scam/abuse signals reject outright (profanity
+     * policing stays off per the Founder's call). */
+    if (/https?:\/\/|www\./i.test(raw)) {
+      return res.status(400).json({ error: 'Titles are plain text — no links.' });
+    }
+    const verdict = guardianCheck(raw, {});
+    if (verdict.action === 'block') {
+      return res.status(400).json({ error: '🛡️ Pack Guardian blocked that title — ' + (verdict.reasons[0] || 'it looks like spam or abuse.') });
+    }
+  }
+  const result = shopLib.setTitle(req.user, raw);
+  if (result.error) return res.status(400).json({ error: result.error });
+  store.save();
+  res.json({ ok: true, title: result.title, user: publicUser(req.user, req.user), shop: shopLib.serialize(req.user) });
 });
 
 /* ---------------- The Tavern Hearth ----------------

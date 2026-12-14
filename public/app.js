@@ -219,8 +219,18 @@ function setCoins(n) {
   coinAnim = requestAnimationFrame(step);
 }
 
+/* Pack Shop cosmetics: server sends item ids, CSS classes do the glowing.
+ * Ids are validated server-side against the catalog, and esc() keeps the
+ * class attribute honest regardless. */
+function cosmeticClass(kind, id) {
+  return id ? ' ' + kind + '-' + esc(id) : '';
+}
+function auraClass(aura) {
+  return aura ? ' aura-' + esc(aura) : '';
+}
 function avatarHtml(a, sizeClass) {
-  const cls = 'avatar ' + (sizeClass || 'avatar-sm');
+  const cls = 'avatar ' + (sizeClass || 'avatar-sm') +
+    cosmeticClass('frame', a && a.cosmetics && a.cosmetics.frame);
   const uid = a && a.id && a.id !== 'system' ? ' data-uid="' + esc(a.id) + '"' : '';
   if (a && a.avatar) {
     return '<img class="' + cls + '"' + uid + ' src="' + esc(a.avatar) + '" alt="" loading="lazy">';
@@ -288,9 +298,12 @@ function authorHtml(a) {
   if (!a) return '<span class="author">a departed wolf</span>';
   const crown = a.role === 'founder' ? ' <span class="founder-badge">👑 Founder</span>' : a.role === 'moderator' ? ' <span class="mod-badge">🛡️ Mod</span>' : a.bot ? ' <span class="bot-badge">🤖 BOT</span>' : '';
   const nick = a.nickname && a.nicknameEquipped ? ' <span class="nickname">"' + esc(a.nickname) + '"</span>' : '';
+  const title = a.cosmetics && a.cosmetics.title
+    ? ' <span class="title-flair">' + esc(a.cosmetics.title) + '</span>' : '';
   const playing = a.nowPlaying ? ' <span class="now-playing">🎮 ' + esc(a.nowPlaying) + '</span>' : '';
-  return avatarHtml(a) + ' <span class="author" data-uid="' + esc(a.id) + '" style="color:' + esc(a.accent || '#f2f0ea') + '">' + esc(a.displayName) +
-    '</span>' + nick + ' <span class="rank">' + esc(a.rank.icon) + ' ' + esc(a.rank.name) + '</span>' + crown + playing;
+  return avatarHtml(a) + ' <span class="author' + cosmeticClass('glow', a.cosmetics && a.cosmetics.glow) +
+    '" data-uid="' + esc(a.id) + '" style="color:' + esc(a.accent || '#f2f0ea') + '">' + esc(a.displayName) +
+    '</span>' + nick + title + ' <span class="rank">' + esc(a.rank.icon) + ' ' + esc(a.rank.name) + '</span>' + crown + playing;
 }
 
 /* ---------------- night sky: stars, embers & fireflies ---------------- */
@@ -1486,6 +1499,7 @@ $$('.side-nav button').forEach((b) => b.addEventListener('click', () => {
   $('#view-' + b.dataset.nav).hidden = false;
   if (b.dataset.nav === 'pack') loadPack();
   if (b.dataset.nav === 'quests') loadPackQuests();
+  if (b.dataset.nav === 'shop') loadShop();
   if (b.dataset.nav === 'arcade') loadArcade();
   if (b.dataset.nav === 'lfg') loadLfg();
   if (b.dataset.nav === 'members') loadMembers();
@@ -2681,7 +2695,7 @@ async function loadMembers() {
     row.className = 'member-row';
     /* (15) online dot + (19) pack member since */
     row.innerHTML = '<span><span class="online-dot' + (m.online ? '' : ' off') + '" title="' + (m.online ? 'Online now' : 'Offline') + '"></span>' +
-      authorHtml(m) + (m.pet ? ' <span class="member-pet" title="' + esc(m.pet.name) + ' · Lv ' + m.pet.level + '">' + m.pet.emoji + '</span>' : '') +
+      authorHtml(m) + (m.pet ? ' <span class="member-pet' + auraClass(m.pet.aura) + '" title="' + esc(m.pet.name) + ' · Lv ' + m.pet.level + '">' + m.pet.emoji + '</span>' : '') +
       (m.statusLine ? ' <span class="muted">— ' + esc(m.statusLine) + '</span>' : '') +
       (m.createdAt ? ' <span class="member-since">· since ' + new Date(m.createdAt).toLocaleDateString([], { month: 'short', year: 'numeric' }) + '</span>' : '') + '</span>';
     const btn = document.createElement('button');
@@ -2710,7 +2724,7 @@ async function showProfile(userId) {
       gamertagsHtml(u) +
       (u.nowPlaying ? '<p class="now-playing-big">🎮 Now playing: ' + esc(u.nowPlaying) + '</p>' : '') +
       (u.nickname ? '<p class="muted">🏷️ Pack nickname: <b class="nickname">"' + esc(u.nickname) + '"</b>' + (u.nicknameEquipped ? '' : ' (not equipped)') + '</p>' : '') +
-      (u.pet ? '<p>🐾 Companion: ' + u.pet.emoji + ' <b>' + esc(u.pet.name) + '</b> · Lv ' + u.pet.level + '</p>' : '') +
+      (u.pet ? '<p>🐾 Companion: <span class="pet-aura-wrap' + auraClass(u.pet.aura) + '">' + u.pet.emoji + '</span> <b>' + esc(u.pet.name) + '</b> · Lv ' + u.pet.level + '</p>' : '') +
       (u.createdAt ? '<p class="member-since">🐺 Pack member since ' + new Date(u.createdAt).toLocaleDateString([], { month: 'long', year: 'numeric' }) + '</p>' : '') +
       '<p>Posts: ' + (s.posts || 0) + ' · Comments: ' + (s.comments || 0) + ' · Chat: ' + (s.chats || 0) + ' · Gifts sent: ' + (s.giftsSent || 0) + '</p>' +
       '<p>🌟 Kudos received: <b>' + (u.kudosReceived || 0) + '</b> · Kudos given: ' + (s.kudosGiven || 0) + '</p>' +
@@ -2795,7 +2809,7 @@ function renderPetBoard(top) {
   }
   board.innerHTML = top.map((r, i) =>
     '<div class="pet-board-row"><span class="pet-board-rank">' + (i + 1) + '.</span> ' +
-    '<span class="pet-board-emoji">' + r.emoji + '</span> <b>' + esc(r.petName) + '</b> ' +
+    '<span class="pet-board-emoji' + auraClass(r.aura) + '">' + r.emoji + '</span> <b>' + esc(r.petName) + '</b> ' +
     '<span class="muted">with ' + esc(r.displayName) + ' (@' + esc(r.username) + ')</span>' +
     '<span class="pet-board-lv">Lv ' + r.level + ' · ' + r.xp + ' XP</span></div>'
   ).join('');
@@ -2830,7 +2844,7 @@ function renderPetMain(data) {
   const pct = Math.round(Math.max(0, Math.min(1, mine.progress || 0)) * 100);
   main.innerHTML =
     '<div class="my-pet">' +
-    '<div class="my-pet-emoji">' + mine.emoji + '</div>' +
+    '<div class="my-pet-emoji' + auraClass(mine.aura) + '">' + mine.emoji + '</div>' +
     '<div class="my-pet-info">' +
     '<div class="my-pet-name"><b>' + esc(mine.name) + '</b> ' + rarityChip(mine.rarity) + '</div>' +
     '<p class="muted">' + esc(mine.species) + ' · Level ' + mine.level + ' · Mood: ' + esc(mine.mood) + '</p>' +
@@ -2896,7 +2910,7 @@ function renderDuels(data) {
     main.innerHTML = '<p class="muted">' + esc(status) + '</p>' +
       '<div class="duel-opponents">' + data.opponents.map((o) =>
         '<div class="duel-card">' +
-        '<div class="duel-pet">' + o.pet.emoji + '</div>' +
+        '<div class="duel-pet' + auraClass(o.pet.aura) + '">' + o.pet.emoji + '</div>' +
         '<div class="duel-name">' + esc(o.pet.name) + ' ' + rarityChip(o.pet.rarity) + '</div>' +
         '<p class="muted">Lv ' + o.pet.level + ' ' + esc(o.pet.species) + ' with ' +
         esc(o.user.displayName) + ' (@' + esc(o.user.username) + ')</p>' +
@@ -2919,7 +2933,7 @@ function renderDuels(data) {
         const mine = d.myPet, theirs = d.opponent.pet;
         $('#duelResult').innerHTML =
           '<div class="duel-result' + (d.win ? ' win' : '') + '">' +
-          '<div class="duel-vs">' + mine.emoji + ' ⚔️ ' + theirs.emoji + '</div>' +
+          '<div class="duel-vs"><span class="pet-aura-wrap' + auraClass(mine.aura) + '">' + mine.emoji + '</span> ⚔️ <span class="pet-aura-wrap' + auraClass(theirs.aura) + '">' + theirs.emoji + '</span></div>' +
           '<p><b>' + esc(mine.name) + '</b> vs <b>' + esc(theirs.name) + '</b> (' +
           esc(d.opponent.user.displayName) + ') — your odds were ' + d.chance + '%</p>' +
           '<p>' + (d.win
@@ -3639,6 +3653,158 @@ async function loadPackQuests() {
   } catch (e) { toast(e.message); }
 }
 setInterval(loadPackCounts, 60000);
+
+/* ---------------- The Pack Shop (v1.8.0) ---------------- */
+async function loadShop() {
+  const main = $('#shopMain');
+  if (!main) return;
+  try {
+    renderShop(await api('/api/shop'));
+  } catch (e) { toast(e.message); }
+}
+function renderShop(data) {
+  const main = $('#shopMain');
+  const bal = $('#shopBalance');
+  if (!data.me) {
+    bal.innerHTML = '👀 Browsing is free — <b>sign in</b> to spend Howl Coins.';
+  } else {
+    bal.innerHTML = 'Your stash: <b>' + data.me.coins + ' 🪙</b> Howl Coins';
+    setCoins(data.me.coins);
+  }
+  main.innerHTML = '';
+  for (const cat of data.categories) {
+    const items = data.items.filter((i) => i.category === cat.id);
+    if (!items.length) continue;
+    const card = document.createElement('div');
+    card.className = 'card';
+    card.innerHTML = '<h3>' + esc(cat.label) + '</h3>';
+    const grid = document.createElement('div');
+    grid.className = 'shop-grid';
+    for (const item of items) grid.appendChild(shopItemCard(item, data));
+    card.appendChild(grid);
+    main.appendChild(card);
+  }
+}
+function shopItemCard(item, data) {
+  const me = data.me;
+  const el = document.createElement('div');
+  el.className = 'shop-item' + (item.equipped ? ' equipped' : '');
+  let state = '';
+  if (item.kind === 'unlock' && item.owned) state = item.equipped ? '✅ Equipped' : '🎒 Owned';
+  else if (item.kind === 'consumable' && item.count > 0) state = '🎒 In your stash ×' + item.count;
+  el.innerHTML =
+    '<div class="shop-icon">' + item.icon + '</div>' +
+    '<div class="shop-name">' + esc(item.name) + '</div>' +
+    '<p class="shop-desc muted">' + esc(item.desc) + '</p>' +
+    '<div class="shop-price">' + item.price + ' 🪙</div>' +
+    (state ? '<div class="shop-state">' + state + '</div>' : '');
+  const actions = document.createElement('div');
+  actions.className = 'shop-actions';
+  const btn = (label, cls, fn, disabled) => {
+    const b = document.createElement('button');
+    b.className = 'btn ' + cls + ' small';
+    b.textContent = label;
+    b.disabled = !!disabled;
+    b.onclick = fn;
+    actions.appendChild(b);
+    return b;
+  };
+  if (!me) {
+    btn('Sign in to buy', 'ghost', () => toast('Sign in to spend Howl Coins. 🐺'));
+  } else {
+    const afford = me.coins >= item.price;
+    if (!(item.kind === 'unlock' && item.owned)) {
+      btn('Buy ' + item.price + '🪙', 'primary', () => shopBuy(item), !afford);
+      btn('🎁 Gift', 'ghost', () => shopGift(item), !afford);
+      if (!afford) {
+        const note = document.createElement('span');
+        note.className = 'muted tiny';
+        note.textContent = 'Need ' + (item.price - me.coins) + ' more 🪙';
+        actions.appendChild(note);
+      }
+    }
+    if (item.slot && item.owned && !item.equipped) {
+      btn('Equip', 'gold', () => shopEquip(item.id, null));
+    }
+    if (item.slot && item.equipped) {
+      btn('Unequip', 'ghost', () => shopEquip(null, item.slot));
+    }
+    if (item.kind === 'consumable' && item.count > 0) {
+      btn('Use', 'gold', () => shopUse(item));
+    }
+    if (item.id === 'custom-title' && item.owned) {
+      const row = document.createElement('div');
+      row.className = 'shop-title-row';
+      row.innerHTML = '<input type="text" maxlength="24" placeholder="Your title (24 chars)" value="' +
+        esc(me.title || '') + '">';
+      const save = document.createElement('button');
+      save.className = 'btn gold small';
+      save.textContent = 'Set title';
+      save.onclick = async () => {
+        try {
+          const d = await api('/api/shop/title', { method: 'POST', body: { title: row.querySelector('input').value } });
+          if (state.me) state.me.cosmetics = d.user.cosmetics;
+          toast(d.title ? '📛 Title set: ' + d.title : '📛 Title cleared.');
+          renderShop(d.shop);
+        } catch (e) { toast(e.message); }
+      };
+      row.appendChild(save);
+      el.appendChild(actions);
+      el.appendChild(row);
+      return el;
+    }
+  }
+  el.appendChild(actions);
+  return el;
+}
+async function shopBuy(item) {
+  if (!confirm('Buy ' + item.icon + ' ' + item.name + ' for ' + item.price + ' Howl Coins?')) return;
+  try {
+    const d = await api('/api/shop/buy', { method: 'POST', body: { itemId: item.id } });
+    setCoins(d.coins);
+    badgeToasts(d.newBadges);
+    toast(item.icon + ' ' + item.name + ' is yours!');
+    renderShop(d.shop);
+  } catch (e) { toast(e.message); }
+}
+async function shopGift(item) {
+  const who = prompt('Gift ' + item.icon + ' ' + item.name + ' (' + item.price + '🪙) to which pack member? Enter their @username:');
+  if (!who || !who.trim()) return;
+  try {
+    const d = await api('/api/shop/buy', {
+      method: 'POST', body: { itemId: item.id, toUsername: who.trim().replace(/^@/, '') },
+    });
+    setCoins(d.coins);
+    badgeToasts(d.newBadges);
+    toast('🎁 ' + item.name + ' gifted to ' + d.to + '!');
+    renderShop(d.shop);
+  } catch (e) { toast(e.message); }
+}
+async function shopEquip(itemId, slot) {
+  try {
+    const d = await api('/api/shop/equip', { method: 'POST', body: { itemId, slot } });
+    if (state.me) {
+      state.me.cosmetics = d.user.cosmetics;
+      if (state.me.pet) state.me.pet.aura = d.user.pet ? d.user.pet.aura : null;
+    }
+    toast(itemId ? '✨ Equipped!' : 'Unequipped.');
+    renderShop(d.shop);
+  } catch (e) { toast(e.message); }
+}
+async function shopUse(item) {
+  const body = { itemId: item.id };
+  if (item.id === 'name-tag') {
+    const name = prompt('New name for your companion (up to 20 characters):');
+    if (!name || !name.trim()) return;
+    body.name = name.trim();
+  }
+  try {
+    const d = await api('/api/shop/use', { method: 'POST', body });
+    badgeToasts(d.newBadges);
+    toast(d.message);
+    renderShop(d.shop);
+  } catch (e) { toast(e.message); }
+}
 
 /* (28) toast badges that are new since the last visit (first visit seeds silently) */
 function checkNewBadges() {
