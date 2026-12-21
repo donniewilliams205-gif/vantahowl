@@ -16,13 +16,13 @@
 <meta name="twitter:image" content="https://vantahowl.onrender.com/wolf-banner.jpg">
 <meta name="twitter:title" content="Vantahowl — Where the Pack Lives">
 <meta name="twitter:description" content="The community home of Bludhound420 and the pack — channels, clips, live chat, a voice & video lounge, quests and Game Night Saturdays 8 PM CT. 🐺🌕">
-<link rel="icon" type="image/webp" href="/wolf.webp?v=forest32">
+<link rel="icon" type="image/webp" href="/wolf.webp?v=forest33">
 <link rel="manifest" href="/manifest.json">
 <link rel="apple-touch-icon" href="/wolf-icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Metal+Mania&family=Cinzel:wght@700;900&family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/style.css?v=forest32">
+<link rel="stylesheet" href="/style.css?v=forest33">
 </head>
 <body>
 <a class="skip-link" href="#mainContent">Skip to content</a>
@@ -165,7 +165,7 @@
 
 <header class="topbar">
   <div class="brand">
-    <img class="brand-wolf" src="/wolf.webp?v=forest32" alt="Vantahowl wolf">
+    <img class="brand-wolf" src="/wolf.webp?v=forest33" alt="Vantahowl wolf">
     <span class="brand-name" id="brandName">VANTAHOWL</span>
   </div>
   <div class="top-actions">
@@ -207,7 +207,7 @@
     <span class="leaf l7"></span>
   </div>
   <div class="hero-inner">
-    <div class="hero-wolf"><img src="/wolf.webp?v=forest32" alt="The Vantahowl wolf — Bludhound420's hellhound howling at the blood moon"></div>
+    <div class="hero-wolf"><img src="/wolf.webp?v=forest33" alt="The Vantahowl wolf — Bludhound420's hellhound howling at the blood moon"></div>
     <h1 id="heroTitle">VANTAHOWL</h1>
     <p class="tagline">ONE PACK. ONE HOWL.</p>
     <p class="announcement" id="announcement"></p>
@@ -233,6 +233,7 @@
       <button data-nav="pack">🐺 The Pack</button>
       <button data-nav="quests">🎯 Pack Quests</button>
       <button data-nav="shop">🛒 Pack Shop</button>
+      <button data-nav="leaderboard">🏆 Leaderboard</button>
       <button data-nav="messages">✉️ Messages <span class="nav-badge" id="dmBadge" hidden>0</span></button>
       <button data-nav="saved">🔖 Saved</button>
       <button data-nav="watchparty">🎬 Watch Party</button>
@@ -255,6 +256,10 @@
       <div class="gn-side-time" id="gnSideTime"></div>
       <div class="gn-side-count" id="gnSideCount">…</div>
       <div class="gn-tz">shown in your timezone</div>
+    </div>
+    <div class="side-card" id="clipWeekCard" hidden>
+      <div class="gn-side-label">📸 Clip of the Week</div>
+      <div id="clipWeekBody" class="muted"></div>
     </div>
     <div class="side-card">
       <label class="amb-label" for="ambienceSel">🌌 Forest ambience</label>
@@ -327,6 +332,11 @@
           Pack total: <b id="howlTotal">0</b> · Today: <b id="howlToday">0</b><br>
           <span class="muted">Your howls: <b id="howlMine">0</b> · Howl streak: <b id="howlStreak">0</b> days 🔥</span>
         </p>
+      </div>
+      <div class="card" id="streakCard">
+        <h3>🔥 Daily Login Streak</h3>
+        <p class="muted">Just showing up counts — check-in is automatic. Milestone bonuses pay themselves at 3, 7, 14 and 30 days.</p>
+        <p id="streakBody" class="howl-stats">Sign in to start your streak.</p>
       </div>
       <div class="card" id="vibeCard">
         <h3>🌙 Daily Vibe Check-In</h3>
@@ -457,6 +467,16 @@
       <div id="shopMain"></div>
     </div>
 
+    <!-- LEADERBOARD -->
+    <div class="view" id="view-leaderboard" hidden>
+      <div class="card">
+        <h3>🏆 Pack Leaderboard</h3>
+        <p class="muted">Every board, updated live from the den itself — nobody maintains these by hand.</p>
+        <p class="muted" id="lbMoon"></p>
+      </div>
+      <div id="leaderboardBoards"></div>
+    </div>
+
     <!-- ARCADE -->
     <div class="view" id="view-arcade" hidden>
       <div class="card">
@@ -475,7 +495,19 @@
           <div class="spin-wheel" id="spinWheel" aria-hidden="true"><span class="spin-hub">🐺</span></div>
         </div>
         <div class="spin-result" id="spinResult">🌕</div>
+        <p class="muted" id="bloodMoonNote"></p>
         <button class="btn primary" id="spinBtn">Spin the Howl Wheel</button>
+      </div>
+      <div class="card">
+        <h3>🪙 Moon Coinflip</h3>
+        <p class="muted">Call it and stake 5–50 Howl Coins — win pays 1.9×. Also works in any chat: <b>/coinflip heads 25</b> · and <b>/8ball</b> answers questions.</p>
+        <div class="composer-row">
+          <button class="btn ghost small" id="flipHeads">🌕 Heads</button>
+          <button class="btn ghost small" id="flipTails">🐺 Tails</button>
+          <input type="number" id="flipStake" value="10" min="5" max="50" step="5" aria-label="Stake">
+          <button class="btn primary small" id="flipBtn">Flip it</button>
+        </div>
+        <p class="muted" id="flipResult"></p>
       </div>
     </div>
 
@@ -676,6 +708,13 @@
         <label class="check"><input type="checkbox" id="amMottoBot"> 🤖 Bot posts the daily motto in The Lobby</label>
         <label class="check"><input type="checkbox" id="amReleasesBot"> 📰 Bot posts patch notes automatically</label>
         <label class="check"><input type="checkbox" id="amWeeklyQuestBot"> 📜 Bot pins the Weekly Quest to the Quest Board</label>
+        <label class="check"><input type="checkbox" id="amDailyTriviaBot"> 🧠 Bot posts Daily Trivia in The Dice Den</label>
+        <label class="check"><input type="checkbox" id="amHowlBot"> 🐺 Bot posts the Howl of the Day in The Lobby</label>
+        <label class="check"><input type="checkbox" id="amSpotlightBot"> 🌟 Bot posts the weekly Pack Spotlight</label>
+        <label class="check"><input type="checkbox" id="amRecapBot"> 🗞️ Bot posts the Monday Weekly Recap</label>
+        <label class="check"><input type="checkbox" id="amAnniversaryBot"> 🎂 Bot howls join anniversaries</label>
+        <label class="check"><input type="checkbox" id="amClipWeekBot"> 📸 Bot crowns Clip of the Week every Monday</label>
+        <label class="check"><input type="checkbox" id="amBloodMoonBot"> 🩸 Bot announces Blood Moon Nights</label>
         <div><button class="btn primary" id="guardianSave">Save Guardian settings</button></div>
         <p class="muted tiny" id="botActivity"></p>
         <p class="muted tiny" id="guardianStats"></p>
@@ -791,6 +830,6 @@
 <div id="toasts"></div>
 
 <script src="/socket.io/socket.io.js"></script>
-<script src="/app.js?v=forest32"></script>
+<script src="/app.js?v=forest33"></script>
 </body>
 </html>

@@ -1890,3 +1890,10 @@ body[data-season="summer"] .forest-line .fire-glow { opacity: .9; }
   color: var(--gold); border: 1px solid rgba(216, 211, 200, .4); border-radius: 999px;
   padding: 0 7px; vertical-align: middle; white-space: nowrap;
 }
+
+/* v1.9.0 Autopilot */
+.pet-evolution { color: #ffb020; margin: 2px 0 6px; }
+.clip-vote-btn.saved { border-color: #ffb020; color: #ffb020; }
+#clipWeekCard { border-color: rgba(255, 176, 32, .45); }
+#bloodMoonNote { color: #ff5f7a; font-weight: 600; }
+#flipStake { width: 84px; }

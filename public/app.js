@@ -12,6 +12,7 @@ const state = {
   party: { state: null, canHost: false },
   emoteUploadUrl: null, bannerUrl: undefined, avatarUrl: undefined,
   notifUnread: 0, notifications: [], motto: null,
+  moon: null, clipOfWeek: null, streak: null, flipCall: 'heads',
 };
 
 function esc(s) {
@@ -777,6 +778,14 @@ async function boot() {
   state.live = data.live || null;
   state.wheel = Array.isArray(data.wheel) ? data.wheel : null;
   if (data.motto) renderMotto(data.motto); else loadMotto();
+  state.moon = data.moon || null;
+  state.clipOfWeek = data.clipOfWeek || null;
+  state.streak = data.streak || null;
+  renderClipWeekCard();
+  renderStreakCard();
+  if (state.streak && state.streak.bonus > 0) {
+    setTimeout(() => toast('🔥 ' + state.streak.milestone + '-day login streak milestone: +' + state.streak.bonus + ' 🪙!'), 600);
+  }
   applyLive();
   setDmUnread(data.dmUnread || 0);
   renderOnlineCount(data.onlineCount);
@@ -1191,6 +1200,7 @@ function postHtml(p, isSpotlight) {
     gifts +
     '<div class="reactions">' + reactionsHtml(p) + '</div>' +
     '<div class="post-actions">' +
+      (isClipPost(p) ? '<button class="btn ghost small clip-vote-btn' + (p.clipVoted ? ' saved' : '') + '" data-act="clipvote" data-post="' + p.id + '">📸 ' + (p.clipVoted ? 'Voted' : 'Vote Clip of the Week') + (p.clipVotes ? ' · ' + p.clipVotes : '') + '</button>' : '') +
       '<button class="btn ghost small" data-act="gift" data-post="' + p.id + '">🎁 Gift</button>' +
       '<button class="btn ghost small" data-act="share" data-post="' + p.id + '">🔗 Share</button>' +
       (state.me ? '<button class="btn ghost small bookmark-btn' + (p.bookmarked ? ' saved' : '') + '" data-act="bookmark" data-post="' + p.id + '" aria-label="Save this post">' + (p.bookmarked ? '🔖 Saved' : '🔖 Save') + '</button>' : '') +
@@ -1270,6 +1280,15 @@ function bindPostEvents(root) {
     const url = location.origin + '/#post-' + b.dataset.post;
     try { await navigator.clipboard.writeText(url); toast('Link copied — share the howl 🔗'); }
     catch (e) { window.prompt('Copy this link:', url); }
+  });
+  root.querySelectorAll('[data-act="clipvote"]').forEach((b) => b.onclick = async () => {
+    if (!state.me) return toast('Sign in to vote.');
+    try {
+      const data = await api('/api/clips/' + b.dataset.post + '/vote', { method: 'POST' });
+      b.classList.toggle('saved', data.clipVoted);
+      b.textContent = '📸 ' + (data.clipVoted ? 'Voted' : 'Vote Clip of the Week') + (data.clipVotes ? ' · ' + data.clipVotes : '');
+      toast(data.clipVoted ? '📸 Vote counted — crown drops Monday!' : 'Vote removed.');
+    } catch (e) { toast(e.message); }
   });
   root.querySelectorAll('[data-act="gift"]').forEach((b) => b.onclick = () => {
     if (!state.me) return toast('Sign in to gift.');
@@ -1474,6 +1493,7 @@ function connectSocket() {
     $('#howlToday').textContent = data.today;
   });
   socket.on('howl:mine', (data) => {
+    if (data.coins !== undefined) setCoins(data.coins);
     if (data.total !== undefined) $('#howlMine').textContent = data.total;
     if (data.streak !== undefined) $('#howlStreak').textContent = data.streak;
     badgeToasts(data.newBadges);
@@ -1492,6 +1512,62 @@ $('#chatForm').addEventListener('submit', (ev) => {
   input.value = '';
 });
 
+/* ---------------- v1.9.0 Autopilot UI ---------------- */
+function isClipPost(p) {
+  const clips = state.channels.find((c) => c.name === 'Clips & Videos');
+  return !!(clips && p && p.channelId === clips.id);
+}
+function renderClipWeekCard() {
+  const card = $('#clipWeekCard');
+  if (!card) return;
+  const cw = state.clipOfWeek;
+  if (!cw || !cw.post) { card.hidden = true; return; }
+  card.hidden = false;
+  const author = cw.post.author ? cw.post.author.displayName : 'a wolf';
+  $('#clipWeekBody').innerHTML = '👑 <b>' + esc(author) + '</b> · ' + cw.votes +
+    ' vote' + (cw.votes === 1 ? '' : 's') + ' (' + esc(cw.weekKey) + ')<br>' +
+    esc((cw.post.text || 'Watch the crowned clip in Hall of Fame.').slice(0, 90));
+}
+function renderStreakCard() {
+  const el = $('#streakBody');
+  if (!el) return;
+  if (!state.me) { el.textContent = 'Sign in to start your streak.'; return; }
+  const st = state.streak || { count: state.me.streak || 0, best: state.me.streakBest || 0, nextMilestone: null };
+  el.innerHTML = '🔥 <b>' + st.count + '-day streak</b> · best ' + st.best + ' days' +
+    (st.nextMilestone
+      ? '<br><span class="muted">Next milestone: ' + st.nextMilestone.days + ' days → +' + st.nextMilestone.coins + ' 🪙</span>'
+      : '<br><span class="muted">Every milestone claimed this run. Legend. 👑</span>');
+}
+const BOARD_DEFS = [
+  ['weeklyPoints', '🌕 Top of the Pack — this week', 'pts'],
+  ['coins', '🪙 Coin Hoards', '🪙'],
+  ['questClaims', '🎯 Quest Claimers', 'claims'],
+  ['duelWins', '⚔️ Arena Champions', 'wins'],
+  ['streaks', '🔥 Longest Login Streaks', 'days'],
+  ['triviaWins', '🧠 Daily Trivia Scholars', 'wins'],
+];
+async function loadLeaderboards() {
+  try {
+    const data = await api('/api/leaderboards');
+    state.moon = data.moon || state.moon;
+    state.clipOfWeek = data.clipOfWeek || state.clipOfWeek;
+    renderClipWeekCard();
+    const moonEl = $('#lbMoon');
+    if (moonEl && data.moon) {
+      moonEl.textContent = data.moon.bloodMoon
+        ? '🩸🌕 BLOOD MOON NIGHT — Howl Wheel jackpot odds are doubled tonight!'
+        : '🌙 Tonight: ' + data.moon.name + ' · next Blood Moon in ~' + data.moon.daysToFullMoon + ' days';
+    }
+    $('#leaderboardBoards').innerHTML = BOARD_DEFS.map(([key, title, unit]) => {
+      const rows = (data.boards && data.boards[key]) || [];
+      return '<div class="card"><h3>' + title + '</h3>' + (rows.length
+        ? rows.map((r, i) => '<div class="lb-row' + (i < 3 ? ' podium podium-' + (i + 1) : '') + '"><span>' +
+            (['👑', '🥈', '🥉'][i] || (i + 1) + '.') + ' ' + authorHtml(r.user) + '</span><b>' + r.value + ' ' + unit + '</b></div>').join('')
+        : '<p class="muted">Nobody on this board yet — be the first wolf. 🐺</p>') + '</div>';
+    }).join('');
+  } catch (e) { toast(e.message); }
+}
+
 /* ---------------- navigation ---------------- */
 $$('.side-nav button').forEach((b) => b.addEventListener('click', () => {
   $$('.side-nav button').forEach((x) => x.classList.toggle('active', x === b));
@@ -1500,6 +1576,7 @@ $$('.side-nav button').forEach((b) => b.addEventListener('click', () => {
   if (b.dataset.nav === 'pack') loadPack();
   if (b.dataset.nav === 'quests') loadPackQuests();
   if (b.dataset.nav === 'shop') loadShop();
+  if (b.dataset.nav === 'leaderboard') loadLeaderboards();
   if (b.dataset.nav === 'arcade') loadArcade();
   if (b.dataset.nav === 'lfg') loadLfg();
   if (b.dataset.nav === 'members') loadMembers();
@@ -1685,7 +1762,34 @@ function loadArcade() {
   const spun = state.me && state.me.lastSpinDate === today;
   $('#spinBtn').disabled = !!spun;
   $('#spinBtn').textContent = spun ? 'Already spun today 🌙' : 'Spin the Howl Wheel';
+  const note = $('#bloodMoonNote');
+  if (note) {
+    note.textContent = state.moon && state.moon.bloodMoon
+      ? '🩸🌕 BLOOD MOON NIGHT — jackpot odds DOUBLED (2% → 4%)!'
+      : state.moon ? '🌙 ' + state.moon.name + ' tonight · Blood Moon (double jackpot odds) in ~' + state.moon.daysToFullMoon + ' days'
+      : '';
+  }
 }
+function setFlipCall(call) {
+  state.flipCall = call;
+  const h = $('#flipHeads'), t = $('#flipTails');
+  if (h) h.classList.toggle('primary', call === 'heads');
+  if (t) t.classList.toggle('primary', call === 'tails');
+}
+if ($('#flipHeads')) $('#flipHeads').addEventListener('click', () => setFlipCall('heads'));
+if ($('#flipTails')) $('#flipTails').addEventListener('click', () => setFlipCall('tails'));
+setFlipCall('heads');
+if ($('#flipBtn')) $('#flipBtn').addEventListener('click', async () => {
+  if (!state.me) return toast('Sign in to flip.');
+  const stake = parseInt($('#flipStake').value, 10) || 0;
+  try {
+    const data = await api('/api/arcade/coinflip', { method: 'POST', body: { call: state.flipCall, stake } });
+    setCoins(data.coins);
+    badgeToasts(data.newBadges);
+    $('#flipResult').textContent = (data.result === 'heads' ? '🌕 HEADS!' : '🐺 TAILS!') +
+      (data.won ? ' Called it — +' + data.payout + ' 🪙' : ' The moon had other plans. −' + data.stake + ' 🪙');
+  } catch (e) { toast(e.message); }
+});
 $('#spinBtn').addEventListener('click', async () => {
   if (!state.me) return toast('Sign in to spin.');
   const btn = $('#spinBtn');
@@ -1713,6 +1817,7 @@ $('#spinBtn').addEventListener('click', async () => {
       toast(data.amount >= 100
         ? '🎡 MOONSTRUCK! The Howl Wheel jackpot: ' + data.amount + ' Howl Coins!'
         : data.amount > 0 ? 'The wheel grants ' + data.amount + ' Howl Coins!' : 'No coins this time — tomorrow is another moon.');
+      if (data.bloodMoon) toast('🩸 Spun under the Blood Moon — jackpot odds were doubled!');
       badgeToasts(data.newBadges);
     }, reduced ? 60 : 4500);
   } catch (e) {
@@ -2695,7 +2800,7 @@ async function loadMembers() {
     row.className = 'member-row';
     /* (15) online dot + (19) pack member since */
     row.innerHTML = '<span><span class="online-dot' + (m.online ? '' : ' off') + '" title="' + (m.online ? 'Online now' : 'Offline') + '"></span>' +
-      authorHtml(m) + (m.pet ? ' <span class="member-pet' + auraClass(m.pet.aura) + '" title="' + esc(m.pet.name) + ' · Lv ' + m.pet.level + '">' + m.pet.emoji + '</span>' : '') +
+      authorHtml(m) + (m.pet ? ' <span class="member-pet' + auraClass(m.pet.aura) + '" title="' + esc(m.pet.name) + ' · Lv ' + m.pet.level + (m.pet.evolution ? ' · ' + esc(m.pet.evolution.title) : '') + '">' + m.pet.emoji + (m.pet.evolution && m.pet.evolution.tier >= 2 ? m.pet.evolution.flair : '') + '</span>' : '') +
       (m.statusLine ? ' <span class="muted">— ' + esc(m.statusLine) + '</span>' : '') +
       (m.createdAt ? ' <span class="member-since">· since ' + new Date(m.createdAt).toLocaleDateString([], { month: 'short', year: 'numeric' }) + '</span>' : '') + '</span>';
     const btn = document.createElement('button');
@@ -2724,7 +2829,7 @@ async function showProfile(userId) {
       gamertagsHtml(u) +
       (u.nowPlaying ? '<p class="now-playing-big">🎮 Now playing: ' + esc(u.nowPlaying) + '</p>' : '') +
       (u.nickname ? '<p class="muted">🏷️ Pack nickname: <b class="nickname">"' + esc(u.nickname) + '"</b>' + (u.nicknameEquipped ? '' : ' (not equipped)') + '</p>' : '') +
-      (u.pet ? '<p>🐾 Companion: <span class="pet-aura-wrap' + auraClass(u.pet.aura) + '">' + u.pet.emoji + '</span> <b>' + esc(u.pet.name) + '</b> · Lv ' + u.pet.level + '</p>' : '') +
+      (u.pet ? '<p>🐾 Companion: <span class="pet-aura-wrap' + auraClass(u.pet.aura) + '">' + u.pet.emoji + '</span> <b>' + esc(u.pet.name) + '</b> · Lv ' + u.pet.level + (u.pet.evolution ? ' · ' + u.pet.evolution.flair + ' ' + esc(u.pet.evolution.evolvedName || u.pet.evolution.title) : '') + '</p>' : '') +
       (u.createdAt ? '<p class="member-since">🐺 Pack member since ' + new Date(u.createdAt).toLocaleDateString([], { month: 'long', year: 'numeric' }) + '</p>' : '') +
       '<p>Posts: ' + (s.posts || 0) + ' · Comments: ' + (s.comments || 0) + ' · Chat: ' + (s.chats || 0) + ' · Gifts sent: ' + (s.giftsSent || 0) + '</p>' +
       '<p>🌟 Kudos received: <b>' + (u.kudosReceived || 0) + '</b> · Kudos given: ' + (s.kudosGiven || 0) + '</p>' +
@@ -2848,6 +2953,14 @@ function renderPetMain(data) {
     '<div class="my-pet-info">' +
     '<div class="my-pet-name"><b>' + esc(mine.name) + '</b> ' + rarityChip(mine.rarity) + '</div>' +
     '<p class="muted">' + esc(mine.species) + ' · Level ' + mine.level + ' · Mood: ' + esc(mine.mood) + '</p>' +
+    (mine.evolution
+      ? '<p class="pet-evolution">' + mine.evolution.flair + ' <b>' +
+        esc(mine.evolution.evolvedName || mine.evolution.title) + '</b>' +
+        (mine.evolution.evolvedName ? ' <span class="muted">(evolved ' + esc(mine.species) + ')</span>' : '') +
+        (mine.evolution.nextAt
+          ? ' <span class="muted">· evolves to ' + esc(mine.evolution.nextTitle) + ' at Lv ' + mine.evolution.nextAt + '</span>'
+          : ' <span class="muted">· final form 👑</span>') + '</p>'
+      : '') +
     '<div class="rank-progress"><div class="rank-progress-fill" style="width:' + pct + '%"></div></div>' +
     '<p class="muted">' + mine.xp + ' XP · ' + (mine.nextLevelXp - mine.xp) + ' XP to level ' + (mine.level + 1) + '</p>' +
     '<div class="post-actions">' + PET_ACTIONS.map((a) => {
@@ -3247,11 +3360,23 @@ async function loadGuardian() {
     const mb = $('#amMottoBot'); if (mb) mb.checked = s.mottoBot !== false;
     const rb = $('#amReleasesBot'); if (rb) rb.checked = s.releasesBot !== false;
     const wqb = $('#amWeeklyQuestBot'); if (wqb) wqb.checked = s.weeklyQuestBot !== false;
+    for (const [id, key] of [['#amDailyTriviaBot', 'dailyTriviaBot'], ['#amHowlBot', 'howlBot'],
+      ['#amSpotlightBot', 'spotlightBot'], ['#amRecapBot', 'recapBot'],
+      ['#amAnniversaryBot', 'anniversaryBot'], ['#amClipWeekBot', 'clipWeekBot'],
+      ['#amBloodMoonBot', 'bloodMoonBot']]) {
+      const el = $(id); if (el) el.checked = s[key] !== false;
+    }
     const act = $('#botActivity');
     if (act && data.botStats) {
       act.textContent = '🤖 Bot activity: ' + (data.botStats.welcomes || 0) + ' welcomes sent · ' +
         (data.botStats.mottoPosts || 0) + ' motto posts · ' +
-        (data.botStats.weeklyQuestPosts || 0) + ' weekly quests pinned';
+        (data.botStats.weeklyQuestPosts || 0) + ' weekly quests pinned · ' +
+        (data.botStats.triviaPosts || 0) + ' daily trivia · ' +
+        (data.botStats.howlPosts || 0) + ' howls of the day · ' +
+        (data.botStats.spotlightPosts || 0) + ' spotlights · ' +
+        (data.botStats.recapPosts || 0) + ' recaps · ' +
+        (data.botStats.clipCrowns || 0) + ' clips crowned · ' +
+        (data.botStats.bloodMoonPosts || 0) + ' blood moons';
     }
   } catch (e) { /* founder only */ }
 }
@@ -3270,6 +3395,13 @@ $('#guardianSave').addEventListener('click', async () => {
         mottoBot: $('#amMottoBot') ? $('#amMottoBot').checked : true,
         releasesBot: $('#amReleasesBot') ? $('#amReleasesBot').checked : true,
         weeklyQuestBot: $('#amWeeklyQuestBot') ? $('#amWeeklyQuestBot').checked : true,
+        dailyTriviaBot: $('#amDailyTriviaBot') ? $('#amDailyTriviaBot').checked : true,
+        howlBot: $('#amHowlBot') ? $('#amHowlBot').checked : true,
+        spotlightBot: $('#amSpotlightBot') ? $('#amSpotlightBot').checked : true,
+        recapBot: $('#amRecapBot') ? $('#amRecapBot').checked : true,
+        anniversaryBot: $('#amAnniversaryBot') ? $('#amAnniversaryBot').checked : true,
+        clipWeekBot: $('#amClipWeekBot') ? $('#amClipWeekBot').checked : true,
+        bloodMoonBot: $('#amBloodMoonBot') ? $('#amBloodMoonBot').checked : true,
       },
     });
     toast('Pack Guardian settings saved 🛡️');

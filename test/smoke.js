@@ -2246,15 +2246,17 @@ async function main() {
     check('versions are unique',
       new Set(releasesLib.RELEASES.map((r) => r.version)).size === releasesLib.RELEASES.length);
   });
-  await test('releases module: v1.8.0 covers the Pack Shop', async () => {
-    check('newest release is v1.8.0', latestRelease.version === 'v1.8.0', String(latestRelease.version));
+  await test('releases module: v1.9.0 covers Autopilot', async () => {
+    check('newest release is v1.9.0', latestRelease.version === 'v1.9.0', String(latestRelease.version));
     const body = latestRelease.notes.join('\n');
-    check('notes announce the Pack Shop + Howl Coins',
-      body.includes('PACK SHOP') && body.includes('Howl Coins') && body.includes('16 items'));
+    check('notes announce Autopilot + Daily Trivia',
+      body.includes('AUTOPILOT') && body.includes('DAILY TRIVIA') && body.includes('CLIP OF THE WEEK'));
+    check('v1.8.0 pack shop notes still in the changelog',
+      releasesLib.RELEASES.some((r) => r.version === 'v1.8.0' && r.notes.join('\n').includes('PACK SHOP')));
     check('v1.7.0 weekly quest notes still in the changelog',
       releasesLib.RELEASES.some((r) => r.version === 'v1.7.0' && r.notes.join('\n').includes('WEEKLY QUEST')));
-    check('notes announce shop highlights + achievements',
-      body.includes('HOWL BLAST') && body.includes('Moon Treats') && body.includes('Big Spender'));
+    check('notes announce autopilot highlights + achievements',
+      body.includes('BLOOD MOON') && body.includes('COINFLIP') && body.includes('Blood Moon Spinner'));
     check('previous release v1.6.0 still in the changelog',
       releasesLib.RELEASES.some((r) => r.version === 'v1.6.0' && r.notes.join('\n').includes('FOREST IS ALIVE')));
     check('v1.5.1 still in the changelog',
@@ -2265,7 +2267,7 @@ async function main() {
     const src = fs.readFileSync(path.join(ROOT, 'public', 'app.js'), 'utf8');
     const css = fs.readFileSync(path.join(ROOT, 'public', 'style.css'), 'utf8');
     check('expired contest banner fully removed', !html.includes('contestBanner') && !src.includes('CONTEST_BANNER'));
-    check('asset version bumped to forest32', html.includes('forest32') && !html.includes('forest31'));
+    check('asset version bumped to forest33', html.includes('forest33') && !html.includes('forest32'));
     check('wildlife spawners present (deer/rabbits/cliff wolves)',
       src.includes('nextDeerAt') && src.includes('nextRabbitAt') && src.includes('nextWolfAt') && src.includes('cliffWolves'));
     check('wildlife respects ambience + reduced motion',
@@ -2532,7 +2534,7 @@ async function main() {
 
   console.log('\n[v1.6.0: achievements]');
   await test('achievements: expanded badge set is served and earnable', async () => {
-    check('badge catalog grew to 35', gameLib.BADGES.length === 35, String(gameLib.BADGES.length));
+    check('badge catalog grew to 45', gameLib.BADGES.length === 45, String(gameLib.BADGES.length));
     const boot = await ANON.get('/api/bootstrap');
     check('bootstrap serves every badge def', boot.data.badges.length === gameLib.BADGES.length);
     const ids = boot.data.badges.map((b) => b.id);
@@ -3022,6 +3024,194 @@ async function main() {
     check('shop + cosmetic styles present',
       css.includes('.shop-grid') && css.includes('.author.glow-glow-blood') &&
       css.includes('.avatar.frame-frame-hellhound') && css.includes('.aura-ember-aura'));
+  });
+
+
+  console.log('\n[v1.9.0: autopilot]');
+  const autopilotLib = require('../lib/autopilot');
+  await test('v1.9.0 moon: Blood Moon window + state', async () => {
+    const fullTs = (20087.9354 + autopilotLib.SYNODIC / 2) * 864e5;
+    check('exact full moon is a Blood Moon', autopilotLib.isBloodMoon(fullTs));
+    check('new moon is not', !autopilotLib.isBloodMoon(20087.9354 * 864e5));
+    const st = autopilotLib.moonState(fullTs);
+    check('moonState doubles jackpot on Blood Moon', st.bloodMoon && st.jackpotMultiplier === 2 && st.daysToFullMoon === 0);
+    const w = gameLib.wheelWeights(true);
+    check('blood wheel weights sum to 100', w.reduce((a, b) => a + b, 0) === 100);
+    check('blood wheel jackpot weight doubled', w[11] === 4);
+    check('normal wheel weights unchanged', gameLib.wheelWeights(false)[11] === 2);
+  });
+  await test('v1.9.0 dice: coinflip + 8ball parsing', async () => {
+    check('bare coinflip', diceLib.parseCoinflip('/coinflip').stake === 0);
+    check('coinflip heads 25', JSON.stringify(diceLib.parseCoinflip('/coinflip heads 25')) === JSON.stringify({ call: 'heads', stake: 25 }));
+    check('coinflip 25 tails', diceLib.parseCoinflip('/coinflip 25 tails').call === 'tails');
+    check('stake without call refused', !!diceLib.parseCoinflip('/coinflip 25').error);
+    check('garbage refused', !!diceLib.parseCoinflip('/coinflip banana').error);
+    check('flip is heads or tails', ['heads', 'tails'].includes(diceLib.flipCoin()));
+    check('8ball needs a question', diceLib.eightBallQuestion('/8ball') === null);
+    check('8ball answer from pool', diceLib.EIGHT_BALL_ANSWERS.includes(diceLib.eightBallAnswer()));
+  });
+  await test('v1.9.0 evolution tiers', async () => {
+    check('lv1 cub', petsLib.evolutionFor('hellpup', 1).title === 'Cub');
+    check('lv5 young hunter', petsLib.evolutionFor('hellpup', 5).tier === 1);
+    const e10 = petsLib.evolutionFor('hellpup', 10);
+    check('hellpup evolves to Hellhound at 10', e10.evolvedName === 'Hellhound' && e10.title === 'Pack Runner');
+    check('wolf pup evolves to Alpha Wolf', petsLib.evolutionFor('wolf-pup', 12).evolvedName === 'Alpha Wolf');
+    check('lv30 legend, no next', petsLib.evolutionFor('phoenix', 30).nextAt === null);
+    const sum = petsLib.summarize({ typeId: 'hellpup', name: 'Ember', xp: petsLib.xpForLevel(10), adoptedAt: 1 });
+    check('summarize carries evolution', sum.evolution.evolvedName === 'Hellhound');
+  });
+  await test('v1.9.0 autopilot pools: howl/trivia no-repeat, spotlight, recap, clip winner, anniversaries', async () => {
+    const howlState = { date: '', index: -1, used: [] };
+    const seen = new Set();
+    for (let i = 0; i < autopilotLib.HOWLS.length; i++) {
+      seen.add(autopilotLib.pickHowl(howlState, 'day-' + i).text);
+    }
+    check('howl pool deals without repeats', seen.size === autopilotLib.HOWLS.length);
+    const triviaState = { date: '', qIndex: -1, answeredBy: null, used: [] };
+    const qSeen = new Set();
+    for (let i = 0; i < 20; i++) qSeen.add(autopilotLib.pickDailyTrivia(triviaState, 'd' + i, 50));
+    check('daily trivia deals without repeats', qSeen.size === 20);
+    const members = [
+      { id: 'a', username: 'a', role: 'member', createdAt: 1000 },
+      { id: 'b', username: 'b', role: 'member', createdAt: 2000 },
+      { id: 'bot', username: 'bot', role: 'bot', createdAt: 500 },
+    ];
+    const s1 = autopilotLib.spotlightForWeek(members, Date.UTC(2026, 11, 21));
+    const s2 = autopilotLib.spotlightForWeek(members, Date.UTC(2026, 11, 28));
+    check('spotlight rotates weekly, never the bot', s1 && s2 && s1.id !== s2.id && s1.role !== 'bot');
+    const recap = autopilotLib.buildRecap({
+      users: members, posts: [{ createdAt: Date.UTC(2026, 11, 15) }],
+      messages: { c1: [{ createdAt: Date.UTC(2026, 11, 15) }] },
+      ledger: [{ at: Date.UTC(2026, 11, 15), delta: 40 }],
+      weeklyQuestProgress: [{ claimed: true, claimedAt: Date.UTC(2026, 11, 15) }],
+    }, Date.UTC(2026, 11, 21));
+    check('recap counts last week', recap.posts === 1 && recap.messages === 1 && recap.coinsEarned === 40 && recap.questClaims === 1);
+    check('recap formats', autopilotLib.formatRecap(recap).includes('WEEKLY RECAP'));
+    const winner = autopilotLib.clipWinner([
+      { id: 'p1', channelId: 'clips', createdAt: Date.UTC(2026, 11, 15), clipVotes: ['x'], reactions: {} },
+      { id: 'p2', channelId: 'clips', createdAt: Date.UTC(2026, 11, 16), clipVotes: ['x', 'y'], reactions: {} },
+      { id: 'p3', channelId: 'other', createdAt: Date.UTC(2026, 11, 16), clipVotes: ['x', 'y', 'z'], reactions: {} },
+    ], 'clips', Date.UTC(2026, 11, 21));
+    check('clip winner is most-voted clip', winner && winner.post.id === 'p2' && winner.votes === 2);
+    check('no clips = no winner', autopilotLib.clipWinner([], 'clips', Date.UTC(2026, 11, 21)) === null);
+    const ann = autopilotLib.anniversariesDue(
+      [{ id: 'a', username: 'a', role: 'member', createdAt: Date.UTC(2026, 10, 21) }],
+      Date.UTC(2026, 11, 21));
+    check('monthly anniversary due', ann.length === 1 && ann[0].months === 1);
+  });
+  await test('v1.9.0 bootstrap: moon, streak auto check-in, daily trivia state', async () => {
+    const boot = await alice.get('/api/bootstrap');
+    check('bootstrap carries moon state', boot.data.moon && typeof boot.data.moon.bloodMoon === 'boolean');
+    check('bootstrap auto check-in streak', boot.data.streak && boot.data.streak.count >= 1);
+    check('bootstrap daily trivia state', boot.data.dailyTrivia && boot.data.dailyTrivia.reward === 20);
+    check('achievements grew to 45', boot.data.badges.length === 45, 'badges ' + boot.data.badges.length);
+  });
+  await test('v1.9.0 autopilot bot posts landed (trivia, howl, spotlight, recap)', async () => {
+    const boot = await ANON.get('/api/bootstrap');
+    const diceDen = boot.data.channels.find((c) => c.name === 'The Dice Den');
+    const lobby = boot.data.channels.find((c) => c.name === 'The Lobby');
+    const denMsgs = await ANON.get('/api/channels/' + diceDen.id + '/messages');
+    check('daily trivia auto-posted in Dice Den',
+      (denMsgs.data.messages || []).some((m) => m.text.includes('DAILY TRIVIA')));
+    const lobbyMsgs = await ANON.get('/api/channels/' + lobby.id + '/messages');
+    const texts = (lobbyMsgs.data.messages || []).map((m) => m.text);
+    check('howl of the day auto-posted', texts.some((t) => t.includes('HOWL OF THE DAY')));
+    check('pack spotlight auto-posted', texts.some((t) => t.includes('PACK SPOTLIGHT')));
+    check('weekly recap auto-posted', texts.some((t) => t.includes('WEEKLY RECAP')));
+    const boot2 = await ANON.get('/api/bootstrap');
+    const lobbyMsgs2 = await ANON.get('/api/channels/' + lobby.id + '/messages');
+    check('repeat bootstrap does not double-post',
+      (lobbyMsgs2.data.messages || []).length === (lobbyMsgs.data.messages || []).length);
+  });
+  await test('v1.9.0 leaderboards endpoint', async () => {
+    const lb = await ANON.get('/api/leaderboards');
+    check('leaderboards anon ok', lb.status === 200);
+    check('all six boards present',
+      ['weeklyPoints', 'coins', 'questClaims', 'duelWins', 'streaks', 'triviaWins']
+        .every((k) => Array.isArray(lb.data.boards[k])));
+    check('coin board has the pack', lb.data.boards.coins.length >= 1);
+  });
+  await test('v1.9.0 clip of the week voting', async () => {
+    const boot = await alice.get('/api/bootstrap');
+    const clips = boot.data.channels.find((c) => c.name === 'Clips & Videos');
+    const post = await alice.post('/api/channels/' + clips.id + '/posts',
+      { text: 'my clip of the week entry', youtube: 'https://youtu.be/dQw4w9WgXcQ' });
+    check('clip post created', post.status === 201, JSON.stringify(post.data).slice(0, 160));
+    const clipId = post.data.post.id;
+    const vote = await bob.post('/api/clips/' + clipId + '/vote', {});
+    check('vote counted', vote.status === 200 && vote.data.clipVotes === 1 && vote.data.clipVoted === true);
+    const unvote = await bob.post('/api/clips/' + clipId + '/vote', {});
+    check('vote toggles off', unvote.data.clipVotes === 0 && unvote.data.clipVoted === false);
+    const revote = await bob.post('/api/clips/' + clipId + '/vote', {});
+    check('revote counted', revote.data.clipVotes === 1);
+    const notClip = await bob.post('/api/clips/nope_123/vote', {});
+    check('unknown clip 404', notClip.status === 404);
+    const feed = await ANON.get('/api/channels/' + clips.id + '/feed');
+    const inFeed = (feed.data.posts || []).find((p) => p.id === clipId);
+    check('feed carries clipVotes', inFeed && inFeed.clipVotes === 1);
+  });
+  await test('v1.9.0 coinflip API: stakes, caps, errors', async () => {
+    const free = await alice.post('/api/arcade/coinflip', { call: 'heads', stake: 0 });
+    check('free flip ok', free.status === 200 && ['heads', 'tails'].includes(free.data.result));
+    const badStake = await alice.post('/api/arcade/coinflip', { call: 'heads', stake: 3 });
+    check('stake below min refused', badStake.status === 400);
+    const bigStake = await alice.post('/api/arcade/coinflip', { call: 'heads', stake: 51 });
+    check('stake above max refused', bigStake.status === 400);
+    const noCall = await alice.post('/api/arcade/coinflip', { stake: 10 });
+    check('stake without call refused', noCall.status === 400);
+    const before = (await alice.get('/api/me')).data.user.coins;
+    const flip = await alice.post('/api/arcade/coinflip', { call: 'tails', stake: 10 });
+    check('staked flip resolves', flip.status === 200 && flip.data.stake === 10);
+    const expected = before - 10 + (flip.data.won ? 19 : 0);
+    check('coin math exact (1.9x payout)', flip.data.coins === expected,
+      before + ' -> ' + flip.data.coins + ' expected ' + expected);
+  });
+  await test('v1.9.0 chat: /coinflip and /8ball system messages', async () => {
+    const boot = await alice.get('/api/bootstrap');
+    const lobby = boot.data.channels.find((c) => c.name === 'The Lobby');
+    aliceSocket = await connectSocket(alice);
+    aliceSocket.emit('chat:join', lobby.id);
+    await sleep(150);
+    aliceSocket.emit('chat:send', { channelId: lobby.id, text: '/coinflip heads' });
+    await sleep(300);
+    aliceSocket.emit('chat:send', { channelId: lobby.id, text: '/8ball will the pack win tonight?' });
+    await sleep(300);
+    const msgs = await ANON.get('/api/channels/' + lobby.id + '/messages');
+    const texts = (msgs.data.messages || []).map((m) => m.text);
+    check('coinflip announced in chat', texts.some((t) => t.includes('flips the moon coin')));
+    check('8ball answered in chat', texts.some((t) => t.includes('🎱') && t.includes('will the pack win tonight?')));
+  });
+  await test('v1.9.0 daily trivia: first correct answer wins coins', async () => {
+    const raw = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'db.json'), 'utf8'));
+    const dt = raw.autopilot && raw.autopilot.dailyTrivia;
+    check('daily trivia state persisted', !!dt && dt.qIndex >= 0);
+    if (dt && !dt.answeredBy) {
+      const boot = await bob.get('/api/bootstrap');
+      const diceDen = boot.data.channels.find((c) => c.name === 'The Dice Den');
+      const before = (await bob.get('/api/me')).data.user.coins;
+      bobSocket = await connectSocket(bob);
+      bobSocket.emit('chat:join', diceDen.id);
+      await sleep(150);
+      bobSocket.emit('chat:send', { channelId: diceDen.id, text: TRIVIA_BANK[dt.qIndex].answers[0] });
+      await sleep(400);
+      const after = (await bob.get('/api/me')).data.user.coins;
+      check('trivia winner paid 20', after >= before + 20, before + ' -> ' + after);
+      const msgs = await ANON.get('/api/channels/' + diceDen.id + '/messages');
+      check('trivia win announced', (msgs.data.messages || []).some((m) => m.text.includes('nailed the Daily Trivia')));
+    } else {
+      check('trivia already answered earlier in suite', true);
+    }
+  });
+  await test('v1.9.0 client: leaderboard view, streak card, coinflip, toggles wired', async () => {
+    const html = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
+    const src = fs.readFileSync(path.join(ROOT, 'public', 'app.js'), 'utf8');
+    check('leaderboard nav + view', html.includes('data-nav="leaderboard"') && html.includes('id="view-leaderboard"'));
+    check('streak + clip week cards', html.includes('id="streakCard"') && html.includes('id="clipWeekCard"'));
+    check('coinflip arcade card', html.includes('id="flipBtn"') && src.includes('/api/arcade/coinflip'));
+    check('clip vote wired', src.includes('/api/clips/') && src.includes('clipvote'));
+    check('autopilot console toggles', html.includes('id="amDailyTriviaBot"') && html.includes('id="amBloodMoonBot"') &&
+      src.includes('dailyTriviaBot') && src.includes('bloodMoonBot'));
+    check('asset forest33', html.includes('forest33') && !html.includes('forest32'));
   });
 
   console.log('\n[persistence]');

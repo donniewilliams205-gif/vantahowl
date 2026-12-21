@@ -30,6 +30,7 @@ const diceLib = require('./lib/dice');
 const duelsLib = require('./lib/duels');
 const weeklyQuest = require('./lib/weekly-quest');
 const shopLib = require('./lib/shop');
+const autopilot = require('./lib/autopilot');
 
 /* ---------------- config ---------------- */
 const PORT = process.env.PORT || 3000;
@@ -132,6 +133,28 @@ if (!db.botStats || typeof db.botStats !== 'object') db.botStats = { welcomes: 0
 if (typeof db.botStats.welcomes !== 'number') db.botStats.welcomes = 0;
 if (typeof db.botStats.mottoPosts !== 'number') db.botStats.mottoPosts = 0;
 if (typeof db.botStats.weeklyQuestPosts !== 'number') db.botStats.weeklyQuestPosts = 0;
+for (const k of ['triviaPosts', 'howlPosts', 'spotlightPosts', 'recapPosts', 'anniversaryPosts', 'clipCrowns', 'bloodMoonPosts']) {
+  if (typeof db.botStats[k] !== 'number') db.botStats[k] = 0;
+}
+
+/* Autopilot (v1.9.0) migration: persisted markers for every self-running
+ * bot job, so restarts and repeat reads can never double-post. Each job
+ * advances its marker even when its Console toggle is off (house rule),
+ * so re-enabling never dumps a stale backlog. */
+if (!db.autopilot || typeof db.autopilot !== 'object') db.autopilot = {};
+{
+  const ap = db.autopilot;
+  if (!ap.dailyTrivia || typeof ap.dailyTrivia !== 'object') ap.dailyTrivia = { date: '', qIndex: -1, answeredBy: null, answeredAt: null, used: [] };
+  if (!Array.isArray(ap.dailyTrivia.used)) ap.dailyTrivia.used = [];
+  if (!ap.howl || typeof ap.howl !== 'object') ap.howl = { date: '', index: -1, used: [] };
+  if (!Array.isArray(ap.howl.used)) ap.howl.used = [];
+  if (typeof ap.spotlightWeek !== 'string') ap.spotlightWeek = '';
+  if (typeof ap.recapWeek !== 'string') ap.recapWeek = '';
+  if (typeof ap.clipWeek !== 'string') ap.clipWeek = '';
+  if (typeof ap.bloodMoonDay !== 'string') ap.bloodMoonDay = '';
+  if (!ap.anniversaries || typeof ap.anniversaries !== 'object') ap.anniversaries = {};
+  if (!ap.clipOfWeek || typeof ap.clipOfWeek !== 'object') ap.clipOfWeek = null;
+}
 
 /* Weekly Quest migration: which week the bot last pinned to the board. */
 if (!db.weeklyQuest || typeof db.weeklyQuest !== 'object') db.weeklyQuest = { announcedWeek: '' };
@@ -245,9 +268,11 @@ function petBadge(u) {
   if (!u || !u.pet) return null;
   const def = petsLib.petById(u.pet.typeId);
   if (!def) return null;
+  const level = petsLib.levelFromXp(u.pet.xp || 0);
   return {
     typeId: def.id, name: u.pet.name || def.name, emoji: def.emoji,
-    level: petsLib.levelFromXp(u.pet.xp || 0),
+    level,
+    evolution: petsLib.evolutionFor(def.id, level),
     aura: shopLib.publicPetAura(u), // Pack Shop cosmetic (item id or null)
   };
 }
@@ -380,6 +405,8 @@ function serializePost(p, viewer) {
     gifts: (p.gifts || []).map((g) => ({ ...g, from: publicUser(findUser(g.fromId), viewer) })),
     spotlight: db.settings.spotlightPostId === p.id,
     crowned: !!p.crowned,
+    clipVotes: Array.isArray(p.clipVotes) ? p.clipVotes.length : 0,
+    clipVoted: !!(viewer && Array.isArray(p.clipVotes) && p.clipVotes.includes(viewer.id)),
     pinned: !!p.pinned,
     bookmarked: !!(viewer && Array.isArray(viewer.bookmarks) && viewer.bookmarks.includes(p.id)),
   };
@@ -560,6 +587,201 @@ function ensureWeeklyQuest() {
   } catch (e) { console.error('weekly quest bot failed', e); }
   return quest;
 }
+
+/* ---------------- Autopilot (v1.9.0) — the den runs itself ----------------
+ * Every job is lazy (boot + bootstrap reads), marker-guarded, and
+ * toggle-aware with the house rule: toggle off still advances the
+ * marker silently. A bot hiccup never breaks a page load. */
+function diceDenChannel() {
+  return db.channels.find((c) => c.name === 'The Dice Den') || lobbyChannel();
+}
+function clipsChannel() {
+  return db.channels.find((c) => c.name === 'Clips & Videos') || null;
+}
+function hallOfFameChannel() {
+  return db.channels.find((c) => c.name === 'Hall of Fame') || lobbyChannel();
+}
+const DAILY_TRIVIA_REWARD = 20;
+const CLIP_OF_WEEK_PRIZE = 50;
+
+/** Daily Trivia: one auto-posted question a day in The Dice Den. */
+function ensureDailyTrivia() {
+  const ap = db.autopilot;
+  const today = dayKey();
+  if (ap.dailyTrivia.date === today) return;
+  const idx = autopilot.pickDailyTrivia(ap.dailyTrivia, today, trivia.QUESTIONS.length);
+  if (automodSettings().dailyTriviaBot) {
+    const ch = diceDenChannel();
+    if (ch && botSay(ch, '🧠 DAILY TRIVIA — first correct answer in this chat wins ' +
+      DAILY_TRIVIA_REWARD + '🪙!\n❓ ' + trivia.QUESTIONS[idx].q)) {
+      db.botStats.triviaPosts = (db.botStats.triviaPosts || 0) + 1;
+    }
+  }
+  store.save();
+}
+/** Chat hook: first correct Daily Trivia answer in the Dice Den wins. */
+function dailyTriviaCheck(channel, user, text) {
+  try {
+    const ap = db.autopilot;
+    if (!ap || ap.dailyTrivia.date !== dayKey() || ap.dailyTrivia.answeredBy) return;
+    const ch = diceDenChannel();
+    if (!ch || channel.id !== ch.id) return;
+    const q = trivia.QUESTIONS[ap.dailyTrivia.qIndex];
+    if (!q || !trivia.isCorrect(q, text)) return;
+    ap.dailyTrivia.answeredBy = user.id;
+    ap.dailyTrivia.answeredAt = Date.now();
+    game.awardCoins(store, user, DAILY_TRIVIA_REWARD, 'trivia:daily');
+    user.stats.triviaWins = (user.stats.triviaWins || 0) + 1;
+    game.checkBadges(user);
+    botSay(ch, '🎉 ' + user.displayName + ' nailed the Daily Trivia: "' + q.answers[0] +
+      '" (+' + DAILY_TRIVIA_REWARD + '🪙) — a fresh question drops tomorrow!');
+    store.save();
+  } catch (e) { console.error('daily trivia check failed', e); }
+}
+/** Howl of the Day: a rotating tip/fact in The Lobby, no repeats per cycle. */
+function ensureHowlOfDay() {
+  const ap = db.autopilot;
+  const today = dayKey();
+  if (ap.howl.date === today) return;
+  const picked = autopilot.pickHowl(ap.howl, today);
+  if (automodSettings().howlBot) {
+    const lobby = lobbyChannel();
+    if (lobby && botSay(lobby, '🐺 HOWL OF THE DAY — ' + picked.text)) {
+      db.botStats.howlPosts = (db.botStats.howlPosts || 0) + 1;
+    }
+  }
+  store.save();
+}
+/** Pack Spotlight: one member auto-spotlighted each week, rotating. */
+function ensureSpotlight() {
+  const ap = db.autopilot;
+  const wk = weekKey();
+  if (ap.spotlightWeek === wk) return;
+  const member = autopilot.spotlightForWeek(db.users, Date.now());
+  /* No pack yet (fresh install): don't burn the week's marker — the
+   * spotlight lands as soon as the first member exists. */
+  if (!member && automodSettings().spotlightBot) return;
+  ap.spotlightWeek = wk;
+  if (automodSettings().spotlightBot) {
+    const lobby = lobbyChannel();
+    if (member && lobby) {
+      const pet = petBadge(member);
+      const nick = member.nickname && member.nicknameEquipped ? ' "' + member.nickname + '"' : '';
+      botSay(lobby, '🌟 PACK SPOTLIGHT — this week the moon shines on @' + member.username +
+        ' (' + member.displayName + nick + ')! ' +
+        (pet ? 'Running with ' + pet.emoji + ' ' + pet.name + ' (Lv ' + pet.level + '). ' : '') +
+        'Show them some love, pack — kudos are free and refresh weekly. 🐺');
+      db.botStats.spotlightPosts = (db.botStats.spotlightPosts || 0) + 1;
+      notifyUser(member.id, 'spotlight', '🌟 You are this week\'s Pack Spotlight in The Lobby!', null, null);
+    }
+  }
+  store.save();
+}
+/** Weekly Recap: Monday by-the-numbers post for the week that ended. */
+function ensureWeeklyRecap() {
+  const ap = db.autopilot;
+  const wk = weekKey();
+  if (ap.recapWeek === wk) return;
+  ap.recapWeek = wk;
+  if (automodSettings().recapBot) {
+    const lobby = lobbyChannel();
+    if (lobby && botSay(lobby, autopilot.formatRecap(autopilot.buildRecap(db, Date.now())))) {
+      db.botStats.recapPosts = (db.botStats.recapPosts || 0) + 1;
+    }
+  }
+  store.save();
+}
+/** Join anniversaries: monthly howls on each member's join day. */
+function ensureAnniversaries() {
+  const ap = db.autopilot;
+  const today = dayKey();
+  const due = autopilot.anniversariesDue(db.users, Date.now())
+    .filter(({ user }) => ap.anniversaries[user.id] !== today);
+  if (!due.length) return;
+  for (const { user } of due) ap.anniversaries[user.id] = today;
+  if (automodSettings().anniversaryBot) {
+    const lobby = lobbyChannel();
+    if (lobby) {
+      for (const { user, months } of due) {
+        botSay(lobby, '🎂 PACK ANNIVERSARY — @' + user.username + ' has run with the pack for ' +
+          autopilot.anniversaryLabel(months) + ' today! Howl it up for them. 🐺🌕');
+        db.botStats.anniversaryPosts = (db.botStats.anniversaryPosts || 0) + 1;
+      }
+    }
+  }
+  store.save();
+}
+/** Clip of the Week: last week's most-voted clip crowns itself Monday. */
+function ensureClipOfWeek() {
+  const ap = db.autopilot;
+  const wk = weekKey();
+  if (ap.clipWeek === wk) return;
+  ap.clipWeek = wk;
+  const clips = clipsChannel();
+  const winner = clips ? autopilot.clipWinner(db.posts, clips.id, Date.now()) : null;
+  if (winner && automodSettings().clipWeekBot) {
+    const post = winner.post;
+    post.crowned = true;
+    const author = findUser(post.authorId);
+    ap.clipOfWeek = { postId: post.id, weekKey: winner.weekKey, votes: winner.votes, crownedAt: Date.now() };
+    if (author && author.role !== 'bot') {
+      game.awardCoins(store, author, CLIP_OF_WEEK_PRIZE, 'clip:of-the-week');
+      author.stats.clipsCrowned = (author.stats.clipsCrowned || 0) + 1;
+      game.checkBadges(author);
+      notifyUser(author.id, 'clip', '📸 Your clip was crowned Clip of the Week! +' +
+        CLIP_OF_WEEK_PRIZE + '🪙', null, post.id);
+    }
+    const name = author ? '@' + author.username : 'a departed wolf';
+    const hof = hallOfFameChannel();
+    if (hof) {
+      botPost(hof, '📸 CLIP OF THE WEEK (' + winner.weekKey + ') — crowned automatically by pack vote!\n\n' +
+        '👑 ' + name + ' takes it with ' + winner.votes + ' vote' + (winner.votes === 1 ? '' : 's') +
+        ' and +' + CLIP_OF_WEEK_PRIZE + '🪙.\n\n' +
+        'Drop your clips in 🎬 Clips & Videos and vote with the 📸 button — next crown drops Monday. 🐺');
+    }
+    const lobby = lobbyChannel();
+    if (lobby) {
+      botSay(lobby, '📸 Clip of the Week crowned: ' + name + ' (' + winner.votes +
+        ' votes, +' + CLIP_OF_WEEK_PRIZE + '🪙)! See it in 🏆 Hall of Fame.');
+    }
+    db.botStats.clipCrowns = (db.botStats.clipCrowns || 0) + 1;
+  }
+  store.save();
+}
+/** Blood Moon Night: announce when the real full moon rises. */
+function ensureBloodMoon() {
+  const ap = db.autopilot;
+  const today = dayKey();
+  if (!autopilot.isBloodMoon() || ap.bloodMoonDay === today) return;
+  ap.bloodMoonDay = today;
+  if (automodSettings().bloodMoonBot) {
+    const lobby = lobbyChannel();
+    if (lobby && botSay(lobby, '🩸🌕 BLOOD MOON NIGHT — the real full moon is up over the forest! ' +
+      'Tonight the Howl Wheel jackpot odds are DOUBLED (2% → 4%). Spin in the 🕹️ Arcade before she sets, pack!')) {
+      db.botStats.bloodMoonPosts = (db.botStats.bloodMoonPosts || 0) + 1;
+    }
+  }
+  store.save();
+}
+/** Run every autopilot job (each marker-guarded; failures stay local). */
+function ensureAutopilot() {
+  for (const job of [ensureDailyTrivia, ensureHowlOfDay, ensureSpotlight,
+    ensureWeeklyRecap, ensureAnniversaries, ensureClipOfWeek, ensureBloodMoon]) {
+    try { job(); } catch (e) { console.error('autopilot job failed', e); }
+  }
+}
+/** Public Clip of the Week payload (null until the first crowning). */
+function clipOfWeekState(viewer) {
+  const ap = db.autopilot;
+  if (!ap || !ap.clipOfWeek) return null;
+  const post = findPost(ap.clipOfWeek.postId);
+  if (!post) return null;
+  return {
+    weekKey: ap.clipOfWeek.weekKey, votes: ap.clipOfWeek.votes,
+    crownedAt: ap.clipOfWeek.crownedAt, post: serializePost(post, viewer),
+  };
+}
+
 /** Persist a bot POST in a feed channel (📰 Patch Notes is a post feed, not
  * a chat). Mirrors the post-create handler's stored shape exactly. Posts are
  * served via REST feeds — the create handler emits no socket event — so
@@ -989,11 +1211,18 @@ app.get('/api/health', (req, res) => res.json({ ok: true, name: db.settings.site
 app.get('/api/motto', (req, res) => res.json(ensureMotto()));
 
 app.get('/api/bootstrap', optionalAuth, (req, res) => {
-  /* Pack Quests: loading the den counts as today's visit. */
+  /* Daily Login Streak: just loading the den is today's check-in —
+   * no button, no manual step. Milestone bonuses pay automatically. */
+  let streak = null;
   if (req.user && !req.user.banned) {
     bumpPackQuest(req.user, 'visit');
+    streak = game.touchStreak(store, req.user);
+    game.checkBadges(req.user);
     store.saveSoon();
   }
+  /* Autopilot: trivia, howl, spotlight, recap, anniversaries, clip
+   * crowning and Blood Moon all check their markers on load. */
+  ensureAutopilot();
   const s = db.settings;
   res.json({
     settings: {
@@ -1013,6 +1242,19 @@ app.get('/api/bootstrap', optionalAuth, (req, res) => {
      * announce a fresh week the first time anyone loads the den). */
     weeklyQuest: (ensureWeeklyQuest(),
       weeklyQuest.serialize(store, req.user && !req.user.banned ? req.user : null)),
+    /* v1.9.0 Autopilot payloads */
+    moon: autopilot.moonState(),
+    clipOfWeek: clipOfWeekState(req.user && !req.user.banned ? req.user : null),
+    streak: streak ? {
+      count: streak.streak, bonus: streak.bonus, milestone: streak.milestone,
+      best: req.user.streak.best,
+      nextMilestone: (game.STREAK_MILESTONES.find((m) => m.days > streak.streak) || null),
+    } : null,
+    dailyTrivia: {
+      date: db.autopilot.dailyTrivia.date,
+      answered: !!db.autopilot.dailyTrivia.answeredBy,
+      reward: DAILY_TRIVIA_REWARD,
+    },
     dmUnread: req.user && !req.user.banned ? dmUnreadCount(req.user) : 0,
     /* Presence: distinct members with a live socket (the bot never
      * connects, so it is never counted). */
@@ -2008,19 +2250,75 @@ app.post('/api/tavern/log', requireAuth, (req, res) => {
 /* ---------------- arcade ---------------- */
 /* The Howl Wheel: one free spin per member per server day. The draw is
  * server-authoritative; the segment index lets the client wheel land
- * its pointer on the exact prize drawn. */
+ * its pointer on the exact prize drawn. Blood Moon Nights double the
+ * jackpot odds automatically. */
 app.post('/api/arcade/spin', requireAuth, (req, res) => {
   const today = dayKey();
   if (req.user.lastSpinDate === today) return res.status(400).json({ error: 'Already spun today — come back tomorrow.' });
   req.user.lastSpinDate = today;
   bumpWeeklyQuest(req.user, 'wheelSpins');
-  const { amount, segment } = game.drawSpin();
+  const bloodMoon = autopilot.isBloodMoon();
+  const { amount, segment } = game.drawSpin(bloodMoon);
   if (amount > 0) game.awardCoins(store, req.user, amount, 'arcade:spin');
   if (amount >= game.WHEEL_JACKPOT) req.user.stats.wheelJackpots = (req.user.stats.wheelJackpots || 0) + 1;
+  if (bloodMoon) req.user.stats.bloodMoonSpins = (req.user.stats.bloodMoonSpins || 0) + 1;
   game.addPoints(req.user, 1);
   const newBadges = game.checkBadges(req.user);
   store.save();
-  res.json({ ok: true, amount, segment, coins: req.user.coins, newBadges });
+  res.json({ ok: true, amount, segment, coins: req.user.coins, newBadges, bloodMoon });
+});
+
+/* ---------------- coinflip (chat + arcade share this) ----------------
+ * Stake 5–50 coins, win returns 1.9× the stake (a small house edge
+ * keeps the shop prices meaningful). Caps: 10 staked flips a day and
+ * 200 coins wagered a day, so nobody can farm or torch a balance. */
+const COINFLIP_MIN_STAKE = 5;
+const COINFLIP_MAX_STAKE = 50;
+const COINFLIP_DAILY_FLIPS = 10;
+const COINFLIP_DAILY_WAGER = 200;
+function doCoinflip(user, call, stake) {
+  game.ensureUserShape(user);
+  if (stake > 0) {
+    if (!call) return { error: 'Call heads or tails when you stake coins.' };
+    if (!Number.isInteger(stake) || stake < COINFLIP_MIN_STAKE || stake > COINFLIP_MAX_STAKE) {
+      return { error: 'Stake must be ' + COINFLIP_MIN_STAKE + '–' + COINFLIP_MAX_STAKE + ' Howl Coins.' };
+    }
+    if (user.coins < stake) return { error: 'Not enough Howl Coins — you have ' + user.coins + '🪙.' };
+    const today = dayKey();
+    if (!user.coinflipDay || user.coinflipDay.date !== today) {
+      user.coinflipDay = { date: today, count: 0, wagered: 0 };
+    }
+    if (user.coinflipDay.count >= COINFLIP_DAILY_FLIPS) {
+      return { error: 'That is ' + COINFLIP_DAILY_FLIPS + ' staked flips today — the moon coin rests until tomorrow.' };
+    }
+    if (user.coinflipDay.wagered + stake > COINFLIP_DAILY_WAGER) {
+      return { error: 'Daily wager cap is ' + COINFLIP_DAILY_WAGER + '🪙 — you have wagered ' + user.coinflipDay.wagered + '🪙 today.' };
+    }
+    user.coinflipDay.count += 1;
+    user.coinflipDay.wagered += stake;
+    game.awardCoins(store, user, -stake, 'coinflip:stake');
+    user.stats.coinflips = (user.stats.coinflips || 0) + 1;
+    user.stats.coinflipWagered = (user.stats.coinflipWagered || 0) + stake;
+  }
+  const result = diceLib.flipCoin();
+  const won = call ? result === call : null;
+  let payout = 0;
+  if (stake > 0 && won) {
+    payout = Math.floor(stake * 1.9);
+    game.awardCoins(store, user, payout, 'coinflip:payout');
+    user.stats.coinflipWins = (user.stats.coinflipWins || 0) + 1;
+  }
+  const newBadges = game.checkBadges(user);
+  return { result, call, stake, won, payout, coins: user.coins, newBadges };
+}
+app.post('/api/arcade/coinflip', requireAuth, (req, res) => {
+  const call = ['heads', 'tails'].includes(req.body.call) ? req.body.call : null;
+  const stake = Number.isInteger(req.body.stake) ? req.body.stake : 0;
+  if (stake > 0 && !call) return res.status(400).json({ error: 'Call heads or tails when you stake coins.' });
+  const out = doCoinflip(req.user, call, stake);
+  if (out.error) return res.status(400).json({ error: out.error });
+  store.save();
+  res.json({ ok: true, ...out });
 });
 
 app.post('/api/arcade/sprint', requireAuth, (req, res) => {
@@ -2056,6 +2354,49 @@ app.get('/api/leaderboard', optionalAuth, (req, res) => {
     .sort((a, b) => b.weeklyPoints - a.weeklyPoints || b.points - a.points)
     .slice(0, 20);
   res.json({ weekKey: wk, top });
+});
+
+/* Pack Leaderboards (v1.9.0): every board in one call — weekly points,
+ * coin hoards, quest claims, duel wins, login streaks, trivia wins.
+ * All derived live from member records; nothing to maintain by hand. */
+app.get('/api/leaderboards', optionalAuth, (req, res) => {
+  const wk = weekKey();
+  const viewer = req.user && !req.user.banned ? req.user : null;
+  const pack = db.users.filter((u) => !u.banned && u.role !== 'bot');
+  const board = (valueFn, limit) => pack
+    .map((u) => ({ user: publicUser(u, viewer), value: valueFn(u) }))
+    .filter((r) => r.value > 0)
+    .sort((a, b) => b.value - a.value)
+    .slice(0, limit || 10);
+  res.json({
+    weekKey: wk,
+    boards: {
+      weeklyPoints: board((u) => (u.weekly && u.weekly.key === wk ? u.weekly.points : 0)),
+      coins: board((u) => u.coins || 0),
+      questClaims: board((u) => (u.stats.questClaims || 0) + (u.stats.weeklyQuestClaims || 0)),
+      duelWins: board((u) => u.stats.duelsWon || 0),
+      streaks: board((u) => (u.streak ? u.streak.best : 0)),
+      triviaWins: board((u) => u.stats.triviaWins || 0),
+    },
+    clipOfWeek: clipOfWeekState(viewer),
+    moon: autopilot.moonState(),
+  });
+});
+
+/* Clip of the Week voting: toggle a vote on a Clips & Videos post.
+ * The winner crowns itself on Monday — see ensureClipOfWeek. */
+app.post('/api/clips/:id/vote', requireAuth, (req, res) => {
+  const post = findPost(req.params.id);
+  const clips = clipsChannel();
+  if (!post || !clips || post.channelId !== clips.id) {
+    return res.status(404).json({ error: 'Clip not found.' });
+  }
+  if (!Array.isArray(post.clipVotes)) post.clipVotes = [];
+  const i = post.clipVotes.indexOf(req.user.id);
+  if (i >= 0) post.clipVotes.splice(i, 1);
+  else post.clipVotes.push(req.user.id);
+  store.save();
+  res.json({ ok: true, clipVotes: post.clipVotes.length, clipVoted: i < 0 });
 });
 
 app.get('/api/members', optionalAuth, (req, res) => {
@@ -2734,7 +3075,8 @@ app.get('/api/admin/automod', requireAuth, requireFounder, (req, res) => {
 
 app.put('/api/admin/automod', requireAuth, requireFounder, (req, res) => {
   const b = req.body || {};
-  const boolKeys = ['enabled', 'profanity', 'linkGuard', 'floodGuard', 'autoApproveEmotes', 'welcomeBot', 'mottoBot', 'releasesBot', 'weeklyQuestBot'];
+  const boolKeys = ['enabled', 'profanity', 'linkGuard', 'floodGuard', 'autoApproveEmotes', 'welcomeBot', 'mottoBot', 'releasesBot', 'weeklyQuestBot',
+    'dailyTriviaBot', 'howlBot', 'spotlightBot', 'recapBot', 'anniversaryBot', 'clipWeekBot', 'bloodMoonBot'];
   for (const k of boolKeys) {
     if (k in b && typeof b[k] !== 'boolean') {
       return res.status(400).json({ error: 'Setting "' + k + '" must be true or false.' });
@@ -3111,6 +3453,48 @@ io.on('connection', (socket) => {
       if (newBadges.length) socket.emit('howl:mine', { newBadges });
       return;
     }
+    /* Coinflip: /coinflip, /coinflip heads, /coinflip heads 25.
+     * Staked flips are server-resolved with daily caps (doCoinflip). */
+    if (diceLib.isCoinflipCommand(text)) {
+      const spec = diceLib.parseCoinflip(text);
+      if (spec.error) {
+        socket.emit('chat:blocked', { error: spec.error });
+        return;
+      }
+      const out = doCoinflip(user, spec.call, spec.stake);
+      if (out.error) {
+        socket.emit('chat:blocked', { error: out.error });
+        return;
+      }
+      user.stats.chats += 1;
+      grantPetXp(user, petsLib.CHAT_XP, { chat: true });
+      bumpPackQuest(user, 'chats');
+      store.save();
+      let line = diceLib.formatCoinflip(user.displayName, out.result, out.call);
+      if (out.stake > 0) {
+        line += out.won
+          ? ' Staked ' + out.stake + '🪙, won ' + out.payout + '🪙!'
+          : ' Staked ' + out.stake + '🪙 — gone to the moon.';
+      }
+      postSystemMessage(channel.id, line);
+      socket.emit('howl:mine', { coins: out.coins, newBadges: out.newBadges });
+      return;
+    }
+    /* Magic 8-ball: /8ball will we win tonight? */
+    if (diceLib.isEightBallCommand(text)) {
+      const question = diceLib.eightBallQuestion(text);
+      if (!question) {
+        socket.emit('chat:blocked', { error: diceLib.EIGHT_BALL_USAGE });
+        return;
+      }
+      user.stats.chats += 1;
+      grantPetXp(user, petsLib.CHAT_XP, { chat: true });
+      bumpPackQuest(user, 'chats');
+      store.saveSoon();
+      postSystemMessage(channel.id, '🎱 ' + user.displayName + ' asks: "' +
+        question.slice(0, 200) + '" — ' + diceLib.eightBallAnswer());
+      return;
+    }
     const guardian = guardianCheck(text, guardianOptsFor(user, text, { flood: chatBurst.length > 6 }));
     const gSettings = automodSettings();
     if (gSettings.enabled && gSettings.mode === 'strict' && guardian.action === 'block') {
@@ -3138,6 +3522,7 @@ io.on('connection', (socket) => {
     guardianFlagWithDup('chat', msg.id, user, msg.text, guardian, dupReasons);
     notifyMentions(msg.text, user, channel.id, 'chat in ' + channel.name);
     triviaCheckAnswer(channel.id, user, text);
+    dailyTriviaCheck(channel, user, text);
   });
 
   /* --- The Pack Howl --- */
@@ -3329,4 +3714,6 @@ server.listen(PORT, () => {
   /* Pin this week's Weekly Quest if the week turned while we slept
    * (no-op when already announced; lazy reads cover the rest). */
   ensureWeeklyQuest();
+  /* Autopilot jobs whose moment came while we slept. */
+  ensureAutopilot();
 });
