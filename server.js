@@ -32,6 +32,7 @@ const weeklyQuest = require('./lib/weekly-quest');
 const shopLib = require('./lib/shop');
 const autopilot = require('./lib/autopilot');
 const themesLib = require('./lib/themes');
+const gamesLib = require('./lib/games');
 
 /* ---------------- config ---------------- */
 const PORT = process.env.PORT || 3000;
@@ -134,7 +135,7 @@ if (!db.botStats || typeof db.botStats !== 'object') db.botStats = { welcomes: 0
 if (typeof db.botStats.welcomes !== 'number') db.botStats.welcomes = 0;
 if (typeof db.botStats.mottoPosts !== 'number') db.botStats.mottoPosts = 0;
 if (typeof db.botStats.weeklyQuestPosts !== 'number') db.botStats.weeklyQuestPosts = 0;
-for (const k of ['triviaPosts', 'howlPosts', 'spotlightPosts', 'recapPosts', 'anniversaryPosts', 'clipCrowns', 'bloodMoonPosts']) {
+for (const k of ['triviaPosts', 'howlPosts', 'spotlightPosts', 'recapPosts', 'anniversaryPosts', 'clipCrowns', 'bloodMoonPosts', 'lotteryPosts', 'bossPosts', 'treasurePosts', 'auctionPosts']) {
   if (typeof db.botStats[k] !== 'number') db.botStats[k] = 0;
 }
 
@@ -160,6 +161,15 @@ if (!db.autopilot || typeof db.autopilot !== 'object') db.autopilot = {};
 /* Weekly Quest migration: which week the bot last pinned to the board. */
 if (!db.weeklyQuest || typeof db.weeklyQuest !== 'object') db.weeklyQuest = { announcedWeek: '' };
 if (typeof db.weeklyQuest.announcedWeek !== 'string') db.weeklyQuest.announcedWeek = '';
+
+/* Games & Economy (v1.11.0) migration: lottery/boss/treasure/auction
+ * state shapes on older data too. Shape only here — the lazy jobs
+ * (ensureGames) run at listen/bootstrap once io exists. */
+if (!db.games || typeof db.games !== 'object') {
+  db.games = { lottery: null, lastLottery: null, boss: null, treasure: null, auctions: [], races: [] };
+}
+if (!Array.isArray(db.games.auctions)) db.games.auctions = [];
+if (!Array.isArray(db.games.races)) db.games.races = [];
 
 /** Roll (once per dayKey) and return the public Daily Pack Motto payload. */
 function ensureMotto() {
@@ -493,8 +503,8 @@ function botSay(channel, text) {
   const msg = { id: uid('msg_'), authorId: bot.id, text, createdAt: Date.now() };
   if (!db.messages[channel.id]) db.messages[channel.id] = [];
   db.messages[channel.id].push(msg);
-  if (db.messages[channel.id].length > 1000) {
-    db.messages[channel.id].splice(0, db.messages[channel.id].length - 1000);
+  if (db.messages[channel.id].length > 2000) {
+    db.messages[channel.id].splice(0, db.messages[channel.id].length - 2000);
   }
   io.to('chan:' + channel.id).emit('chat:message', {
     channelId: channel.id,
@@ -782,6 +792,342 @@ function clipOfWeekState(viewer) {
   return {
     weekKey: ap.clipOfWeek.weekKey, votes: ap.clipOfWeek.votes,
     crownedAt: ap.clipOfWeek.crownedAt, post: serializePost(post, viewer),
+  };
+}
+
+/* ---------------- Games & Economy (v1.11.0) ----------------
+ * Lottery, slots, scratch cards, pet racing, Boss Battle, Treasure
+ * Hunt, Auction House — math in lib/games.js, orchestration here.
+ * Every job is lazy (boot + bootstrap + games reads), marker-guarded,
+ * and toggle-aware with the house rule: a bot-announcement toggle being
+ * off still settles money/items and advances markers silently, so
+ * re-enabling never dumps a stale backlog. */
+function ensureGamesState() {
+  if (!db.games || typeof db.games !== 'object') db.games = {};
+  const g = db.games;
+  if (!g.lottery || typeof g.lottery !== 'object') g.lottery = gamesLib.newLotteryRound();
+  if (!g.lottery.tickets || typeof g.lottery.tickets !== 'object') g.lottery.tickets = {};
+  if (g.lastLottery === undefined) g.lastLottery = null;
+  if (!g.boss || typeof g.boss !== 'object') g.boss = gamesLib.newBossState();
+  if (!g.boss.damage || typeof g.boss.damage !== 'object') g.boss.damage = {};
+  if (!g.treasure || typeof g.treasure !== 'object') g.treasure = gamesLib.newTreasureState();
+  if (!Array.isArray(g.auctions)) g.auctions = [];
+  if (!Array.isArray(g.races)) g.races = [];
+  return g;
+}
+/** Settle a lottery round whose draw time has passed (idempotent). */
+function settleLotteryRound(round) {
+  if (!round || round.drawn) return;
+  round.drawn = true; // mark first: a hiccup below can never double-pay
+  round.drawnAt = Date.now();
+  round.pot = gamesLib.lotteryPot(round);
+  const winnerId = gamesLib.drawLotteryWinner(round);
+  round.winnerId = winnerId;
+  const g = ensureGamesState();
+  g.lastLottery = {
+    weekKey: round.weekKey, winnerId, pot: round.pot,
+    tickets: gamesLib.lotteryTicketCount(round), drawnAt: round.drawnAt,
+  };
+  const winner = winnerId ? findUser(winnerId) : null;
+  if (winner && !winner.banned && winner.role !== 'bot') {
+    game.awardCoins(store, winner, round.pot, 'lottery:prize');
+    winner.stats.lotteryWins = (winner.stats.lotteryWins || 0) + 1;
+    game.checkBadges(winner);
+    notifyUser(winner.id, 'lottery',
+      '🎟️ You won the Weekly Pack Lottery: +' + round.pot + '🪙! The moon favors you, wolf.', null, null);
+  }
+  if (automodSettings().lotteryBot) {
+    const lobby = lobbyChannel();
+    if (lobby) {
+      if (winner) {
+        botSay(lobby, '🎟️ WEEKLY PACK LOTTERY — the draw is in! @' + winner.username +
+          ' takes the pot: ' + round.pot + '🪙 (' + g.lastLottery.tickets +
+          ' tickets sold). Fresh tickets are on sale in the 🕹️ Arcade — next draw Sunday! 🐺🌕');
+      } else if (g.lastLottery.tickets === 0) {
+        botSay(lobby, '🎟️ WEEKLY PACK LOTTERY — no tickets sold this week, so the pot sleeps. ' +
+          'Grab a 10🪙 ticket in the 🕹️ Arcade and make next Sunday interesting! 🐺');
+      }
+      db.botStats.lotteryPosts = (db.botStats.lotteryPosts || 0) + 1;
+    }
+  }
+  store.save();
+}
+function ensureLottery() {
+  const g = ensureGamesState();
+  const now = Date.now();
+  const wk = weekKey(now);
+  if (g.lottery.weekKey !== wk) {
+    settleLotteryRound(g.lottery); // last week settles even if nobody visited Sunday
+    g.lottery = gamesLib.newLotteryRound(now);
+    store.save();
+  } else if (!g.lottery.drawn && now >= g.lottery.drawAt) {
+    settleLotteryRound(g.lottery);
+  }
+}
+/** Pay boss rewards + announce. Runs once, on the killing blow. */
+function settleBossDefeat(state) {
+  if (state.rewardsPaid) return {};
+  state.rewardsPaid = true; // mark first: never double-pay
+  const rewards = gamesLib.bossRewards(state);
+  const def = gamesLib.BOSSES.find((b) => b.id === state.bossId) || gamesLib.bossForWeek(state.weekKey);
+  const lines = [];
+  const badgesByUser = {};
+  for (const [userId, coins] of Object.entries(rewards)) {
+    const u = findUser(userId);
+    if (!u || u.banned || u.role === 'bot') continue;
+    game.awardCoins(store, u, coins, 'boss:reward');
+    u.stats.bossesSlain = (u.stats.bossesSlain || 0) + 1;
+    badgesByUser[userId] = game.checkBadges(u);
+    notifyUser(u.id, 'boss',
+      '🐉 The pack slew ' + def.name + '! Your share: +' + coins + '🪙.', null, null);
+    lines.push('@' + u.username + ' +' + coins + '🪙');
+  }
+  if (automodSettings().bossBot) {
+    const lobby = lobbyChannel();
+    if (lobby) {
+      botSay(lobby, '🐉 BOSS SLAIN — ' + def.icon + ' ' + def.name + ' has fallen to the pack! ' +
+        'Rewards by damage dealt: ' + (lines.join(' · ') || 'glory only') +
+        '. A new boss stalks the forest Monday. 🐺🌕');
+      db.botStats.bossPosts = (db.botStats.bossPosts || 0) + 1;
+    }
+  }
+  state.announcedEnd = true;
+  store.save();
+  return badgesByUser;
+}
+function ensureBoss() {
+  const g = ensureGamesState();
+  const wk = weekKey();
+  if (g.boss.weekKey !== wk) {
+    const old = g.boss;
+    /* Last week's boss escaped undefeated — announce once (marker on
+     * the old state), then spawn this week's. A defeated boss already
+     * announced on the killing blow. */
+    if (!old.defeated && !old.announcedEnd && automodSettings().bossBot) {
+      const def = gamesLib.BOSSES.find((b) => b.id === old.bossId);
+      const lobby = lobbyChannel();
+      if (def && lobby) {
+        botSay(lobby, '🌫️ ' + def.icon + ' ' + def.name + ' slipped away into the forest at ' +
+          Math.max(0, old.hp) + ' HP — no rewards this time, pack. Hit the next one harder! 🐺');
+        db.botStats.bossPosts = (db.botStats.bossPosts || 0) + 1;
+      }
+    }
+    g.boss = gamesLib.newBossState();
+    store.save();
+  }
+  const state = g.boss;
+  if (!state.announcedSpawn) {
+    state.announcedSpawn = true; // marker advances even with the toggle off
+    if (automodSettings().bossBot) {
+      const def = gamesLib.BOSSES.find((b) => b.id === state.bossId) || gamesLib.bossForWeek(state.weekKey);
+      const lobby = lobbyChannel();
+      if (lobby) {
+        botSay(lobby, '🐉 BOSS BATTLE — ' + def.icon + ' ' + def.name + ' has invaded the den (' +
+          state.maxHp + ' HP)! ' + def.flavor +
+          ' Posts, chat, duels and quest claims all deal damage — slay it together before Monday and split ' +
+          gamesLib.BOSS_REWARD_POOL + '🪙. Track it in the 🕹️ Arcade! 🐺');
+        db.botStats.bossPosts = (db.botStats.bossPosts || 0) + 1;
+      }
+    }
+    store.save();
+  }
+}
+/**
+ * Boss damage hook for normal den activity. Wrapped so a boss bug can
+ * never break posting/chatting/dueling/claiming.
+ */
+function bumpBossDamage(user, source) {
+  try {
+    if (!user || user.banned || user.role === 'bot') return [];
+    ensureBoss();
+    const state = ensureGamesState().boss;
+    const amount = gamesLib.BOSS_DAMAGE[source] || 0;
+    const out = gamesLib.applyBossDamage(state, user.id, amount);
+    let fresh = [];
+    if (out.dealt > 0) {
+      user.stats.bossDamage = (user.stats.bossDamage || 0) + out.dealt;
+      fresh = game.checkBadges(user);
+      store.saveSoon();
+    }
+    if (out.defeatedNow) {
+      /* The killing blow may have earned Boss Slayer inside settle —
+       * surface it to the caller for the toast. */
+      const byUser = settleBossDefeat(state);
+      for (const b of (byUser[user.id] || [])) {
+        if (!fresh.some((x) => x.id === b.id)) fresh.push(b);
+      }
+    }
+    return fresh;
+  } catch (e) { console.error('boss damage failed', e); return []; }
+}
+function ensureTreasure() {
+  const g = ensureGamesState();
+  const today = dayKey();
+  if (g.treasure.date !== today) {
+    g.treasure = gamesLib.newTreasureState();
+    store.save();
+  }
+  const t = g.treasure;
+  if (!t.announced) {
+    t.announced = true; // marker advances even with the toggle off
+    if (automodSettings().treasureBot) {
+      const spot = gamesLib.treasureSpot(t.spotId);
+      const lobby = lobbyChannel();
+      if (spot && lobby) {
+        botSay(lobby, '🧰 DAILY TREASURE HUNT — a coin chest (' + t.prize + '🪙) is hidden ' +
+          spot.hint + ' today. First wolf to find and click it claims the coins! 🐺🔍');
+        db.botStats.treasurePosts = (db.botStats.treasurePosts || 0) + 1;
+      }
+    }
+    store.save();
+  }
+}
+/** Settle every expired auction (idempotent via status). */
+function settleAuctions() {
+  const g = ensureGamesState();
+  const now = Date.now();
+  let changed = false;
+  for (const a of g.auctions) {
+    if (a.status !== 'active' || a.endsAt > now) continue;
+    a.status = 'settled';
+    a.settledAt = now;
+    changed = true;
+    const seller = findUser(a.sellerId);
+    const item = shopLib.itemById(a.itemId);
+    if (a.highBidderId && a.highBid > 0) {
+      const winner = findUser(a.highBidderId);
+      const payout = gamesLib.auctionSellerPayout(a.highBid);
+      if (winner && winner.role !== 'bot') {
+        const ws = shopLib.ensureShopState(winner);
+        if (!ws.owned.includes(a.itemId)) ws.owned.push(a.itemId);
+        winner.stats.auctionsWon = (winner.stats.auctionsWon || 0) + 1;
+        game.checkBadges(winner);
+        notifyUser(winner.id, 'auction',
+          '🔨 You won the auction for ' + (item ? item.icon + ' ' + item.name : a.itemId) +
+          ' at ' + a.highBid + '🪙 — it is in your stash now!', null, null);
+      }
+      if (seller && seller.role !== 'bot') {
+        game.awardCoins(store, seller, payout, 'auction:sale:' + a.itemId);
+        seller.stats.auctionsSold = (seller.stats.auctionsSold || 0) + 1;
+        game.checkBadges(seller);
+        notifyUser(seller.id, 'auction',
+          '🔨 Your ' + (item ? item.name : a.itemId) + ' sold for ' + a.highBid +
+          '🪙 (' + payout + '🪙 after the 5% house fee).', null, null);
+      }
+      if (a.highBid >= gamesLib.AUCTION_NOTABLE && automodSettings().auctionBot) {
+        const lobby = lobbyChannel();
+        if (lobby && winner) {
+          botSay(lobby, '🔨 AUCTION HOUSE — ' + (item ? item.icon + ' ' + item.name : a.itemId) +
+            ' hammered down to @' + winner.username + ' for ' + a.highBid + '🪙! 🐺');
+          db.botStats.auctionPosts = (db.botStats.auctionPosts || 0) + 1;
+        }
+      }
+    } else if (seller && seller.role !== 'bot') {
+      /* No bids: the escrowed item goes home. */
+      const ss = shopLib.ensureShopState(seller);
+      if (!ss.owned.includes(a.itemId)) ss.owned.push(a.itemId);
+      notifyUser(seller.id, 'auction',
+        '🔨 Your ' + (item ? item.name : a.itemId) + ' auction ended with no bids — it is back in your stash.', null, null);
+    }
+  }
+  if (changed) store.save();
+}
+/** Run every games job (each marker-guarded; failures stay local). */
+function ensureGames() {
+  for (const job of [ensureLottery, ensureBoss, ensureTreasure, settleAuctions]) {
+    try { job(); } catch (e) { console.error('games job failed', e); }
+  }
+}
+function serializeAuction(a, viewer) {
+  const item = shopLib.itemById(a.itemId);
+  return {
+    id: a.id, itemId: a.itemId,
+    item: item ? { id: item.id, icon: item.icon, name: item.name, desc: item.desc, price: item.price, slot: item.slot || null } : null,
+    seller: publicUser(findUser(a.sellerId), viewer),
+    startingBid: a.startingBid, highBid: a.highBid || 0,
+    highBidder: a.highBidderId ? publicUser(findUser(a.highBidderId), viewer) : null,
+    minNextBid: gamesLib.auctionMinNextBid(a),
+    bids: a.bids || 0, createdAt: a.createdAt, endsAt: a.endsAt,
+    status: a.status,
+    mine: !!(viewer && viewer.id === a.sellerId),
+    leading: !!(viewer && viewer.id === a.highBidderId),
+  };
+}
+/** The whole Arcade games payload (public parts + my state). */
+function serializeGames(viewer) {
+  ensureGames();
+  const g = ensureGamesState();
+  const round = g.lottery;
+  const bossDef = gamesLib.BOSSES.find((b) => b.id === g.boss.bossId) || gamesLib.bossForWeek(g.boss.weekKey);
+  const topDamage = Object.entries(g.boss.damage || {})
+    .map(([userId, r]) => ({ user: publicUser(findUser(userId), viewer), damage: r.total }))
+    .filter((r) => r.user && r.damage > 0)
+    .sort((a, b) => b.damage - a.damage).slice(0, 5);
+  const spot = gamesLib.treasureSpot(g.treasure.spotId);
+  const today = dayKey();
+  const myDay = (field) => (viewer && viewer[field] && viewer[field].date === today ? viewer[field] : null);
+  const slotsDay = myDay('slotsDay');
+  const raceDay = myDay('raceDay');
+  const scratchDay = myDay('scratchDay');
+  const scratchCount = viewer ? (shopLib.ensureShopState(viewer).inventory[gamesLib.SCRATCH_ITEM_ID] || 0) : 0;
+  return {
+    coins: viewer ? viewer.coins : null,
+    lottery: {
+      weekKey: round.weekKey, drawAt: round.drawAt, drawn: !!round.drawn,
+      ticketPrice: gamesLib.LOTTERY_TICKET_PRICE, maxTickets: gamesLib.LOTTERY_MAX_TICKETS,
+      seed: gamesLib.LOTTERY_SEED, pot: gamesLib.lotteryPot(round),
+      ticketsSold: gamesLib.lotteryTicketCount(round),
+      myTickets: viewer ? (round.tickets[viewer.id] || 0) : 0,
+      last: g.lastLottery ? {
+        weekKey: g.lastLottery.weekKey, pot: g.lastLottery.pot,
+        tickets: g.lastLottery.tickets, drawnAt: g.lastLottery.drawnAt,
+        winner: g.lastLottery.winnerId ? publicUser(findUser(g.lastLottery.winnerId), viewer) : null,
+      } : null,
+    },
+    slots: {
+      symbols: gamesLib.SLOT_SYMBOLS,
+      minStake: gamesLib.SLOT_MIN_STAKE, maxStake: gamesLib.SLOT_MAX_STAKE,
+      dailySpins: gamesLib.SLOT_DAILY_SPINS, dailyWager: gamesLib.SLOT_DAILY_WAGER,
+      pairMult: gamesLib.SLOT_PAIR_MULT, maxPayout: gamesLib.SLOT_MAX_PAYOUT,
+      mySpinsToday: slotsDay ? slotsDay.count : 0,
+      myWageredToday: slotsDay ? slotsDay.wagered : 0,
+    },
+    scratch: {
+      dailyCap: gamesLib.SCRATCH_DAILY_CAP,
+      prizes: gamesLib.SCRATCH_PRIZES,
+      freeAvailable: viewer ? !(scratchDay && scratchDay.freeUsed) : false,
+      usedToday: scratchDay ? scratchDay.used : 0,
+      cardsInStash: scratchCount,
+    },
+    race: {
+      field: gamesLib.raceField(db.users),
+      minStake: gamesLib.RACE_MIN_STAKE, maxStake: gamesLib.RACE_MAX_STAKE,
+      dailyBets: gamesLib.RACE_DAILY_BETS, dailyWager: gamesLib.RACE_DAILY_WAGER,
+      cooldownMs: viewer && viewer.lastRaceAt
+        ? Math.max(0, gamesLib.RACE_COOLDOWN_MS - (Date.now() - viewer.lastRaceAt)) : 0,
+      myBetsToday: raceDay ? raceDay.count : 0,
+      myWageredToday: raceDay ? raceDay.wagered : 0,
+      lastRace: g.races.length ? g.races[g.races.length - 1] : null,
+    },
+    boss: {
+      weekKey: g.boss.weekKey, icon: bossDef.icon, name: bossDef.name, flavor: bossDef.flavor,
+      hp: g.boss.hp, maxHp: g.boss.maxHp, defeated: !!g.boss.defeated,
+      rewardPool: gamesLib.BOSS_REWARD_POOL,
+      dailyDamageCap: gamesLib.BOSS_DAILY_DAMAGE_CAP,
+      damageTable: gamesLib.BOSS_DAMAGE,
+      topDamage,
+      myDamage: viewer && g.boss.damage[viewer.id] ? g.boss.damage[viewer.id].total : 0,
+      myDamageToday: viewer && g.boss.damage[viewer.id] && g.boss.damage[viewer.id].dayKey === today
+        ? g.boss.damage[viewer.id].today : 0,
+    },
+    treasure: {
+      date: g.treasure.date, prize: g.treasure.prize,
+      hint: spot ? spot.hint : '',
+      spot: viewer && spot && !g.treasure.claimedBy
+        ? { id: spot.id, kind: spot.kind, target: spot.target } : null,
+      claimed: !!g.treasure.claimedBy,
+      claimedBy: g.treasure.claimedBy ? publicUser(findUser(g.treasure.claimedBy), viewer) : null,
+    },
   };
 }
 
@@ -1226,6 +1572,7 @@ app.get('/api/bootstrap', optionalAuth, (req, res) => {
   /* Autopilot: trivia, howl, spotlight, recap, anniversaries, clip
    * crowning and Blood Moon all check their markers on load. */
   ensureAutopilot();
+  ensureGames(); // lottery draw / boss spawn / treasure hint / auction settlement
   const s = db.settings;
   res.json({
     settings: {
@@ -1259,6 +1606,17 @@ app.get('/api/bootstrap', optionalAuth, (req, res) => {
       answered: !!db.autopilot.dailyTrivia.answeredBy,
       reward: DAILY_TRIVIA_REWARD,
     },
+    /* v1.11.0: where today's treasure chest sits (signed-in only —
+     * anonymous visitors get the hint in The Lobby, not the map). */
+    treasure: (() => {
+      const t = ensureGamesState().treasure;
+      const spot = gamesLib.treasureSpot(t.spotId);
+      return {
+        date: t.date, prize: t.prize, claimed: !!t.claimedBy,
+        spot: req.user && !req.user.banned && spot && !t.claimedBy
+          ? { id: spot.id, kind: spot.kind, target: spot.target } : null,
+      };
+    })(),
     dmUnread: req.user && !req.user.banned ? dmUnreadCount(req.user) : 0,
     /* Presence: distinct members with a live socket (the bot never
      * connects, so it is never counted). */
@@ -1620,6 +1978,7 @@ app.post('/api/channels/:id/posts', requireAuth, (req, res) => {
   grantPetXp(req.user, petsLib.POST_XP);
   const { badges } = reward(store, req.user, { coins: 5, points: 10, reason: 'post', metric: 'posts' });
   bumpPackQuest(req.user, 'posts');
+  bumpBossDamage(req.user, 'post');
   store.save();
   const dupReasons = noteDuplicate(req.user.id, text, post.channelId);
   guardianFlagWithDup('post', post.id, req.user, post.text, guardian, dupReasons);
@@ -1656,6 +2015,7 @@ app.post('/api/posts/:id/comments', requireAuth, (req, res) => {
   req.user.stats.comments += 1;
   const { badges } = reward(store, req.user, { coins: 2, points: 4, reason: 'comment', metric: 'comments' });
   bumpWeeklyQuest(req.user, 'comments');
+  bumpBossDamage(req.user, 'comment');
   store.save();
   guardianFlag('comment', comment.id, req.user, comment.text, guardian);
   /* Bell for the post's author — comments finally notify (known gap). */
@@ -1889,6 +2249,7 @@ app.post('/api/duels/challenge', requireAuth, (req, res) => {
   me.stats.duelsPlayed = (me.stats.duelsPlayed || 0) + 1;
   if (outcome.win) me.stats.duelsWon = (me.stats.duelsWon || 0) + 1;
   bumpWeeklyQuest(me, 'duelsPlayed');
+  const bossBadges = bumpBossDamage(me, 'duel');
   if (outcome.win) bumpWeeklyQuest(me, 'duelsWon');
   const st = duelsLib.ensureDuelState(me);
   st.lastAt = Date.now();
@@ -1901,7 +2262,8 @@ app.post('/api/duels/challenge', requireAuth, (req, res) => {
   };
   db.duels.push(record);
   if (db.duels.length > 200) db.duels.splice(0, db.duels.length - 200);
-  const newBadges = game.checkBadges(me);
+  const newBadges = [...bossBadges, ...game.checkBadges(me)
+    .filter((b) => !bossBadges.some((x) => x.id === b.id))];
   game.checkBadges(defender); // defender XP may cross a pet-level badge
   store.save();
   try {
@@ -2077,7 +2439,9 @@ app.post('/api/pack-quests/claim', requireAuth, (req, res) => {
     game.awardCoins(store, req.user, wq.coins, 'packquest:' + wq.id);
     game.addPoints(req.user, wq.points);
     req.user.stats.questClaims = (req.user.stats.questClaims || 0) + 1;
-    const newBadges = game.checkBadges(req.user);
+    const bossBadges = bumpBossDamage(req.user, 'questClaim');
+    const newBadges = [...bossBadges, ...game.checkBadges(req.user)
+      .filter((b) => !bossBadges.some((x) => x.id === b.id))];
     store.save();
     return res.json({ ok: true, reward: wq.coins, coins: req.user.coins, points: req.user.points, newBadges });
   }
@@ -2093,7 +2457,9 @@ app.post('/api/pack-quests/claim', requireAuth, (req, res) => {
   packQuests.noteDailyClaim(store, req.user);
   bumpWeeklyQuest(req.user, 'dailyClaims');
   req.user.stats.questClaims = (req.user.stats.questClaims || 0) + 1;
-  const newBadges = game.checkBadges(req.user);
+  const bossBadges = bumpBossDamage(req.user, 'questClaim');
+  const newBadges = [...bossBadges, ...game.checkBadges(req.user)
+    .filter((b) => !bossBadges.some((x) => x.id === b.id))];
   store.save();
   res.json({ ok: true, reward: quest.coins, coins: req.user.coins, points: req.user.points, newBadges });
 });
@@ -2124,7 +2490,9 @@ app.post('/api/weekly-quest/claim', requireAuth, (req, res) => {
   game.awardCoins(store, req.user, quest.coins, 'weeklyquest:' + quest.id);
   game.addPoints(req.user, quest.points);
   req.user.stats.weeklyQuestClaims = (req.user.stats.weeklyQuestClaims || 0) + 1;
-  const newBadges = game.checkBadges(req.user);
+  const bossBadges = bumpBossDamage(req.user, 'questClaim');
+  const newBadges = [...bossBadges, ...game.checkBadges(req.user)
+    .filter((b) => !bossBadges.some((x) => x.id === b.id))];
   store.save();
   res.json({
     ok: true, reward: quest.coins, points: quest.points,
@@ -2156,6 +2524,14 @@ app.post('/api/shop/buy', requireAuth, (req, res) => {
       return res.status(400).json({ error: 'That member cannot receive shop gifts.' });
     }
   }
+  /* An item escrowed in the Auction House can't be re-bought/gifted to
+   * its seller mid-auction (that would duplicate it on return). */
+  const buyTarget = recipient || buyer;
+  const escrowed = ensureGamesState().auctions.some((a) =>
+    a.status === 'active' && a.sellerId === buyTarget.id && a.itemId === (req.body && req.body.itemId));
+  if (escrowed) {
+    return res.status(400).json({ error: 'That item is escrowed in the Auction House right now — wait for the hammer. 🔨' });
+  }
   const result = shopLib.buy(store, buyer, req.body && req.body.itemId, recipient, game.awardCoins);
   if (result.error) return res.status(400).json({ error: result.error });
   const newBadges = game.checkBadges(buyer);
@@ -2181,6 +2557,21 @@ app.post('/api/shop/equip', requireAuth, (req, res) => {
 });
 
 app.post('/api/shop/use', requireAuth, (req, res) => {
+  /* Scratch cards resolve through the games prize draw (free card
+   * first, then the stash) — same path as the Arcade card. */
+  if (req.body && req.body.itemId === gamesLib.SCRATCH_ITEM_ID) {
+    const out = doScratch(req.user);
+    if (out.error) return res.status(400).json({ error: out.error });
+    store.save();
+    return res.json({
+      ok: true, item: shopLib.itemById(gamesLib.SCRATCH_ITEM_ID),
+      message: out.amount > 0
+        ? '🎫 ' + out.symbols.join(' ') + ' — scratch win: +' + out.amount + '🪙!'
+        : '🎫 ' + out.symbols.join(' ') + ' — no match this time. The moon keeps her coins.',
+      effect: 'scratch-card', scratch: out, coins: req.user.coins,
+      newBadges: out.newBadges, shop: shopLib.serialize(req.user),
+    });
+  }
   const result = shopLib.useItem(req.user, req.body && req.body.itemId, { name: req.body && req.body.name });
   if (result.error) return res.status(400).json({ error: result.error });
   /* Social effects announce in The Lobby via the bot (never guardian-checked,
@@ -2362,6 +2753,393 @@ app.get('/api/arcade/leaderboard', optionalAuth, (req, res) => {
     .slice(0, 10)
     .map((u) => ({ user: publicUser(u, req.user), ms: u.sprintBest }));
   res.json({ fastest });
+});
+
+/* ---------------- Games & Economy (v1.11.0) ----------------
+ * Arcade games + Auction House. All outcomes server-resolved, all coin
+ * movement through the ledger, daily caps on every gambling surface. */
+app.get('/api/games', optionalAuth, (req, res) => {
+  const viewer = req.user && !req.user.banned ? req.user : null;
+  res.json(serializeGames(viewer));
+});
+
+app.post('/api/games/lottery/buy', requireAuth, (req, res) => {
+  ensureLottery();
+  const round = ensureGamesState().lottery;
+  if (round.drawn || Date.now() >= round.drawAt) {
+    return res.status(400).json({ error: 'Ticket sales are closed — the draw is in. Fresh tickets Monday!' });
+  }
+  const count = req.body && req.body.count;
+  if (!Number.isInteger(count) || count < 1 || count > gamesLib.LOTTERY_MAX_TICKETS) {
+    return res.status(400).json({ error: 'Buy 1–' + gamesLib.LOTTERY_MAX_TICKETS + ' tickets at a time.' });
+  }
+  const mine = round.tickets[req.user.id] || 0;
+  if (mine + count > gamesLib.LOTTERY_MAX_TICKETS) {
+    return res.status(400).json({
+      error: 'Lottery cap is ' + gamesLib.LOTTERY_MAX_TICKETS + ' tickets per wolf per week — you hold ' + mine + '.',
+    });
+  }
+  const cost = count * gamesLib.LOTTERY_TICKET_PRICE;
+  if (req.user.coins < cost) {
+    return res.status(400).json({ error: 'Not enough Howl Coins — ' + count + ' ticket(s) cost ' + cost + '🪙 and you have ' + req.user.coins + '🪙.' });
+  }
+  game.awardCoins(store, req.user, -cost, 'lottery:tickets');
+  round.tickets[req.user.id] = mine + count;
+  req.user.stats.lotteryTickets = (req.user.stats.lotteryTickets || 0) + count;
+  const newBadges = game.checkBadges(req.user);
+  store.save();
+  res.status(201).json({
+    ok: true, myTickets: round.tickets[req.user.id], pot: gamesLib.lotteryPot(round),
+    coins: req.user.coins, newBadges, games: serializeGames(req.user),
+  });
+});
+
+app.post('/api/games/slots/spin', requireAuth, (req, res) => {
+  const stake = req.body && req.body.stake;
+  if (!Number.isInteger(stake) || stake < gamesLib.SLOT_MIN_STAKE || stake > gamesLib.SLOT_MAX_STAKE) {
+    return res.status(400).json({
+      error: 'Stake must be a whole number between ' + gamesLib.SLOT_MIN_STAKE + ' and ' + gamesLib.SLOT_MAX_STAKE + ' coins.',
+    });
+  }
+  if (req.user.coins < stake) return res.status(400).json({ error: 'Not enough Howl Coins — you have ' + req.user.coins + '🪙.' });
+  const today = dayKey();
+  if (!req.user.slotsDay || req.user.slotsDay.date !== today) {
+    req.user.slotsDay = { date: today, count: 0, wagered: 0 };
+  }
+  if (req.user.slotsDay.count >= gamesLib.SLOT_DAILY_SPINS) {
+    return res.status(429).json({ error: 'That is ' + gamesLib.SLOT_DAILY_SPINS + ' spins today — the machine rests until tomorrow. 🎰' });
+  }
+  if (req.user.slotsDay.wagered + stake > gamesLib.SLOT_DAILY_WAGER) {
+    return res.status(429).json({
+      error: 'Daily slots wager cap is ' + gamesLib.SLOT_DAILY_WAGER + '🪙 — you have wagered ' + req.user.slotsDay.wagered + '🪙 today.',
+    });
+  }
+  req.user.slotsDay.count += 1;
+  req.user.slotsDay.wagered += stake;
+  game.awardCoins(store, req.user, -stake, 'slots:stake');
+  const out = gamesLib.resolveSlots(stake);
+  if (out.payout > 0) game.awardCoins(store, req.user, out.payout, 'slots:payout');
+  req.user.stats.slotsSpins = (req.user.stats.slotsSpins || 0) + 1;
+  if (out.kind === 'triple' || out.kind === 'jackpot') {
+    req.user.stats.slotsTriples = (req.user.stats.slotsTriples || 0) + 1;
+  }
+  if (out.kind === 'jackpot') req.user.stats.slotsJackpots = (req.user.stats.slotsJackpots || 0) + 1;
+  const newBadges = game.checkBadges(req.user);
+  store.save();
+  res.json({
+    ok: true, reels: out.reels,
+    reelIcons: out.reels.map((id) => gamesLib.slotSymbol(id).icon),
+    kind: out.kind, multiplier: out.multiplier, stake, payout: out.payout,
+    coins: req.user.coins, newBadges,
+    spinsLeftToday: gamesLib.SLOT_DAILY_SPINS - req.user.slotsDay.count,
+  });
+});
+
+/** Scratch one card: free daily first, then a shop card from the stash. */
+function doScratch(user) {
+  const today = dayKey();
+  if (!user.scratchDay || user.scratchDay.date !== today) {
+    user.scratchDay = { date: today, used: 0, freeUsed: false };
+  }
+  if (user.scratchDay.used >= gamesLib.SCRATCH_DAILY_CAP) {
+    return { error: 'That is ' + gamesLib.SCRATCH_DAILY_CAP + ' scratches today — the moon deals fresh cards tomorrow. 🎫' };
+  }
+  const shop = shopLib.ensureShopState(user);
+  let source = null;
+  if (!user.scratchDay.freeUsed) {
+    user.scratchDay.freeUsed = true;
+    source = 'free';
+  } else if ((shop.inventory[gamesLib.SCRATCH_ITEM_ID] || 0) > 0) {
+    shop.inventory[gamesLib.SCRATCH_ITEM_ID] -= 1;
+    if (shop.inventory[gamesLib.SCRATCH_ITEM_ID] <= 0) delete shop.inventory[gamesLib.SCRATCH_ITEM_ID];
+    source = 'stash';
+  } else {
+    return { error: 'No scratch cards left — your free card is used. Extra Moon Scratch Cards are 10🪙 in the Pack Shop. 🎫' };
+  }
+  user.scratchDay.used += 1;
+  const out = gamesLib.drawScratch();
+  if (out.amount > 0) game.awardCoins(store, user, out.amount, 'scratch:prize');
+  user.stats.scratches = (user.stats.scratches || 0) + 1;
+  if (out.amount > 0) user.stats.scratchWins = (user.stats.scratchWins || 0) + 1;
+  if (out.amount >= 75) user.stats.scratchBigWins = (user.stats.scratchBigWins || 0) + 1;
+  const newBadges = game.checkBadges(user);
+  return { ok: true, amount: out.amount, symbols: out.symbols, source, coins: user.coins, newBadges };
+}
+app.post('/api/games/scratch', requireAuth, (req, res) => {
+  const out = doScratch(req.user);
+  if (out.error) return res.status(400).json({ error: out.error });
+  store.save();
+  res.json({ ...out, games: serializeGames(req.user) });
+});
+
+app.post('/api/games/race/run', requireAuth, (req, res) => {
+  const me = req.user;
+  const stake = req.body && Number.isInteger(req.body.stake) ? req.body.stake : 0;
+  const betOnId = req.body && typeof req.body.betOnId === 'string' ? req.body.betOnId : null;
+  if (stake !== 0 && (stake < gamesLib.RACE_MIN_STAKE || stake > gamesLib.RACE_MAX_STAKE)) {
+    return res.status(400).json({
+      error: 'Bet must be 0 (just race) or ' + gamesLib.RACE_MIN_STAKE + '–' + gamesLib.RACE_MAX_STAKE + ' coins.',
+    });
+  }
+  const field = gamesLib.raceField(db.users);
+  if (!field.some((r) => r.ownerId === me.id) && stake === 0) {
+    return res.status(400).json({ error: 'Adopt a Pack Companion in 🐾 Pets to enter a racer — or place a bet on a racer.' });
+  }
+  let betRacer = null;
+  if (stake > 0) {
+    betRacer = field.find((r) => r.id === betOnId) || null;
+    if (!betRacer) return res.status(400).json({ error: 'Pick a racer from the field to bet on.' });
+    if (me.coins < stake) return res.status(400).json({ error: 'Not enough Howl Coins — you have ' + me.coins + '🪙.' });
+  }
+  const cdLeft = me.lastRaceAt ? gamesLib.RACE_COOLDOWN_MS - (Date.now() - me.lastRaceAt) : 0;
+  if (cdLeft > 0) {
+    return res.status(429).json({
+      error: 'The track is being raked — next race in ' + Math.ceil(cdLeft / 60000) + ' min.',
+      cooldownMs: cdLeft,
+    });
+  }
+  const today = dayKey();
+  if (!me.raceDay || me.raceDay.date !== today) me.raceDay = { date: today, count: 0, wagered: 0 };
+  if (stake > 0) {
+    if (me.raceDay.count >= gamesLib.RACE_DAILY_BETS) {
+      return res.status(429).json({ error: 'That is ' + gamesLib.RACE_DAILY_BETS + ' staked races today — the bookie rests until tomorrow.' });
+    }
+    if (me.raceDay.wagered + stake > gamesLib.RACE_DAILY_WAGER) {
+      return res.status(429).json({
+        error: 'Daily race wager cap is ' + gamesLib.RACE_DAILY_WAGER + '🪙 — you have wagered ' + me.raceDay.wagered + '🪙 today.',
+      });
+    }
+    me.raceDay.count += 1;
+    me.raceDay.wagered += stake;
+    game.awardCoins(store, me, -stake, 'race:stake');
+  }
+  me.lastRaceAt = Date.now();
+  const results = gamesLib.runRace(field);
+  const winner = results[0];
+  let payout = 0;
+  const betWon = !!(betRacer && winner.id === betRacer.id);
+  if (betWon) {
+    payout = Math.floor(stake * betRacer.multiplier);
+    game.awardCoins(store, me, payout, 'race:payout');
+    me.stats.raceBetsWon = (me.stats.raceBetsWon || 0) + 1;
+  }
+  me.stats.racesRun = (me.stats.racesRun || 0) + 1;
+  /* Companion XP: winner's pet shines, every entered pet gets a trot. */
+  for (const r of results) {
+    if (!r.ownerId) continue;
+    const owner = findUser(r.ownerId);
+    if (!owner || !owner.pet) continue;
+    owner.pet.xp = (owner.pet.xp || 0) + (r.place === 1 ? 8 : 2);
+    if (r.place === 1) {
+      owner.stats.racesWon = (owner.stats.racesWon || 0) + 1;
+      game.checkBadges(owner);
+      if (owner.id !== me.id) {
+        notifyUser(owner.id, 'race',
+          '🏁 Your companion ' + r.petName + ' won a pet race in the Arcade! +8 XP.', me.id, null);
+      }
+    }
+  }
+  const newBadges = game.checkBadges(me);
+  const g = ensureGamesState();
+  const record = {
+    id: uid('race_'), at: Date.now(), startedBy: me.id,
+    results: results.map((r) => ({
+      id: r.id, ownerId: r.ownerId, ownerName: r.ownerName, petName: r.petName,
+      emoji: r.emoji, level: r.level, rarity: r.rarity, place: r.place, score: r.score,
+    })),
+    winnerId: winner.id,
+  };
+  g.races.push(record);
+  if (g.races.length > 20) g.races.splice(0, g.races.length - 20);
+  store.save();
+  res.json({
+    ok: true, results: record.results, winnerId: winner.id,
+    stake, betOnId, betWon, payout, coins: me.coins, newBadges,
+    games: serializeGames(me),
+  });
+});
+
+app.post('/api/games/treasure/claim', requireAuth, (req, res) => {
+  ensureTreasure();
+  const t = ensureGamesState().treasure;
+  if (t.claimedBy) {
+    const winner = findUser(t.claimedBy);
+    return res.status(400).json({
+      error: 'Too late — ' + (winner ? winner.displayName : 'another wolf') +
+        ' already claimed today\'s chest. A fresh one hides tomorrow! 🧰',
+    });
+  }
+  const spotId = req.body && req.body.spotId;
+  if (spotId !== t.spotId) {
+    return res.status(400).json({ error: 'No chest here — follow the bot\'s hint in The Lobby. 🔍' });
+  }
+  t.claimedBy = req.user.id; // mark first: one winner, ever, per day
+  t.claimedAt = Date.now();
+  game.awardCoins(store, req.user, t.prize, 'treasure:prize');
+  req.user.stats.treasuresFound = (req.user.stats.treasuresFound || 0) + 1;
+  const newBadges = game.checkBadges(req.user);
+  store.save();
+  res.json({
+    ok: true, prize: t.prize, coins: req.user.coins, newBadges,
+    games: serializeGames(req.user),
+  });
+});
+
+/* ---------------- Auction House (v1.11.0) ---------------- */
+app.get('/api/auctions', optionalAuth, (req, res) => {
+  settleAuctions();
+  const viewer = req.user && !req.user.banned ? req.user : null;
+  const g = ensureGamesState();
+  const active = g.auctions.filter((a) => a.status === 'active')
+    .sort((a, b) => a.endsAt - b.endsAt)
+    .map((a) => serializeAuction(a, viewer));
+  const recent = g.auctions.filter((a) => a.status !== 'active')
+    .slice(-10).reverse()
+    .map((a) => serializeAuction(a, viewer));
+  let myListable = [];
+  if (viewer) {
+    const shop = shopLib.ensureShopState(viewer);
+    myListable = shop.owned
+      .map((id) => shopLib.itemById(id))
+      .filter(Boolean)
+      .map((it) => ({ id: it.id, icon: it.icon, name: it.name, price: it.price }));
+  }
+  res.json({
+    auctions: active, recent, myListable,
+    durations: gamesLib.AUCTION_DURATIONS,
+    minStart: gamesLib.AUCTION_MIN_START, maxStart: gamesLib.AUCTION_MAX_START,
+    maxBid: gamesLib.AUCTION_MAX_BID, feeRate: gamesLib.AUCTION_FEE_RATE,
+    coins: viewer ? viewer.coins : null,
+  });
+});
+
+app.post('/api/auctions', requireAuth, (req, res) => {
+  settleAuctions();
+  const seller = req.user;
+  const item = shopLib.itemById(req.body && req.body.itemId);
+  if (!item || item.kind !== 'unlock') {
+    return res.status(400).json({ error: 'Only owned shop unlocks (glows, frames, banners, auras, custom title) can be auctioned.' });
+  }
+  const shop = shopLib.ensureShopState(seller);
+  if (!shop.owned.includes(item.id)) {
+    return res.status(400).json({ error: 'You do not own ' + item.name + ' — nothing to auction.' });
+  }
+  const startingBid = req.body && req.body.startingBid;
+  if (!Number.isInteger(startingBid) ||
+      startingBid < gamesLib.AUCTION_MIN_START || startingBid > gamesLib.AUCTION_MAX_START) {
+    return res.status(400).json({
+      error: 'Starting bid must be a whole number between ' + gamesLib.AUCTION_MIN_START +
+        ' and ' + gamesLib.AUCTION_MAX_START + ' coins.',
+    });
+  }
+  const hours = req.body && req.body.hours;
+  if (!gamesLib.AUCTION_DURATIONS.some((d) => d.hours === hours)) {
+    return res.status(400).json({ error: 'Pick a duration: 6 hours, 24 hours or 3 days.' });
+  }
+  /* Escrow the item: out of owned, unequipped, title cleared. It comes
+   * back only if the auction ends unsold or is cancelled bid-free. */
+  shop.owned = shop.owned.filter((id) => id !== item.id);
+  for (const slot of shopLib.SLOTS) {
+    if (shop.equipped[slot] === item.id) shop.equipped[slot] = null;
+  }
+  if (item.id === 'custom-title') shop.title = '';
+  const auction = {
+    id: uid('auc_'), itemId: item.id, sellerId: seller.id,
+    startingBid, highBid: 0, highBidderId: null, bids: 0,
+    createdAt: Date.now(), endsAt: Date.now() + hours * 3600 * 1000,
+    status: 'active', announced: false,
+  };
+  ensureGamesState().auctions.push(auction);
+  if (startingBid >= gamesLib.AUCTION_NOTABLE && automodSettings().auctionBot) {
+    auction.announced = true;
+    const lobby = lobbyChannel();
+    if (lobby) {
+      botSay(lobby, '🔨 AUCTION HOUSE — @' + seller.username + ' listed ' + item.icon + ' ' +
+        item.name + ' starting at ' + startingBid + '🪙! Bid in the 🔨 Auction House before the hammer falls. 🐺');
+      db.botStats.auctionPosts = (db.botStats.auctionPosts || 0) + 1;
+    }
+  }
+  store.save();
+  res.status(201).json({ ok: true, auction: serializeAuction(auction, seller) });
+});
+
+app.post('/api/auctions/:id/bid', requireAuth, (req, res) => {
+  settleAuctions();
+  const g = ensureGamesState();
+  const auction = g.auctions.find((a) => a.id === req.params.id);
+  if (!auction || auction.status !== 'active') {
+    return res.status(404).json({ error: 'That auction is not running anymore.' });
+  }
+  if (auction.sellerId === req.user.id) {
+    return res.status(400).json({ error: 'No bidding on your own auction, sneaky wolf. 🐺' });
+  }
+  if (auction.highBidderId === req.user.id) {
+    return res.status(400).json({ error: 'You already hold the high bid.' });
+  }
+  const shop = shopLib.ensureShopState(req.user);
+  if (shop.owned.includes(auction.itemId)) {
+    const item = shopLib.itemById(auction.itemId);
+    return res.status(400).json({ error: 'You already own ' + (item ? item.name : 'that item') + '.' });
+  }
+  const amount = req.body && req.body.amount;
+  const minNext = gamesLib.auctionMinNextBid(auction);
+  if (!Number.isInteger(amount) || amount < minNext || amount > gamesLib.AUCTION_MAX_BID) {
+    return res.status(400).json({
+      error: 'Bid must be a whole number of at least ' + minNext + '🪙 (max ' + gamesLib.AUCTION_MAX_BID + '🪙).',
+    });
+  }
+  if (req.user.coins < amount) {
+    return res.status(400).json({ error: 'Not enough Howl Coins — bids escrow immediately and you have ' + req.user.coins + '🪙.' });
+  }
+  /* Refund the outbid wolf, escrow the new bid. */
+  if (auction.highBidderId && auction.highBid > 0) {
+    const prev = findUser(auction.highBidderId);
+    if (prev && prev.role !== 'bot') {
+      game.awardCoins(store, prev, auction.highBid, 'auction:refund:' + auction.itemId);
+      const item = shopLib.itemById(auction.itemId);
+      notifyUser(prev.id, 'auction',
+        '🔨 You were outbid on ' + (item ? item.icon + ' ' + item.name : auction.itemId) +
+        ' — your ' + auction.highBid + '🪙 escrow is refunded.', req.user.id, null);
+    }
+  }
+  game.awardCoins(store, req.user, -amount, 'auction:escrow:' + auction.itemId);
+  auction.highBid = amount;
+  auction.highBidderId = req.user.id;
+  auction.bids = (auction.bids || 0) + 1;
+  /* Anti-snipe: a late bid extends the hammer by 5 minutes. */
+  if (auction.endsAt - Date.now() < gamesLib.AUCTION_ANTI_SNIPE_MS) {
+    auction.endsAt = Date.now() + gamesLib.AUCTION_ANTI_SNIPE_MS;
+  }
+  const seller = findUser(auction.sellerId);
+  if (seller) {
+    const item = shopLib.itemById(auction.itemId);
+    notifyUser(seller.id, 'auction',
+      '🔨 New bid on your ' + (item ? item.name : auction.itemId) + ': ' + amount + '🪙 from ' +
+      req.user.displayName + '.', req.user.id, null);
+  }
+  store.save();
+  res.json({ ok: true, auction: serializeAuction(auction, req.user), coins: req.user.coins });
+});
+
+app.post('/api/auctions/:id/cancel', requireAuth, (req, res) => {
+  settleAuctions();
+  const g = ensureGamesState();
+  const auction = g.auctions.find((a) => a.id === req.params.id);
+  if (!auction || auction.status !== 'active') {
+    return res.status(404).json({ error: 'That auction is not running anymore.' });
+  }
+  if (auction.sellerId !== req.user.id) {
+    return res.status(403).json({ error: 'Only the seller can cancel this auction.' });
+  }
+  if (auction.highBidderId) {
+    return res.status(400).json({ error: 'Bids are in — this auction runs to the hammer now. 🔨' });
+  }
+  auction.status = 'cancelled';
+  auction.settledAt = Date.now();
+  const shop = shopLib.ensureShopState(req.user);
+  if (!shop.owned.includes(auction.itemId)) shop.owned.push(auction.itemId);
+  store.save();
+  res.json({ ok: true, auction: serializeAuction(auction, req.user) });
 });
 
 /* ---------------- pack leaderboard & members ---------------- */
@@ -2730,7 +3508,7 @@ function postSystemMessage(channelId, text) {
   const msg = { id: uid('msg_'), authorId: 'system', text, createdAt: Date.now(), system: true };
   if (!db.messages[channelId]) db.messages[channelId] = [];
   db.messages[channelId].push(msg);
-  if (db.messages[channelId].length > 1000) db.messages[channelId].splice(0, db.messages[channelId].length - 1000);
+  if (db.messages[channelId].length > 2000) db.messages[channelId].splice(0, db.messages[channelId].length - 2000);
   store.saveSoon();
   io.to('chan:' + channelId).emit('chat:message', {
     channelId,
@@ -3095,7 +3873,8 @@ app.get('/api/admin/automod', requireAuth, requireFounder, (req, res) => {
 app.put('/api/admin/automod', requireAuth, requireFounder, (req, res) => {
   const b = req.body || {};
   const boolKeys = ['enabled', 'profanity', 'linkGuard', 'floodGuard', 'autoApproveEmotes', 'welcomeBot', 'mottoBot', 'releasesBot', 'weeklyQuestBot',
-    'dailyTriviaBot', 'howlBot', 'spotlightBot', 'recapBot', 'anniversaryBot', 'clipWeekBot', 'bloodMoonBot'];
+    'dailyTriviaBot', 'howlBot', 'spotlightBot', 'recapBot', 'anniversaryBot', 'clipWeekBot', 'bloodMoonBot',
+    'lotteryBot', 'bossBot', 'treasureBot', 'auctionBot'];
   for (const k of boolKeys) {
     if (k in b && typeof b[k] !== 'boolean') {
       return res.status(400).json({ error: 'Setting "' + k + '" must be true or false.' });
@@ -3527,13 +4306,14 @@ io.on('connection', (socket) => {
     const msg = { id: uid('msg_'), authorId: user.id, text, createdAt: now };
     if (!db.messages[channel.id]) db.messages[channel.id] = [];
     db.messages[channel.id].push(msg);
-    if (db.messages[channel.id].length > 1000) {
-      db.messages[channel.id].splice(0, db.messages[channel.id].length - 1000);
+    if (db.messages[channel.id].length > 2000) {
+      db.messages[channel.id].splice(0, db.messages[channel.id].length - 2000);
     }
     user.stats.chats += 1;
     grantPetXp(user, petsLib.CHAT_XP, { chat: true });
     reward(store, user, { coins: 1, points: 1, reason: 'chat', metric: 'chats' });
     bumpPackQuest(user, 'chats');
+    bumpBossDamage(user, 'chat');
     store.saveSoon();
     const out = { id: msg.id, text: msg.text, createdAt: msg.createdAt, author: publicUser(user, user) };
     io.to('chan:' + channel.id).emit('chat:message', { channelId: channel.id, message: out });
@@ -3735,4 +4515,7 @@ server.listen(PORT, () => {
   ensureWeeklyQuest();
   /* Autopilot jobs whose moment came while we slept. */
   ensureAutopilot();
+  /* Games jobs: Sunday lottery draw, boss spawn, treasure hint,
+   * auction settlements that came due while we slept. */
+  ensureGames();
 });

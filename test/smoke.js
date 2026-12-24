@@ -23,6 +23,7 @@ const duelsLib = require('../lib/duels');
 const weeklyQuestLib = require('../lib/weekly-quest');
 const shopLib = require('../lib/shop');
 const themesLib = require('../lib/themes');
+const gamesLib = require('../lib/games');
 const gameLib = require('../lib/game');
 const { dayKey } = require('../lib/util');
 const { BUILTIN_EMOTES } = require('../lib/emotes');
@@ -2247,19 +2248,24 @@ async function main() {
     check('versions are unique',
       new Set(releasesLib.RELEASES.map((r) => r.version)).size === releasesLib.RELEASES.length);
   });
-  await test('releases module: v1.10.0 covers Themes', async () => {
-    check('newest release is v1.10.0', latestRelease.version === 'v1.10.0', String(latestRelease.version));
+  await test('releases module: v1.11.0 covers Games & Economy', async () => {
+    check('newest release is v1.11.0', latestRelease.version === 'v1.11.0', String(latestRelease.version));
     const body = latestRelease.notes.join('\n');
-    check('notes announce Themes + Christmas Blood Moon + banners',
-      body.includes('THEMES') && body.includes('Christmas Blood Moon') && body.includes('PROFILE BANNERS'));
+    check('notes announce lottery + slots + boss + auction',
+      body.includes('WEEKLY PACK LOTTERY') && body.includes('HOWL SLOTS') &&
+      body.includes('BOSS BATTLE') && body.includes('AUCTION HOUSE') &&
+      body.includes('TREASURE HUNT') && body.includes('PET RACING') &&
+      body.includes('SCRATCH CARDS'));
+    check('v1.10.0 themes notes still in the changelog',
+      releasesLib.RELEASES.some((r) => r.version === 'v1.10.0' && r.notes.join('\n').includes('Christmas Blood Moon')));
     check('v1.9.0 autopilot notes still in the changelog',
       releasesLib.RELEASES.some((r) => r.version === 'v1.9.0' && r.notes.join('\n').includes('AUTOPILOT')));
     check('v1.8.0 pack shop notes still in the changelog',
       releasesLib.RELEASES.some((r) => r.version === 'v1.8.0' && r.notes.join('\n').includes('PACK SHOP')));
     check('v1.7.0 weekly quest notes still in the changelog',
       releasesLib.RELEASES.some((r) => r.version === 'v1.7.0' && r.notes.join('\n').includes('WEEKLY QUEST')));
-    check('notes announce theme highlights + achievements',
-      body.includes('CURSOR TRAILS') && body.includes('DAY/NIGHT FOREST') && body.includes('Den Decorator'));
+    check('notes announce games achievements',
+      body.includes('Lucky Wolf') && body.includes('Boss Slayer') && body.includes('Treasure Hunter'));
     check('previous release v1.6.0 still in the changelog',
       releasesLib.RELEASES.some((r) => r.version === 'v1.6.0' && r.notes.join('\n').includes('FOREST IS ALIVE')));
     check('v1.5.1 still in the changelog',
@@ -2270,7 +2276,7 @@ async function main() {
     const src = fs.readFileSync(path.join(ROOT, 'public', 'app.js'), 'utf8');
     const css = fs.readFileSync(path.join(ROOT, 'public', 'style.css'), 'utf8');
     check('expired contest banner fully removed', !html.includes('contestBanner') && !src.includes('CONTEST_BANNER'));
-    check('asset version bumped to forest34', html.includes('forest34') && !html.includes('forest33'));
+    check('asset version bumped to forest35', html.includes('forest35') && !html.includes('forest34'));
     check('wildlife spawners present (deer/rabbits/cliff wolves)',
       src.includes('nextDeerAt') && src.includes('nextRabbitAt') && src.includes('nextWolfAt') && src.includes('cliffWolves'));
     check('wildlife respects ambience + reduced motion',
@@ -2537,7 +2543,7 @@ async function main() {
 
   console.log('\n[v1.6.0: achievements]');
   await test('achievements: expanded badge set is served and earnable', async () => {
-    check('badge catalog grew to 48', gameLib.BADGES.length === 48, String(gameLib.BADGES.length));
+    check('badge catalog grew to 60', gameLib.BADGES.length === 60, String(gameLib.BADGES.length));
     const boot = await ANON.get('/api/bootstrap');
     check('bootstrap serves every badge def', boot.data.badges.length === gameLib.BADGES.length);
     const ids = boot.data.badges.map((b) => b.id);
@@ -2806,12 +2812,12 @@ async function main() {
 
   /* ---------- v1.8.0: the Pack Shop ---------- */
   console.log('\n[v1.8.0: pack shop]');
-  await test('shop catalog: 24 items, sane prices, valid slots (unit)', async () => {
+  await test('shop catalog: 25 items, sane prices, valid slots (unit)', async () => {
     const cat = shopLib.CATALOG;
-    check('catalog has 24 items', cat.length === 24, String(cat.length));
+    check('catalog has 25 items', cat.length === 25, String(cat.length));
     check('item ids unique', new Set(cat.map((i) => i.id)).size === cat.length);
-    check('every item priced 30-1200 with icon/name/desc',
-      cat.every((i) => i.price >= 30 && i.price <= 1200 && i.icon && i.name && i.desc));
+    check('every item priced 10-1200 with icon/name/desc',
+      cat.every((i) => i.price >= 10 && i.price <= 1200 && i.icon && i.name && i.desc));
     check('categories all known',
       cat.every((i) => shopLib.CATEGORIES.some((c) => c.id === i.category)));
     check('unlock cosmetics carry a valid slot; consumables never do',
@@ -2905,7 +2911,7 @@ async function main() {
       shopLib.publicCosmetics(rich).title === r.title);
     /* serialize + state sanitation */
     const anonView = shopLib.serialize(null);
-    check('serialize anon: catalog, no me', anonView.items.length === 24 && anonView.me === null);
+    check('serialize anon: catalog, no me', anonView.items.length === 25 && anonView.me === null);
     const myView = shopLib.serialize(rich);
     check('serialize me: balance + owned/equipped flags',
       myView.me.coins === rich.coins &&
@@ -2923,7 +2929,7 @@ async function main() {
   const shopper = new Client();
   await test('shop API: anon catalog, auth gates, buy + use treat', async () => {
     const anon = await ANON.get('/api/shop');
-    check('anon GET shop 200 with catalog', anon.status === 200 && anon.data.items.length === 24);
+    check('anon GET shop 200 with catalog', anon.status === 200 && anon.data.items.length === 25);
     check('anon sees no balance', anon.data.me === null);
     const ghost = new Client();
     await ghost.post('/api/signup', { username: 'shop_ghost', displayName: 'Ghost', password: 'ghostpass99', dob: '1996-06-06' });
@@ -3107,7 +3113,7 @@ async function main() {
     check('bootstrap carries moon state', boot.data.moon && typeof boot.data.moon.bloodMoon === 'boolean');
     check('bootstrap auto check-in streak', boot.data.streak && boot.data.streak.count >= 1);
     check('bootstrap daily trivia state', boot.data.dailyTrivia && boot.data.dailyTrivia.reward === 20);
-    check('achievements grew to 48', boot.data.badges.length === 48, 'badges ' + boot.data.badges.length);
+    check('achievements grew to 60', boot.data.badges.length === 60, 'badges ' + boot.data.badges.length);
   });
   await test('v1.9.0 autopilot bot posts landed (trivia, howl, spotlight, recap)', async () => {
     const boot = await ANON.get('/api/bootstrap');
@@ -3214,7 +3220,7 @@ async function main() {
     check('clip vote wired', src.includes('/api/clips/') && src.includes('clipvote'));
     check('autopilot console toggles', html.includes('id="amDailyTriviaBot"') && html.includes('id="amBloodMoonBot"') &&
       src.includes('dailyTriviaBot') && src.includes('bloodMoonBot'));
-    check('asset forest34', html.includes('forest34') && !html.includes('forest33'));
+    check('asset forest35', html.includes('forest35') && !html.includes('forest34'));
   });
 
 
@@ -3355,6 +3361,363 @@ async function main() {
       css.includes('body[data-tod="dawn"]'));
   });
 
+  /* ---------- v1.11.0: Games & Economy ---------- */
+  console.log('\n[v1.11.0: games & economy]');
+  let auctionTestId = null, auctionSeller = null, auctionWinner = null, auctionHighBid = 0;
+  await test('v1.11.0 lottery math: draw time, pot, weighted winner (unit)', async () => {
+    /* Thu Dec 24 2026 -> draw Sun Dec 27 18:00 UTC */
+    check('draw is Sunday 18:00 UTC', gamesLib.lotteryDrawAt(Date.UTC(2026, 11, 24)) === Date.UTC(2026, 11, 27, 18));
+    check('Monday draw is the coming Sunday', gamesLib.lotteryDrawAt(Date.UTC(2026, 11, 21)) === Date.UTC(2026, 11, 27, 18));
+    const round = gamesLib.newLotteryRound(Date.UTC(2026, 11, 24));
+    check('fresh pot is the 25 seed', gamesLib.lotteryPot(round) === 25);
+    round.tickets = { a: 5, b: 1 };
+    check('pot = seed + sales', gamesLib.lotteryPot(round) === 25 + 60);
+    check('weighted draw respects ticket counts',
+      gamesLib.drawLotteryWinner(round, () => 0) === 'a' &&
+      gamesLib.drawLotteryWinner(round, () => 5) === 'b');
+    check('no tickets, no winner', gamesLib.drawLotteryWinner({ tickets: {} }) === null);
+    check('ticket price/cap modest', gamesLib.LOTTERY_TICKET_PRICE === 10 && gamesLib.LOTTERY_MAX_TICKETS === 5);
+  });
+  await test('v1.11.0 slots math: paytable, RTP, payout cap (unit)', async () => {
+    const rtp = gamesLib.slotsRtp();
+    check('slots RTP ~89% (small real house edge)', rtp > 0.85 && rtp < 0.95, String(rtp));
+    check('symbol weights sum to 100',
+      gamesLib.SLOT_SYMBOLS.reduce((a, s) => a + s.weight, 0) === 100);
+    /* randInt 0 always lands bone (first, heaviest) */
+    const triple = gamesLib.resolveSlots(10, () => 0);
+    check('triple bone pays 4x', triple.kind === 'triple' && triple.payout === 40);
+    /* force crown,crown,crown: rand near top of the weight table */
+    const crown = gamesLib.resolveSlots(25, (n) => n - 1);
+    check('triple crown is the jackpot, payout capped',
+      crown.kind === 'jackpot' && crown.payout === gamesLib.SLOT_MAX_PAYOUT);
+    /* bone, paw, moon -> no pair */
+    const seq = [0, 40, 70];
+    const none = gamesLib.resolveSlots(10, () => seq.shift());
+    check('mismatched reels pay nothing', none.kind === 'none' && none.payout === 0);
+    const pairSeq = [0, 0, 70];
+    const pair = gamesLib.resolveSlots(10, () => pairSeq.shift());
+    check('any pair returns the stake', pair.kind === 'pair' && pair.payout === 10);
+    check('caps mirror coinflip scale',
+      gamesLib.SLOT_DAILY_WAGER === 200 && gamesLib.SLOT_MAX_STAKE === 25);
+  });
+  await test('v1.11.0 scratch math: EV + symbol story (unit)', async () => {
+    check('scratch EV 8.75 (under wheel ~13, shop price 10 is a sink)',
+      Math.abs(gamesLib.scratchEv() - 8.75) < 0.001, String(gamesLib.scratchEv()));
+    const win = gamesLib.drawScratch(() => 99); // top of table -> 150
+    check('top prize 150 with matching crowns',
+      win.amount === 150 && win.symbols.every((s) => s === '👑'));
+    const lose = gamesLib.drawScratch(() => 0);
+    check('zero prize shows three different symbols',
+      lose.amount === 0 && new Set(lose.symbols).size === 3);
+    const card = shopLib.itemById('scratch-card');
+    check('scratch card in shop at 10, consumable',
+      !!card && card.price === 10 && card.kind === 'consumable');
+  });
+  await test('v1.11.0 racing math: field, odds, simulation (unit)', async () => {
+    const empty = gamesLib.raceField([]);
+    check('wild racers fill an empty field', empty.length === gamesLib.RACE_MIN_FIELD &&
+      empty.every((r) => r.ownerId === null));
+    const mk = (id, xp) => ({ id, displayName: id, role: 'member', banned: false,
+      pet: { typeId: 'wolf-pup', name: id + ' pup', xp } });
+    const field = gamesLib.raceField([mk('strong', 5000), mk('weak', 0)]);
+    check('member pets lead the field, wilds top up', field.length === 4 &&
+      field[0].ownerId === 'strong');
+    const totalChance = field.reduce((a, r) => a + r.winChance, 0);
+    check('win chances sum to ~1', Math.abs(totalChance - 1) < 0.01, String(totalChance));
+    check('favorite pays less than underdog',
+      field[0].multiplier < field[field.length - 1].multiplier);
+    check('multiplier capped at 6x', field.every((r) => r.multiplier <= 6));
+    const results = gamesLib.runRace(field, () => 0.5);
+    check('race resolves with places 1..n',
+      results.length === 4 && results[0].place === 1 && results[3].place === 4);
+    check('equal luck -> strongest wins', results[0].ownerId === 'strong');
+  });
+  await test('v1.11.0 boss math: rotation, daily cap, reward split (unit)', async () => {
+    check('boss pool rotates by week',
+      gamesLib.bossForWeek('2026-W52').id !== gamesLib.bossForWeek('2026-W51').id ||
+      gamesLib.BOSSES.length > 1);
+    check('boss deterministic per week',
+      gamesLib.bossForWeek('2026-W52').id === gamesLib.bossForWeek('2026-W52').id);
+    const st = gamesLib.newBossState(Date.UTC(2026, 11, 24));
+    check('boss spawns at 500 HP', st.hp === 500 && st.maxHp === 500);
+    let out = gamesLib.applyBossDamage(st, 'u1', 1000, Date.UTC(2026, 11, 24));
+    check('daily damage cap 60/member', out.dealt === 60 && st.hp === 440);
+    out = gamesLib.applyBossDamage(st, 'u1', 10, Date.UTC(2026, 11, 24));
+    check('capped member deals no more today', out.dealt === 0);
+    out = gamesLib.applyBossDamage(st, 'u1', 10, Date.UTC(2026, 11, 25));
+    check('cap resets next day', out.dealt === 10);
+    st.damage = { a: { total: 300, dayKey: '', today: 0 }, b: { total: 100, dayKey: '', today: 0 } };
+    const rewards = gamesLib.bossRewards(st);
+    check('rewards split by damage share', rewards.a === 100 && rewards.b === 75,
+      JSON.stringify(rewards)); // a capped at 100, b = 25% of 300
+    st.damage = { solo: { total: 500, dayKey: '', today: 0 } };
+    check('solo slayer reward capped at 100', gamesLib.bossRewards(st).solo === 100);
+    const kill = gamesLib.newBossState(Date.UTC(2026, 11, 24));
+    kill.hp = 30;
+    out = gamesLib.applyBossDamage(kill, 'u9', 50, Date.UTC(2026, 11, 24));
+    check('killing blow flags defeat once', out.defeatedNow && kill.defeated && kill.hp === 0);
+    out = gamesLib.applyBossDamage(kill, 'u9', 50, Date.UTC(2026, 11, 24));
+    check('defeated boss takes no more damage', out.dealt === 0 && !out.defeatedNow);
+  });
+  await test('v1.11.0 treasure + auction math (unit)', async () => {
+    check('treasure spots cover channels + views',
+      gamesLib.TREASURE_SPOTS.some((s) => s.kind === 'channel') &&
+      gamesLib.TREASURE_SPOTS.some((s) => s.kind === 'view') &&
+      gamesLib.TREASURE_SPOTS.every((s) => s.hint && s.target));
+    const t = gamesLib.newTreasureState(Date.UTC(2026, 11, 24), () => 0);
+    check('treasure prize modest 25-40', t.prize >= 25 && t.prize <= 40);
+    check('first bid can be the starting bid',
+      gamesLib.auctionMinNextBid({ startingBid: 50, highBid: 0 }) === 50);
+    check('min increment is max(5, 5%)',
+      gamesLib.auctionMinNextBid({ startingBid: 50, highBid: 100 }) === 105 &&
+      gamesLib.auctionMinNextBid({ startingBid: 50, highBid: 1000 }) === 1050);
+    check('seller payout nets 5% fee', gamesLib.auctionSellerPayout(200) === 190);
+  });
+  await test('v1.11.0 games API: anon views, auth gates', async () => {
+    const anon = await ANON.get('/api/games');
+    check('anon GET games 200', anon.status === 200, JSON.stringify(anon.data).slice(0, 120));
+    check('lottery pot + boss + treasure hint public',
+      anon.data.lottery.pot >= 25 && anon.data.boss.maxHp === 500 &&
+      !!anon.data.treasure.hint);
+    check('anon gets no treasure spot map', anon.data.treasure.spot === null);
+    check('race field present for anon', Array.isArray(anon.data.race.field) &&
+      anon.data.race.field.length >= 4);
+    const anonAuc = await ANON.get('/api/auctions');
+    check('anon GET auctions 200', anonAuc.status === 200 && Array.isArray(anonAuc.data.auctions));
+    const ghost = new Client();
+    await ghost.post('/api/signup', { username: 'games_ghost', displayName: 'Ghost', password: 'ghostpass99', dob: '1996-06-06' });
+    delete ghost.cookies.vh_session;
+    for (const [path, body] of [['/api/games/lottery/buy', { count: 1 }],
+      ['/api/games/slots/spin', { stake: 5 }], ['/api/games/scratch', {}],
+      ['/api/games/race/run', { stake: 0 }], ['/api/games/treasure/claim', { spotId: 'x' }],
+      ['/api/auctions', { itemId: 'glow-ember', startingBid: 50, hours: 24 }]]) {
+      const r = await ghost.post(path, body);
+      check('anon POST ' + path + ' 401', r.status === 401, 'got ' + r.status);
+    }
+  });
+  await test('v1.11.0 lottery API: buy, cap, balance math', async () => {
+    const lw = new Client();
+    await lw.post('/api/signup', { username: 'lotto_wolf', displayName: 'Lotto', password: 'lottopass99', dob: '1998-01-01' });
+    const before = (await lw.get('/api/me')).data.user.coins;
+    const buy = await lw.post('/api/games/lottery/buy', { count: 2 });
+    check('buy 2 tickets 201', buy.status === 201, JSON.stringify(buy.data).slice(0, 160));
+    check('coins deducted exactly 20', buy.data.coins === before - 20);
+    check('holds 2 tickets, pot grew', buy.data.myTickets === 2 && buy.data.pot >= 45);
+    const overCap = await lw.post('/api/games/lottery/buy', { count: 4 });
+    check('over weekly cap 400', overCap.status === 400);
+    const bad = await lw.post('/api/games/lottery/buy', { count: 0 });
+    check('zero tickets 400', bad.status === 400);
+    const broke = await lw.post('/api/games/lottery/buy', { count: 3 });
+    check('unaffordable tickets 400 (balance 5)', broke.status === 400, 'got ' + broke.status);
+  });
+  await test('v1.11.0 slots API: spin math + validation', async () => {
+    const sw = new Client();
+    await sw.post('/api/signup', { username: 'slots_wolf', displayName: 'Slots', password: 'slotspass99', dob: '1998-02-02' });
+    const badStake = await sw.post('/api/games/slots/spin', { stake: 3 });
+    check('stake below min 400', badStake.status === 400);
+    const badStake2 = await sw.post('/api/games/slots/spin', { stake: 100 });
+    check('stake above max 400', badStake2.status === 400);
+    const before = (await sw.get('/api/me')).data.user.coins;
+    const spin = await sw.post('/api/games/slots/spin', { stake: 5 });
+    check('spin 200 with 3 reels', spin.status === 200 && spin.data.reels.length === 3,
+      JSON.stringify(spin.data).slice(0, 160));
+    check('coin math exact', spin.data.coins === before - 5 + spin.data.payout,
+      before + ' -> ' + spin.data.coins + ' payout ' + spin.data.payout);
+    check('payout matches kind', spin.data.kind === 'none' ? spin.data.payout === 0
+      : spin.data.payout > 0);
+    check('spins left counted', spin.data.spinsLeftToday === gamesLib.SLOT_DAILY_SPINS - 1);
+  });
+  await test('v1.11.0 scratch API: free card, shop card, daily flow', async () => {
+    const cw = new Client();
+    await cw.post('/api/signup', { username: 'scratch_wolf', displayName: 'Scratchy', password: 'scratchpass99', dob: '1998-03-03' });
+    const before = (await cw.get('/api/me')).data.user.coins;
+    const free = await cw.post('/api/games/scratch', {});
+    check('free scratch 200', free.status === 200, JSON.stringify(free.data).slice(0, 160));
+    check('free source + prize from table',
+      free.data.source === 'free' &&
+      gamesLib.SCRATCH_PRIZES.some((p) => p.amount === free.data.amount));
+    check('coin math exact', free.data.coins === before + free.data.amount);
+    const again = await cw.post('/api/games/scratch', {});
+    check('second scratch without a card 400', again.status === 400);
+    const buyCard = await cw.post('/api/shop/buy', { itemId: 'scratch-card' });
+    check('buy extra card 201', buyCard.status === 201, JSON.stringify(buyCard.data).slice(0, 120));
+    const useCard = await cw.post('/api/shop/use', { itemId: 'scratch-card' });
+    check('shop Use scratches the card', useCard.status === 200 &&
+      useCard.data.effect === 'scratch-card' && !!useCard.data.scratch,
+      JSON.stringify(useCard.data).slice(0, 200));
+    check('stash card consumed', useCard.data.shop.items
+      .find((i) => i.id === 'scratch-card').count === 0);
+    const third = await cw.post('/api/games/scratch', {});
+    check('no cards left 400', third.status === 400);
+  });
+  await test('v1.11.0 race API: enter, bet validation, cooldown', async () => {
+    const rw = new Client();
+    const su = await rw.post('/api/signup', { username: 'race_wolf', displayName: 'Racer', password: 'racepass99', dob: '1998-04-04' });
+    await rw.post('/api/pets/adopt', { typeId: 'fox', name: 'Zoom' });
+    const games = await rw.get('/api/games');
+    check('my pet is in the field', games.data.race.field.some((r) => r.ownerId === su.data.user.id));
+    const badBet = await rw.post('/api/games/race/run', { stake: 10, betOnId: 'nope' });
+    check('bet on non-racer 400', badBet.status === 400);
+    const before = (await rw.get('/api/me')).data.user.coins;
+    const race = await rw.post('/api/games/race/run', { stake: 10, betOnId: su.data.user.id });
+    check('race runs 200', race.status === 200, JSON.stringify(race.data).slice(0, 200));
+    check('results cover the field with a winner',
+      race.data.results.length >= 4 && race.data.results[0].place === 1);
+    check('coin math exact', race.data.coins === before - 10 + race.data.payout,
+      before + ' -> ' + race.data.coins + ' payout ' + race.data.payout);
+    const again = await rw.post('/api/games/race/run', { stake: 0 });
+    check('cooldown blocks instant rerun 429', again.status === 429, 'got ' + again.status);
+  });
+  await test('v1.11.0 boss API: posting deals capped damage', async () => {
+    const bw = new Client();
+    await bw.post('/api/signup', { username: 'boss_wolf', displayName: 'Bossy', password: 'bosspass99', dob: '1998-05-05' });
+    const g0 = await bw.get('/api/games');
+    check('boss card state present', g0.data.boss.hp <= g0.data.boss.maxHp && !!g0.data.boss.name);
+    const dmg0 = g0.data.boss.myDamage;
+    await bw.post('/api/channels/' + lobbyId + '/posts', { text: 'boss test post ' + Date.now() });
+    const g1 = await bw.get('/api/games');
+    check('post dealt boss damage', g1.data.boss.myDamage === dmg0 + gamesLib.BOSS_DAMAGE.post,
+      dmg0 + ' -> ' + g1.data.boss.myDamage);
+    check('top damage lists contributors', g1.data.boss.topDamage.length >= 1);
+    const lobbyMsgs = await ANON.get('/api/channels/' + lobbyId + '/messages');
+    check('bot announced boss spawn + treasure hint in Lobby',
+      (lobbyMsgs.data.messages || []).some((m) => m.text.includes('BOSS BATTLE')) &&
+      (lobbyMsgs.data.messages || []).some((m) => m.text.includes('DAILY TREASURE HUNT')));
+  });
+  await test('v1.11.0 treasure API: hint, claim once, wrong spot refused', async () => {
+    const tw = new Client();
+    await tw.post('/api/signup', { username: 'treasure_wolf', displayName: 'Treasure', password: 'treasurepass99', dob: '1998-06-06' });
+    const boot = await tw.get('/api/bootstrap');
+    check('bootstrap maps the chest for signed-in wolves',
+      !!boot.data.treasure && (boot.data.treasure.claimed || !!boot.data.treasure.spot));
+    if (!boot.data.treasure.claimed) {
+      const wrong = await tw.post('/api/games/treasure/claim', { spotId: 'view-nowhere' });
+      check('wrong spot 400', wrong.status === 400);
+      const before = (await tw.get('/api/me')).data.user.coins;
+      const claim = await tw.post('/api/games/treasure/claim', { spotId: boot.data.treasure.spot.id });
+      check('claim 200 with modest prize', claim.status === 200 &&
+        claim.data.prize >= 25 && claim.data.prize <= 40, JSON.stringify(claim.data).slice(0, 160));
+      check('coin math exact', claim.data.coins === before + claim.data.prize);
+      check('Treasure Hunter badge granted',
+        (claim.data.newBadges || []).some((b) => b.id === 'treasure-first'));
+      const second = await tw.post('/api/games/treasure/claim', { spotId: boot.data.treasure.spot.id });
+      check('second claim 400 (one winner/day)', second.status === 400);
+      const g = await tw.get('/api/games');
+      check('claimed state + winner shown', g.data.treasure.claimed &&
+        g.data.treasure.claimedBy.username === 'treasure_wolf' && g.data.treasure.spot === null);
+    } else {
+      check('chest already claimed earlier in suite', true);
+    }
+  });
+  await test('v1.11.0 auction API: list escrow, bids, outbid refund, guards', async () => {
+    /* Fund a seller through the gift system (real API paths, like the
+     * shop suite) so they can buy a glow to auction. */
+    auctionSeller = new Client();
+    await auctionSeller.post('/api/signup', { username: 'auction_seller', displayName: 'Seller', password: 'sellerpass99', dob: '1998-07-07' });
+    const sellerId = (await auctionSeller.get('/api/me')).data.user.id;
+    for (let i = 1; i <= 8; i++) {
+      const funder = new Client();
+      await funder.post('/api/signup', { username: 'auc_fund' + i, displayName: 'AFund' + i, password: 'fundpass99', dob: '1997-07-07' });
+      await funder.post('/api/gifts', { gift: '🐺', toUserId: sellerId });
+    }
+    const bal = (await auctionSeller.get('/api/me')).data.user.coins;
+    check('seller funded for a glow', bal >= 200, String(bal));
+    const glow = await auctionSeller.post('/api/shop/buy', { itemId: 'glow-ember' });
+    check('seller buys Ember Glow', glow.status === 201, JSON.stringify(glow.data).slice(0, 120));
+    await auctionSeller.post('/api/shop/equip', { itemId: 'glow-ember' });
+    const badList = await auctionSeller.post('/api/auctions',
+      { itemId: 'frame-moon', startingBid: 50, hours: 24 });
+    check('listing an unowned item 400', badList.status === 400);
+    const badStart = await auctionSeller.post('/api/auctions',
+      { itemId: 'glow-ember', startingBid: 5, hours: 24 });
+    check('starting bid below min 400', badStart.status === 400);
+    const list = await auctionSeller.post('/api/auctions',
+      { itemId: 'glow-ember', startingBid: 50, hours: 24 });
+    check('list auction 201', list.status === 201, JSON.stringify(list.data).slice(0, 200));
+    auctionTestId = list.data.auction.id;
+    const shopAfter = await auctionSeller.get('/api/shop');
+    check('listed item escrowed out of owned + unequipped',
+      shopAfter.data.items.find((i) => i.id === 'glow-ember').owned === false &&
+      shopAfter.data.me.equipped.nameGlow === null);
+    const rebuy = await auctionSeller.post('/api/shop/buy', { itemId: 'glow-ember' });
+    check('re-buying escrowed item refused', rebuy.status === 400);
+    const selfBid = await auctionSeller.post('/api/auctions/' + auctionTestId + '/bid', { amount: 50 });
+    check('self-bidding 400', selfBid.status === 400);
+    /* Two bidders, funded enough to bid. */
+    const mkBidder = async (name, funds) => {
+      const c = new Client();
+      await c.post('/api/signup', { username: name, displayName: name, password: 'bidderpass99', dob: '1998-08-08' });
+      const id = (await c.get('/api/me')).data.user.id;
+      for (let i = 0; i < funds; i++) {
+        const f = new Client();
+        await f.post('/api/signup', { username: name + '_f' + i, displayName: 'F', password: 'fundpass99', dob: '1997-07-07' });
+        await f.post('/api/gifts', { gift: '🐺', toUserId: id });
+      }
+      return c;
+    };
+    const bidder1 = await mkBidder('bidder_one', 2);
+    auctionWinner = await mkBidder('bidder_two', 3);
+    const lowBid = await bidder1.post('/api/auctions/' + auctionTestId + '/bid', { amount: 40 });
+    check('bid below starting bid 400', lowBid.status === 400);
+    const b1Before = (await bidder1.get('/api/me')).data.user.coins;
+    const bid1 = await bidder1.post('/api/auctions/' + auctionTestId + '/bid', { amount: 50 });
+    check('first bid escrows coins', bid1.status === 200 && bid1.data.coins === b1Before - 50,
+      JSON.stringify(bid1.data).slice(0, 160));
+    const cancelWithBids = await auctionSeller.post('/api/auctions/' + auctionTestId + '/cancel');
+    check('cancel with bids 400', cancelWithBids.status === 400);
+    const b2Before = (await auctionWinner.get('/api/me')).data.user.coins;
+    const bid2 = await auctionWinner.post('/api/auctions/' + auctionTestId + '/bid', { amount: 60 });
+    check('outbid escrows new bid', bid2.status === 200 && bid2.data.coins === b2Before - 60);
+    auctionHighBid = 60;
+    const b1After = (await bidder1.get('/api/me')).data.user.coins;
+    check('outbid wolf refunded in full', b1After === b1Before, b1Before + ' -> ' + b1After);
+    const notifs = await bidder1.get('/api/notifications');
+    check('outbid notification sent',
+      (notifs.data.notifications || []).some((n) => n.text.includes('outbid')));
+    const view = await ANON.get('/api/auctions');
+    const mine = view.data.auctions.find((a) => a.id === auctionTestId);
+    check('auction listed publicly with high bid + min next',
+      !!mine && mine.highBid === 60 && mine.minNextBid === 65);
+    const ghostBidder = new Client();
+    await ghostBidder.post('/api/signup', { username: 'bid_ghost', displayName: 'Ghost', password: 'ghostpass99', dob: '1996-06-06' });
+    delete ghostBidder.cookies.vh_session;
+    const ghostBid = await ghostBidder.post('/api/auctions/' + auctionTestId + '/bid', { amount: 70 });
+    check('anon bid 401', ghostBid.status === 401, 'got ' + ghostBid.status);
+  });
+  await test('v1.11.0 achievements + toggles + client wiring', async () => {
+    check('badge catalog grew to 60', gameLib.BADGES.length === 60, String(gameLib.BADGES.length));
+    const boot = await ANON.get('/api/bootstrap');
+    const ids = boot.data.badges.map((b) => b.id);
+    for (const id of ['lottery-win', 'slots-jackpot', 'scratch-big', 'race-win',
+      'boss-slayer', 'treasure-first', 'auction-win']) {
+      check('badge ' + id + ' in catalog', ids.includes(id));
+    }
+    check('games bot toggles default ON',
+      automodLib.DEFAULT_SETTINGS.lotteryBot === true &&
+      automodLib.DEFAULT_SETTINGS.bossBot === true &&
+      automodLib.DEFAULT_SETTINGS.treasureBot === true &&
+      automodLib.DEFAULT_SETTINGS.auctionBot === true);
+    const html = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
+    const src = fs.readFileSync(path.join(ROOT, 'public', 'app.js'), 'utf8');
+    const css = fs.readFileSync(path.join(ROOT, 'public', 'style.css'), 'utf8');
+    check('arcade game cards + auction view/nav',
+      html.includes('id="lotteryCard"') && html.includes('id="slotsCard"') &&
+      html.includes('id="scratchCard"') && html.includes('id="raceCard"') &&
+      html.includes('id="bossCard"') && html.includes('id="treasureCard"') &&
+      html.includes('data-nav="auction"') && html.includes('id="view-auction"'));
+    check('console toggles for games bots',
+      html.includes('id="amLotteryBot"') && html.includes('id="amBossBot"') &&
+      html.includes('id="amTreasureBot"') && html.includes('id="amAuctionBot"') &&
+      src.includes('lotteryBot') && src.includes('auctionBot'));
+    check('client games wiring + reduced motion',
+      src.includes('/api/games/lottery/buy') && src.includes('/api/games/slots/spin') &&
+      src.includes('/api/games/scratch') && src.includes('/api/games/race/run') &&
+      src.includes('/api/games/treasure/claim') && src.includes('/api/auctions') &&
+      src.includes('prefers-reduced-motion') && css.includes('.treasure-chest') &&
+      css.includes('.boss-hpfill') && css.includes('.race-runner'));
+    check('asset forest35', html.includes('forest35') && !html.includes('forest34'));
+  });
+
   console.log('\n[persistence]');
   await test('data survives a full server restart', async () => {
     const coinsBefore = (await alice.get('/api/me')).data.user.coins;
@@ -3368,6 +3731,12 @@ async function main() {
     check('db.json exists on disk', raw.users.length >= 4);
     check('rolling backup exists', fs.existsSync(path.join(DATA_DIR, 'db.json.bak')));
     for (const l of raw.lfg) l.expiresAt = Date.now() - 1000;
+    /* v1.11.0: expire the test auction so settlement runs on boot. */
+    if (raw.games && Array.isArray(raw.games.auctions)) {
+      for (const a of raw.games.auctions) {
+        if (a.id === auctionTestId) a.endsAt = Date.now() - 1000;
+      }
+    }
     fs.writeFileSync(dbFile, JSON.stringify(raw));
     await startServer();
     const rc = new Client();
@@ -3377,7 +3746,12 @@ async function main() {
     const feed = await rc.get('/api/channels/' + lobbyId + '/feed');
     check('posts intact after restart', feed.data.posts.some((p) => p.id === bobsPostId) || (feed.data.spotlight && feed.data.spotlight.id === bobsPostId));
     const hist = await rc.get('/api/channels/' + lobbyId + '/messages');
-    check('chat history intact after restart', hist.data.messages.some((m) => m.text.includes('pack chat')));
+    /* History endpoint serves the last 100 — by now the early 'pack
+     * chat' line has aged out of that window, so assert on the full
+     * page + recent bot welcomes surviving the restart instead. */
+    check('chat history intact after restart',
+      hist.data.messages.length >= 50 &&
+      hist.data.messages.some((m) => m.text.includes('Welcome to the pack')));
     const lfg = await rc.get('/api/lfg');
     check('expired LFG post no longer listed', !lfg.data.lfg.some((l) => l.id === lfgId));
     const settings = await rc.get('/api/bootstrap');
@@ -3394,6 +3768,22 @@ async function main() {
       'count ' + settings.data.emotes.filter((e) => e.image.indexOf('/emotes/') === 0).length);
     const party = await rc.get('/api/party');
     check('watch party state intact after restart', !!party.data.state && party.data.state.videoId === 'dQw4w9WgXcQ' && party.data.state.playing === false);
+    /* v1.11.0 auction settlement across the restart: expired auction
+     * settles on boot/read, winner owns the glow, seller paid minus fee. */
+    const aucAfter = await ANON.get('/api/auctions');
+    const settled = (aucAfter.data.recent || []).find((a) => a.id === auctionTestId);
+    check('expired auction settled after restart', !!settled && settled.status === 'settled',
+      JSON.stringify(settled).slice(0, 160));
+    const winnerShop = await auctionWinner.get('/api/shop');
+    check('auction winner owns the item after settlement',
+      winnerShop.data.items.find((i) => i.id === 'glow-ember').owned === true);
+    const sellerNotifs = await auctionSeller.get('/api/notifications');
+    check('seller notified of sale with fee math',
+      (sellerNotifs.data.notifications || []).some((n) => n.text.includes('sold for 60') && n.text.includes('57')));
+    const gamesAfter = await ANON.get('/api/games');
+    check('games state intact after restart (lottery/boss/treasure)',
+      gamesAfter.status === 200 && gamesAfter.data.lottery.ticketsSold >= 2 &&
+      gamesAfter.data.boss.maxHp === 500);
   });
 
   await stopServer();

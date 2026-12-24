@@ -13,7 +13,7 @@ const state = {
   emoteUploadUrl: null, bannerUrl: undefined, avatarUrl: undefined,
   notifUnread: 0, notifications: [], motto: null,
   moon: null, clipOfWeek: null, streak: null, flipCall: 'heads',
-  themes: null, themePick: null,
+  themes: null, themePick: null, treasure: null,
 };
 
 function esc(s) {
@@ -850,6 +850,7 @@ async function boot() {
   state.moon = data.moon || null;
   state.clipOfWeek = data.clipOfWeek || null;
   state.streak = data.streak || null;
+  state.treasure = data.treasure || null;
   renderClipWeekCard();
   renderStreakCard();
   if (state.streak && state.streak.bonus > 0) {
@@ -865,6 +866,7 @@ async function boot() {
   loadHowl();
   const lobby = state.channels.find((c) => c.name === 'The Lobby') || state.channels[0];
   if (lobby) selectChannel(lobby.id);
+  placeTreasureChest(state.treasure);
   if (state.me) { connectSocket(); loadNotifications(); }
   renderVibes();
 }
@@ -948,6 +950,7 @@ function selectChannel(id) {
   const ch = state.channels.find((c) => c.id === id);
   $('#chatChannelName').textContent = ch ? ch.name : '';
   renderChannelBanner(ch);
+  updateTreasureChestVisibility();
   updateTavernHearth(ch);
   updateQuestBoardPin(ch);
   restoreDraft(); // (12) bring back this channel's unsent words
@@ -1647,6 +1650,7 @@ $$('.side-nav button').forEach((b) => b.addEventListener('click', () => {
   if (b.dataset.nav === 'shop') loadShop();
   if (b.dataset.nav === 'leaderboard') loadLeaderboards();
   if (b.dataset.nav === 'arcade') loadArcade();
+  if (b.dataset.nav === 'auction') loadAuctions();
   if (b.dataset.nav === 'lfg') loadLfg();
   if (b.dataset.nav === 'members') loadMembers();
   if (b.dataset.nav === 'pets') loadPets();
@@ -1826,6 +1830,7 @@ function renderWheel() {
 }
 function loadArcade() {
   loadArcadeBoard();
+  loadGames();
   renderWheel();
   const today = new Date().toISOString().slice(0, 10);
   const spun = state.me && state.me.lastSpinDate === today;
@@ -1894,6 +1899,445 @@ $('#spinBtn').addEventListener('click', async () => {
     toast(e.message);
   }
 });
+
+/* ---------------- Games & Economy (v1.11.0) ----------------
+ * Lottery, slots, scratch, pet racing, boss, treasure in the Arcade;
+ * Auction House in its own view. The server resolves everything —
+ * this code only renders state and replays results. Animations check
+ * prefers-reduced-motion and settle instantly when it's set. */
+let gamesState = null;
+function reducedMotion() {
+  return matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+async function loadGames() {
+  try {
+    gamesState = await api('/api/games');
+    renderGames();
+  } catch (e) { /* arcade cards keep their loading text */ }
+}
+function renderGames() {
+  if (!gamesState) return;
+  renderLottery();
+  renderSlotsMeta();
+  renderScratch();
+  renderRaceField();
+  renderBoss();
+  renderTreasureCard();
+  placeTreasureChest(gamesState.treasure);
+}
+function renderLottery() {
+  const el = $('#lotteryBody');
+  if (!el || !gamesState) return;
+  const l = gamesState.lottery;
+  const last = l.last
+    ? '<p class="muted tiny">Last draw (' + esc(l.last.weekKey) + '): ' +
+      (l.last.winner ? '🏆 ' + authorHtml(l.last.winner) + ' took ' + l.last.pot + '🪙'
+        : 'no winner — the pot slept') + ' · ' + l.last.tickets + ' tickets</p>'
+    : '';
+  if (l.drawn) {
+    el.innerHTML = '<p>🎟️ This week\'s draw is in — pot was <b>' + l.pot + '🪙</b>. ' +
+      'Fresh tickets go on sale Monday.</p>' + last;
+    return;
+  }
+  el.innerHTML =
+    '<p class="games-big">Pot: <b>' + l.pot + ' 🪙</b> <span class="muted">(' + l.seed +
+    '🪙 bot seed + ' + l.ticketsSold + ' tickets sold)</span></p>' +
+    '<p class="muted">Tickets ' + l.ticketPrice + '🪙 · max ' + l.maxTickets +
+    ' per wolf · draw <b>' + esc(fmtLocal(l.drawAt)) + '</b>' +
+    (state.me ? ' · you hold <b>' + l.myTickets + '</b>' : '') + '</p>' +
+    (state.me
+      ? '<div class="composer-row"><input type="number" id="lotteryCount" value="1" min="1" max="' +
+        l.maxTickets + '" aria-label="Tickets"><button class="btn primary small" id="lotteryBuy">Buy tickets 🎟️</button></div>'
+      : '<p class="muted">Sign in to buy tickets.</p>') + last;
+  const btn = $('#lotteryBuy');
+  if (btn) btn.onclick = async () => {
+    try {
+      const d = await api('/api/games/lottery/buy', {
+        method: 'POST', body: { count: parseInt($('#lotteryCount').value, 10) || 0 },
+      });
+      setCoins(d.coins);
+      badgeToasts(d.newBadges);
+      gamesState = d.games;
+      renderGames();
+      toast('🎟️ Tickets in! You hold ' + d.myTickets + ' — pot is ' + d.pot + '🪙. Good luck Sunday!');
+    } catch (e) { toast(e.message); }
+  };
+}
+function renderSlotsMeta() {
+  const el = $('#slotPaytable');
+  if (!el || !gamesState) return;
+  const s = gamesState.slots;
+  el.innerHTML = '<p class="muted tiny">Paytable (× stake): any pair ' + s.pairMult + '× · ' +
+    s.symbols.map((x) => x.icon + x.icon + x.icon + ' ' + x.triple + '×').join(' · ') +
+    ' · max payout ' + s.maxPayout + '🪙' +
+    (state.me ? ' · spins today ' + s.mySpinsToday + '/' + s.dailySpins +
+      ' · wagered ' + s.myWageredToday + '/' + s.dailyWager + '🪙' : '') + '</p>';
+}
+if ($('#slotBtn')) $('#slotBtn').addEventListener('click', async () => {
+  if (!state.me) return toast('Sign in to pull the lever. 🎰');
+  const btn = $('#slotBtn');
+  const stake = parseInt($('#slotStake').value, 10) || 0;
+  btn.disabled = true;
+  try {
+    const d = await api('/api/games/slots/spin', { method: 'POST', body: { stake } });
+    const reels = $$('#slotReels span');
+    const icons = (gamesState && gamesState.slots.symbols.map((x) => x.icon)) || ['🦴', '🐾', '🌙', '🔥', '🐺', '👑'];
+    const settle = () => {
+      reels.forEach((r, i) => { r.textContent = d.reelIcons[i]; r.classList.remove('spinning'); });
+      setCoins(d.coins);
+      badgeToasts(d.newBadges);
+      $('#slotResult').textContent =
+        d.kind === 'jackpot' ? '👑👑👑 CROWN JACKPOT! +' + d.payout + ' 🪙!'
+        : d.kind === 'triple' ? '🎰 TRIPLE! ' + d.multiplier + '× — +' + d.payout + ' 🪙!'
+        : d.kind === 'pair' ? '🎰 A pair — stake returned (' + d.payout + ' 🪙).'
+        : '🎰 No match — the machine keeps ' + d.stake + ' 🪙. Spins left today: ' + d.spinsLeftToday;
+      btn.disabled = false;
+      loadGames();
+    };
+    if (reducedMotion()) { settle(); return; }
+    reels.forEach((r) => r.classList.add('spinning'));
+    const iv = setInterval(() => {
+      reels.forEach((r) => { r.textContent = icons[Math.floor(Math.random() * icons.length)]; });
+    }, 90);
+    setTimeout(() => { clearInterval(iv); settle(); }, 1100);
+  } catch (e) {
+    btn.disabled = false;
+    toast(e.message);
+  }
+});
+function renderScratch() {
+  const el = $('#scratchBody');
+  if (!el || !gamesState) return;
+  const s = gamesState.scratch;
+  if (!state.me) {
+    el.innerHTML = '<p class="muted">Sign in for a free scratch card every day — three matching symbols win up to 150🪙.</p>';
+    return;
+  }
+  const canScratch = s.freeAvailable || s.cardsInStash > 0;
+  el.innerHTML =
+    '<div class="scratch-card" id="scratchFace"><span>🎫</span><span>🎫</span><span>🎫</span></div>' +
+    '<p class="muted">' + (s.freeAvailable
+      ? 'Your <b>free daily card</b> is ready!'
+      : s.cardsInStash > 0
+        ? 'Free card used · <b>' + s.cardsInStash + '</b> Moon Scratch Card(s) in your stash.'
+        : 'Free card used and stash empty — extra cards are 10🪙 in the 🛒 Pack Shop.') +
+    ' Scratched ' + s.usedToday + '/' + s.dailyCap + ' today.</p>' +
+    '<button class="btn primary small" id="scratchBtn"' + (canScratch ? '' : ' disabled') + '>Scratch it 🎫</button>' +
+    '<p class="muted" id="scratchResult"></p>';
+  const btn = $('#scratchBtn');
+  if (btn) btn.onclick = async () => {
+    btn.disabled = true;
+    try {
+      const d = await api('/api/games/scratch', { method: 'POST' });
+      const face = $('#scratchFace');
+      if (face) {
+        face.classList.add('revealed');
+        face.innerHTML = d.symbols.map((x) => '<span>' + x + '</span>').join('');
+      }
+      setCoins(d.coins);
+      badgeToasts(d.newBadges);
+      const res = $('#scratchResult');
+      if (res) res.textContent = d.amount > 0
+        ? '🎉 Three of a kind — +' + d.amount + ' 🪙!'
+        : 'No match — the moon keeps her coins. Tomorrow deals a fresh free card.';
+      gamesState = d.games;
+      setTimeout(renderGames, reducedMotion() ? 400 : 2600);
+    } catch (e) {
+      btn.disabled = false;
+      toast(e.message);
+    }
+  };
+}
+function renderRaceField() {
+  const el = $('#raceBody');
+  if (!el || !gamesState) return;
+  const r = gamesState.race;
+  const rows = r.field.map((x) =>
+    '<label class="race-racer"><input type="radio" name="raceBet" value="' + esc(x.id) + '"' +
+    (state.me && x.ownerId === state.me.id ? ' checked' : '') + '> ' +
+    '<span class="race-pet">' + x.emoji + ' <b>' + esc(x.petName) + '</b></span>' +
+    '<span class="muted tiny">' + esc(x.ownerName) +
+    (x.level ? ' · Lv ' + x.level + ' ' + esc(x.rarity) : ' · wild') +
+    ' · ' + Math.round(x.winChance * 100) + '% · pays ' + x.multiplier + '×</span></label>').join('');
+  el.innerHTML = rows +
+    (state.me
+      ? '<div class="composer-row"><input type="number" id="raceStake" value="10" min="0" max="' +
+        r.maxStake + '" step="5" aria-label="Race bet (0 = just race)">' +
+        '<button class="btn primary small" id="raceBtn"' + (r.cooldownMs > 0 ? ' disabled' : '') + '>🏁 Run the race</button></div>' +
+        '<p class="muted tiny">Bet 0 to just enter your companion. ' +
+        (r.cooldownMs > 0 ? 'Track reopens in ~' + Math.ceil(r.cooldownMs / 60000) + ' min. ' : '') +
+        'Staked races today: ' + r.myBetsToday + '/' + r.dailyBets + ' · wagered ' +
+        r.myWageredToday + '/' + r.dailyWager + '🪙</p>'
+      : '<p class="muted">Sign in to enter your companion and bet.</p>');
+  const btn = $('#raceBtn');
+  if (btn) btn.onclick = runRaceUi;
+}
+async function runRaceUi() {
+  const btn = $('#raceBtn');
+  const picked = document.querySelector('input[name="raceBet"]:checked');
+  const stake = parseInt($('#raceStake').value, 10) || 0;
+  btn.disabled = true;
+  try {
+    const d = await api('/api/games/race/run', {
+      method: 'POST', body: { stake, betOnId: picked ? picked.value : null },
+    });
+    gamesState = d.games;
+    renderGames();
+    animateRace(d);
+    setCoins(d.coins);
+    badgeToasts(d.newBadges);
+  } catch (e) {
+    btn.disabled = false;
+    toast(e.message);
+  }
+}
+function animateRace(d) {
+  const track = $('#raceTrack');
+  const result = $('#raceResult');
+  if (!track) return;
+  const maxScore = Math.max(...d.results.map((x) => x.score));
+  track.innerHTML = d.results.map((x) =>
+    '<div class="race-lane"><span class="race-lane-name">' + x.emoji + ' ' + esc(x.petName) + '</span>' +
+    '<div class="race-lane-track"><span class="race-runner" data-place="' + x.place + '">🏃</span></div>' +
+    '<span class="race-place">' + (x.place === 1 ? '🏆' : '#' + x.place) + '</span></div>').join('');
+  const finish = () => {
+    track.querySelectorAll('.race-runner').forEach((el) => {
+      const r = d.results.find((x) => x.place === +el.dataset.place);
+      el.style.left = 'calc(' + Math.round((r.score / maxScore) * 92) + '% )';
+    });
+    const winner = d.results[0];
+    if (result) {
+      result.textContent = '🏆 ' + winner.emoji + ' ' + winner.petName + ' (' + winner.ownerName + ') takes the race!' +
+        (d.stake > 0
+          ? (d.betWon ? ' Your bet pays +' + d.payout + ' 🪙!' : ' Your ' + d.stake + '🪙 bet stays with the track.')
+          : '');
+    }
+  };
+  if (reducedMotion()) { finish(); return; }
+  requestAnimationFrame(() => setTimeout(finish, 60));
+}
+function renderBoss() {
+  const el = $('#bossBody');
+  if (!el || !gamesState) return;
+  const b = gamesState.boss;
+  const pct = Math.max(0, Math.round((b.hp / b.maxHp) * 100));
+  const top = b.topDamage.length
+    ? '<div class="boss-top">' + b.topDamage.map((r, i) =>
+        '<div class="lb-row"><span>' + (i + 1) + '. ' + authorHtml(r.user) + '</span><b>' + r.damage + ' dmg</b></div>').join('') + '</div>'
+    : '<p class="muted">No hits landed yet — be the first wolf to bite. 🐺</p>';
+  el.innerHTML =
+    '<p class="games-big">' + b.icon + ' <b>' + esc(b.name) + '</b></p>' +
+    '<p class="muted">' + esc(b.flavor) + '</p>' +
+    (b.defeated
+      ? '<p>🏆 <b>SLAIN!</b> The pack split ' + b.rewardPool + '🪙 by damage dealt. A new boss stalks the forest Monday.</p>'
+      : '<div class="boss-hpbar"><div class="boss-hpfill" style="width:' + pct + '%"></div></div>' +
+        '<p class="muted"><b>' + b.hp + ' / ' + b.maxHp + ' HP</b> · slay it before Monday to split ' +
+        b.rewardPool + '🪙 by damage · damage cap ' + b.dailyDamageCap + '/wolf/day</p>') +
+    '<p class="muted tiny">Damage: post ' + b.damageTable.post + ' · comment ' + b.damageTable.comment +
+    ' · chat ' + b.damageTable.chat + ' · duel ' + b.damageTable.duel +
+    ' · quest claim ' + b.damageTable.questClaim +
+    (state.me ? ' · your damage: <b>' + b.myDamage + '</b> (' + b.myDamageToday + ' today)' : '') + '</p>' + top;
+}
+function renderTreasureCard() {
+  const el = $('#treasureBody');
+  if (!el || !gamesState) return;
+  const t = gamesState.treasure;
+  el.innerHTML = t.claimed
+    ? '<p>🧰 Today\'s chest (' + t.prize + '🪙) was claimed by ' +
+      (t.claimedBy ? authorHtml(t.claimedBy) : 'a swift wolf') +
+      '. A fresh chest hides tomorrow — watch The Lobby for the hint.</p>'
+    : '<p>🧰 A chest worth <b>' + t.prize + '🪙</b> is hidden <b>' + esc(t.hint) +
+      '</b> today. First wolf to spot and click it claims the coins!</p>' +
+      (state.me ? '' : '<p class="muted">Sign in to hunt.</p>');
+}
+/* The chest itself: a subtle button placed in the spot the server
+ * chose (a channel feed or a den view). Clicking asks the server —
+ * the prize and the one-winner rule live there, not here. */
+let treasureSpot = null;
+function placeTreasureChest(treasure) {
+  if (treasure) treasureSpot = treasure.spot || null;
+  let chest = $('#treasureChest');
+  if (!treasureSpot || !state.me) {
+    if (chest) chest.remove();
+    return;
+  }
+  if (!chest) {
+    chest = document.createElement('button');
+    chest.id = 'treasureChest';
+    chest.className = 'treasure-chest';
+    chest.type = 'button';
+    chest.textContent = '🧰';
+    chest.title = 'Something glints here…';
+    chest.setAttribute('aria-label', 'A hidden treasure chest');
+    chest.onclick = claimTreasure;
+  }
+  const target = treasureSpot.kind === 'view'
+    ? $('#view-' + treasureSpot.target)
+    : $('#view-feed');
+  if (target && chest.parentElement !== target) target.appendChild(chest);
+  updateTreasureChestVisibility();
+}
+function updateTreasureChestVisibility() {
+  const chest = $('#treasureChest');
+  if (!chest || !treasureSpot) return;
+  if (treasureSpot.kind === 'channel') {
+    const ch = state.channels.find((c) => c.id === state.currentChannel);
+    chest.hidden = !(ch && ch.name === treasureSpot.target);
+  } else {
+    chest.hidden = false;
+  }
+}
+async function claimTreasure() {
+  if (!treasureSpot) return;
+  try {
+    const d = await api('/api/games/treasure/claim', {
+      method: 'POST', body: { spotId: treasureSpot.id },
+    });
+    setCoins(d.coins);
+    badgeToasts(d.newBadges);
+    toast('🧰 TREASURE FOUND! +' + d.prize + ' Howl Coins! 🌕');
+    gamesState = d.games;
+    treasureSpot = null;
+    renderGames();
+  } catch (e) {
+    toast(e.message);
+    loadGames();
+  }
+}
+
+/* ---------------- Auction House (v1.11.0) ---------------- */
+async function loadAuctions() {
+  try {
+    renderAuctions(await api('/api/auctions'));
+  } catch (e) { toast(e.message); }
+}
+function auctionTimeLeft(endsAt) {
+  const ms = endsAt - Date.now();
+  if (ms <= 0) return 'hammer falling…';
+  const h = Math.floor(ms / 36e5), m = Math.floor(ms / 6e4) % 60;
+  return h >= 24 ? Math.floor(h / 24) + 'd ' + (h % 24) + 'h left'
+    : h > 0 ? h + 'h ' + m + 'm left' : m + 'm left';
+}
+function renderAuctions(data) {
+  const bal = $('#auctionBalance');
+  if (bal) {
+    bal.innerHTML = state.me
+      ? 'Your stash: <b>' + data.coins + ' 🪙</b> Howl Coins'
+      : '👀 Browsing is free — <b>sign in</b> to bid.';
+    if (state.me && typeof data.coins === 'number') setCoins(data.coins);
+  }
+  const sell = $('#auctionSell');
+  if (sell) {
+    if (!state.me) sell.innerHTML = '';
+    else if (!data.myListable.length) {
+      sell.innerHTML = '<p class="muted">You own no shop unlocks to auction yet — the 🛒 Pack Shop awaits.</p>';
+    } else {
+      sell.innerHTML =
+        '<div class="composer-row auction-sell-row">' +
+        '<select id="auctionItem" aria-label="Item to auction">' +
+        data.myListable.map((i) => '<option value="' + esc(i.id) + '">' + i.icon + ' ' +
+          esc(i.name) + ' (shop ' + i.price + '🪙)</option>').join('') + '</select>' +
+        '<input type="number" id="auctionStart" value="50" min="' + data.minStart + '" max="' +
+        data.maxStart + '" step="5" aria-label="Starting bid">' +
+        '<select id="auctionHours" aria-label="Duration">' +
+        data.durations.map((d) => '<option value="' + d.hours + '"' +
+          (d.hours === 24 ? ' selected' : '') + '>' + esc(d.label) + '</option>').join('') + '</select>' +
+        '<button class="btn primary small" id="auctionListBtn">List it 🔨</button></div>' +
+        '<p class="muted tiny">Listing escrows the item (unequipped) until the hammer falls or you cancel bid-free.</p>';
+      $('#auctionListBtn').onclick = async () => {
+        try {
+          await api('/api/auctions', {
+            method: 'POST',
+            body: {
+              itemId: $('#auctionItem').value,
+              startingBid: parseInt($('#auctionStart').value, 10) || 0,
+              hours: parseInt($('#auctionHours').value, 10) || 24,
+            },
+          });
+          toast('🔨 Listed! May the bidding be ever in your favor.');
+          loadAuctions();
+        } catch (e) { toast(e.message); }
+      };
+    }
+  }
+  const list = $('#auctionList');
+  if (list) {
+    list.innerHTML = data.auctions.length ? '' :
+      '<div class="card"><p class="muted">No live auctions — the hammer rests. List something shiny! 🔨</p></div>';
+    for (const a of data.auctions) {
+      const card = document.createElement('div');
+      card.className = 'card auction-card';
+      card.innerHTML =
+        '<div class="auction-head"><span class="auction-item">' +
+        (a.item ? a.item.icon + ' <b>' + esc(a.item.name) + '</b>' : esc(a.itemId)) + '</span>' +
+        '<span class="muted tiny">⏳ ' + auctionTimeLeft(a.endsAt) + ' · ends ' + esc(fmtLocal(a.endsAt)) + '</span></div>' +
+        (a.item ? '<p class="muted">' + esc(a.item.desc) + '</p>' : '') +
+        '<p class="muted">Seller: ' + (a.seller ? authorHtml(a.seller) : 'a departed wolf') +
+        ' · ' + (a.highBid > 0
+          ? 'high bid <b>' + a.highBid + '🪙</b> by ' + (a.highBidder ? authorHtml(a.highBidder) : '?') +
+            ' (' + a.bids + ' bid' + (a.bids === 1 ? '' : 's') + ')'
+          : 'starting at <b>' + a.startingBid + '🪙</b> · no bids yet') + '</p>';
+      const actions = document.createElement('div');
+      actions.className = 'composer-row';
+      if (state.me && a.mine) {
+        const note = document.createElement('span');
+        note.className = 'muted tiny';
+        note.textContent = a.highBid > 0 ? 'Your auction — bids are in! 🔨' : 'Your auction — no bids yet.';
+        actions.appendChild(note);
+        if (!a.highBid) {
+          const cancel = document.createElement('button');
+          cancel.className = 'btn ghost small';
+          cancel.textContent = 'Cancel listing';
+          cancel.onclick = async () => {
+            try {
+              await api('/api/auctions/' + a.id + '/cancel', { method: 'POST' });
+              toast('Listing cancelled — item back in your stash.');
+              loadAuctions();
+            } catch (e) { toast(e.message); }
+          };
+          actions.appendChild(cancel);
+        }
+      } else if (state.me && a.leading) {
+        actions.innerHTML = '<span class="founder-badge">👑 You hold the high bid</span>';
+      } else if (state.me) {
+        const input = document.createElement('input');
+        input.type = 'number';
+        input.min = a.minNextBid;
+        input.max = data.maxBid;
+        input.step = 5;
+        input.value = a.minNextBid;
+        input.setAttribute('aria-label', 'Your bid');
+        const bid = document.createElement('button');
+        bid.className = 'btn primary small';
+        bid.textContent = 'Bid (min ' + a.minNextBid + '🪙)';
+        bid.onclick = async () => {
+          try {
+            const d = await api('/api/auctions/' + a.id + '/bid', {
+              method: 'POST', body: { amount: parseInt(input.value, 10) || 0 },
+            });
+            setCoins(d.coins);
+            toast('🔨 Bid escrowed — you hold the high bid!');
+            loadAuctions();
+          } catch (e) { toast(e.message); }
+        };
+        actions.append(input, bid);
+      } else {
+        actions.innerHTML = '<span class="muted tiny">Sign in to bid.</span>';
+      }
+      card.appendChild(actions);
+      list.appendChild(card);
+    }
+  }
+  const recent = $('#auctionRecent');
+  if (recent) {
+    recent.innerHTML = data.recent.length
+      ? data.recent.map((a) =>
+          '<div class="lb-row"><span>' + (a.item ? a.item.icon + ' ' + esc(a.item.name) : esc(a.itemId)) +
+          '</span><b>' + (a.status === 'cancelled' ? 'cancelled'
+            : a.highBid > 0 ? a.highBid + '🪙' : 'no bids') + '</b></div>').join('')
+      : '<p class="muted">Nothing settled yet.</p>';
+  }
+}
 
 /* ---------------- LFG ---------------- */
 async function loadLfg() {
@@ -3493,7 +3937,9 @@ async function loadGuardian() {
     for (const [id, key] of [['#amDailyTriviaBot', 'dailyTriviaBot'], ['#amHowlBot', 'howlBot'],
       ['#amSpotlightBot', 'spotlightBot'], ['#amRecapBot', 'recapBot'],
       ['#amAnniversaryBot', 'anniversaryBot'], ['#amClipWeekBot', 'clipWeekBot'],
-      ['#amBloodMoonBot', 'bloodMoonBot']]) {
+      ['#amBloodMoonBot', 'bloodMoonBot'], ['#amLotteryBot', 'lotteryBot'],
+      ['#amBossBot', 'bossBot'], ['#amTreasureBot', 'treasureBot'],
+      ['#amAuctionBot', 'auctionBot']]) {
       const el = $(id); if (el) el.checked = s[key] !== false;
     }
     const act = $('#botActivity');
@@ -3532,6 +3978,10 @@ $('#guardianSave').addEventListener('click', async () => {
         anniversaryBot: $('#amAnniversaryBot') ? $('#amAnniversaryBot').checked : true,
         clipWeekBot: $('#amClipWeekBot') ? $('#amClipWeekBot').checked : true,
         bloodMoonBot: $('#amBloodMoonBot') ? $('#amBloodMoonBot').checked : true,
+        lotteryBot: $('#amLotteryBot') ? $('#amLotteryBot').checked : true,
+        bossBot: $('#amBossBot') ? $('#amBossBot').checked : true,
+        treasureBot: $('#amTreasureBot') ? $('#amTreasureBot').checked : true,
+        auctionBot: $('#amAuctionBot') ? $('#amAuctionBot').checked : true,
       },
     });
     toast('Pack Guardian settings saved 🛡️');
@@ -4089,6 +4539,7 @@ async function shopUse(item) {
   }
   try {
     const d = await api('/api/shop/use', { method: 'POST', body });
+    if (typeof d.coins === 'number') setCoins(d.coins);
     badgeToasts(d.newBadges);
     toast(d.message);
     renderShop(d.shop);

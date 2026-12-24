@@ -2102,3 +2102,71 @@ body[data-ambience="off"] .tod-tint { background: none; }
   .trail-paw, .trail-dot { display: none; }
   .tod-tint { transition: none; }
 }
+
+/* ============================================================
+   v1.11.0 GAMES & ECONOMY — lottery, slots, scratch, racing,
+   boss battle, treasure hunt, auction house
+   ============================================================ */
+.games-big { font-size: 1.15rem; }
+.slot-reels {
+  display: flex; gap: 10px; justify-content: center; margin: 14px 0;
+}
+.slot-reels span {
+  width: 72px; height: 72px; display: flex; align-items: center; justify-content: center;
+  font-size: 2.4rem; border-radius: var(--radius);
+  background: rgba(0,0,0,.45); border: 1px solid var(--line);
+  box-shadow: inset 0 0 18px rgba(225,6,44,.25);
+}
+.slot-reels span.spinning { animation: slot-blur .12s linear infinite alternate; }
+@keyframes slot-blur { from { filter: blur(0); } to { filter: blur(2px); transform: translateY(2px); } }
+.scratch-card {
+  display: flex; gap: 10px; justify-content: center; margin: 14px 0;
+  padding: 16px; border-radius: var(--radius);
+  background: linear-gradient(135deg, rgba(212,160,23,.25), rgba(225,6,44,.18));
+  border: 1px dashed rgba(212,160,23,.6);
+}
+.scratch-card span { font-size: 2.2rem; }
+.scratch-card.revealed { animation: scratch-pop .45s ease-out; border-style: solid; }
+@keyframes scratch-pop { 0% { transform: scale(.94); } 60% { transform: scale(1.04); } 100% { transform: scale(1); } }
+.race-racer {
+  display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap;
+  padding: 7px 10px; margin: 5px 0; border-radius: var(--radius);
+  background: rgba(0,0,0,.3); border: 1px solid var(--line-soft); cursor: pointer;
+}
+.race-lane { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
+.race-lane-name { width: 150px; flex: none; font-size: .9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.race-lane-track {
+  position: relative; flex: 1; height: 26px; border-radius: 13px;
+  background: linear-gradient(90deg, rgba(225,6,44,.12), rgba(212,160,23,.18));
+  border: 1px solid var(--line-soft); overflow: hidden;
+}
+.race-runner {
+  position: absolute; left: 0; top: 50%; transform: translateY(-50%);
+  transition: left 2.2s cubic-bezier(.2,.7,.3,1); font-size: 1rem;
+}
+.race-place { width: 34px; flex: none; text-align: right; }
+.boss-hpbar {
+  height: 20px; border-radius: 10px; overflow: hidden; margin: 10px 0 6px;
+  background: rgba(0,0,0,.55); border: 1px solid var(--line);
+}
+.boss-hpfill {
+  height: 100%; transition: width .6s ease-out;
+  background: linear-gradient(90deg, #8f0420, #e1062c, #ff5a3c);
+  box-shadow: 0 0 14px rgba(225,6,44,.7);
+}
+.treasure-chest {
+  display: block; margin: 10px 6px 14px auto; padding: 2px 6px;
+  background: none; border: none; cursor: pointer; font-size: 1.05rem;
+  opacity: .55; filter: drop-shadow(0 0 4px rgba(212,160,23,.5));
+  animation: chest-glint 2.6s ease-in-out infinite;
+}
+.treasure-chest:hover, .treasure-chest:focus-visible { opacity: 1; }
+@keyframes chest-glint { 0%,100% { opacity: .4; } 50% { opacity: .85; } }
+.auction-head { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.auction-item { font-size: 1.1rem; }
+.auction-sell-row select, .auction-sell-row input { max-width: 100%; }
+
+@media (prefers-reduced-motion: reduce) {
+  .slot-reels span.spinning, .scratch-card.revealed, .treasure-chest { animation: none; }
+  .race-runner, .boss-hpfill { transition: none; }
+}

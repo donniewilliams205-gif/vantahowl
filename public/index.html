@@ -16,13 +16,13 @@
 <meta name="twitter:image" content="https://vantahowl.onrender.com/wolf-banner.jpg">
 <meta name="twitter:title" content="Vantahowl — Where the Pack Lives">
 <meta name="twitter:description" content="The community home of Bludhound420 and the pack — channels, clips, live chat, a voice & video lounge, quests and Game Night Saturdays 8 PM CT. 🐺🌕">
-<link rel="icon" type="image/webp" href="/wolf.webp?v=forest34">
+<link rel="icon" type="image/webp" href="/wolf.webp?v=forest35">
 <link rel="manifest" href="/manifest.json">
 <link rel="apple-touch-icon" href="/wolf-icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Metal+Mania&family=Cinzel:wght@700;900&family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/style.css?v=forest34">
+<link rel="stylesheet" href="/style.css?v=forest35">
 </head>
 <body>
 <a class="skip-link" href="#mainContent">Skip to content</a>
@@ -165,7 +165,7 @@
 
 <header class="topbar">
   <div class="brand">
-    <img class="brand-wolf" src="/wolf.webp?v=forest34" alt="Vantahowl wolf">
+    <img class="brand-wolf" src="/wolf.webp?v=forest35" alt="Vantahowl wolf">
     <span class="brand-name" id="brandName">VANTAHOWL</span>
   </div>
   <div class="top-actions">
@@ -207,7 +207,7 @@
     <span class="leaf l7"></span>
   </div>
   <div class="hero-inner">
-    <div class="hero-wolf"><img src="/wolf.webp?v=forest34" alt="The Vantahowl wolf — Bludhound420's hellhound howling at the blood moon"></div>
+    <div class="hero-wolf"><img src="/wolf.webp?v=forest35" alt="The Vantahowl wolf — Bludhound420's hellhound howling at the blood moon"></div>
     <h1 id="heroTitle">VANTAHOWL</h1>
     <p class="tagline">ONE PACK. ONE HOWL.</p>
     <p class="announcement" id="announcement"></p>
@@ -239,6 +239,7 @@
       <button data-nav="watchparty">🎬 Watch Party</button>
       <button data-nav="battles">⚔️ Clip Battles</button>
       <button data-nav="arcade">🕹️ Arcade</button>
+      <button data-nav="auction">🔨 Auction House</button>
       <button data-nav="lfg">🎯 Squad Up</button>
       <button data-nav="lounge">🎤 Voice &amp; Video</button>
       <button data-nav="ideas">💡 Idea Box</button>
@@ -529,6 +530,55 @@
         </div>
         <p class="muted" id="flipResult"></p>
       </div>
+      <div class="card" id="lotteryCard">
+        <h3>🎟️ Weekly Pack Lottery</h3>
+        <div id="lotteryBody"><p class="muted">Loading the pot…</p></div>
+      </div>
+      <div class="card" id="slotsCard">
+        <h3>🎰 Howl Slots</h3>
+        <p class="muted">Three reels, honest odds: any pair returns your stake, triples pay the table, three 👑 is the jackpot. Stake 5–25🪙 · 20 spins a day.</p>
+        <div class="slot-reels" id="slotReels" aria-live="polite"><span>🐺</span><span>🌙</span><span>👑</span></div>
+        <div class="composer-row">
+          <input type="number" id="slotStake" value="10" min="5" max="25" step="5" aria-label="Slots stake">
+          <button class="btn primary small" id="slotBtn">Pull the lever 🎰</button>
+        </div>
+        <p class="muted" id="slotResult"></p>
+        <div id="slotPaytable"></div>
+      </div>
+      <div class="card" id="scratchCard">
+        <h3>🎫 Daily Scratch Card</h3>
+        <div id="scratchBody"><p class="muted">Loading your card…</p></div>
+      </div>
+      <div class="card" id="raceCard">
+        <h3>🏁 Pet Racing</h3>
+        <p class="muted">Companions race the pack and the wild forest. Level and rarity make favorites, never certainties — bet 5–25🪙 at the shown odds, or just enter your companion for glory and XP.</p>
+        <div id="raceBody"><p class="muted">Loading the field…</p></div>
+        <div id="raceTrack"></div>
+        <p class="muted" id="raceResult"></p>
+      </div>
+      <div class="card" id="bossCard">
+        <h3>🐉 Weekly Boss Battle</h3>
+        <div id="bossBody"><p class="muted">Scouting the forest…</p></div>
+      </div>
+      <div class="card" id="treasureCard">
+        <h3>🧰 Daily Treasure Hunt</h3>
+        <div id="treasureBody"><p class="muted">Reading the bot's hint…</p></div>
+      </div>
+    </div>
+
+    <!-- AUCTION HOUSE -->
+    <div class="view" id="view-auction" hidden>
+      <div class="card">
+        <h3>🔨 The Auction House</h3>
+        <p class="muted">List your owned shop unlocks — glows, frames, banners, auras, the custom title — and let the pack bid. Bids escrow coins, outbid wolves are refunded instantly, the seller pays a 5% house fee, and late bids extend the hammer by 5 minutes.</p>
+        <p class="shop-balance" id="auctionBalance"></p>
+        <div id="auctionSell"></div>
+      </div>
+      <div id="auctionList"></div>
+      <div class="card">
+        <h3>🕰️ Recently hammered</h3>
+        <div id="auctionRecent"><p class="muted">Nothing settled yet.</p></div>
+      </div>
     </div>
 
     <!-- LFG -->
@@ -735,6 +785,10 @@
         <label class="check"><input type="checkbox" id="amAnniversaryBot"> 🎂 Bot howls join anniversaries</label>
         <label class="check"><input type="checkbox" id="amClipWeekBot"> 📸 Bot crowns Clip of the Week every Monday</label>
         <label class="check"><input type="checkbox" id="amBloodMoonBot"> 🩸 Bot announces Blood Moon Nights</label>
+        <label class="check"><input type="checkbox" id="amLotteryBot"> 🎟️ Bot announces the Weekly Pack Lottery draw</label>
+        <label class="check"><input type="checkbox" id="amBossBot"> 🐉 Bot announces Boss Battle spawns, defeats and escapes</label>
+        <label class="check"><input type="checkbox" id="amTreasureBot"> 🧰 Bot drops the Daily Treasure Hunt hint</label>
+        <label class="check"><input type="checkbox" id="amAuctionBot"> 🔨 Bot announces notable auctions (300🪙+)</label>
         <div><button class="btn primary" id="guardianSave">Save Guardian settings</button></div>
         <p class="muted tiny" id="botActivity"></p>
         <p class="muted tiny" id="guardianStats"></p>
@@ -850,6 +904,6 @@
 <div id="toasts"></div>
 
 <script src="/socket.io/socket.io.js"></script>
-<script src="/app.js?v=forest34"></script>
+<script src="/app.js?v=forest35"></script>
 </body>
 </html>
