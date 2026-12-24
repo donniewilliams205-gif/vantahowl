@@ -9,12 +9,12 @@ const state = {
   reactions: [], vibes: [], currentChannel: null, socket: null,
   gnTimer: null, uploadUrl: null,
   emotes: [], live: null, dmUnread: 0, dmPartner: null,
-  party: { state: null, canHost: false },
+  party: { state: null, canHost: false, queue: [], skipVotes: 0, skipNeeded: 3, mySkipVote: false },
   emoteUploadUrl: null, bannerUrl: undefined, avatarUrl: undefined,
   notifUnread: 0, notifications: [], motto: null,
   moon: null, clipOfWeek: null, streak: null, flipCall: 'heads',
   themes: null, themePick: null, treasure: null,
-  countdowns: null, welcomeChain: null, daily: null,
+  countdowns: null, welcomeChain: null, daily: null, weeklyPoll: null,
 };
 
 function esc(s) {
@@ -364,9 +364,11 @@ function authorHtml(a) {
   const title = a.cosmetics && a.cosmetics.title
     ? ' <span class="title-flair">' + esc(a.cosmetics.title) + '</span>' : '';
   const playing = a.nowPlaying ? ' <span class="now-playing">🎮 ' + esc(a.nowPlaying) + '</span>' : '';
+  const clan = a.clan ? ' <span class="clan-badge" style="border-color:' + esc(a.clan.color) +
+    ';color:' + esc(a.clan.color) + '">' + esc(a.clan.emoji) + ' ' + esc(a.clan.name) + '</span>' : '';
   return avatarHtml(a) + ' <span class="author' + cosmeticClass('glow', a.cosmetics && a.cosmetics.glow) +
     '" data-uid="' + esc(a.id) + '" style="color:' + esc(a.accent || '#f2f0ea') + '">' + esc(a.displayName) +
-    '</span>' + nick + title + ' <span class="rank">' + esc(a.rank.icon) + ' ' + esc(a.rank.name) + '</span>' + crown + playing;
+    '</span>' + nick + title + clan + ' <span class="rank">' + esc(a.rank.icon) + ' ' + esc(a.rank.name) + '</span>' + crown + playing;
 }
 
 /* ---------------- night sky: stars, embers & fireflies ---------------- */
@@ -855,6 +857,7 @@ async function boot() {
   state.countdowns = data.countdowns || null;
   state.welcomeChain = data.welcomeChain || null;
   state.daily = data.daily || null;
+  if (data.weeklyPoll) renderWeeklyPoll(data.weeklyPoll); else loadWeeklyPoll();
   renderWelcomeChain();
   renderClipWeekCard();
   renderStreakCard();
@@ -953,10 +956,23 @@ function renderChannelBanner(ch) {
   if (!ch) { banner.hidden = true; return; }
   banner.hidden = false;
   banner.className = 'channel-banner chan-' + chanSlug(ch.name);
+  const anonNote = ch.anonymous
+    ? '<div class="cb-anon">🎭 Anonymous here — your name is never shown on posts or chat. The server keeps authorship for moderation and the Pack Guardian still scans. Text only, 2 confessions/hour.</div>' : '';
   banner.innerHTML = '<span class="cb-emoji">' + esc(ch.emoji) + '</span>' +
     '<div><div class="cb-name">' + esc(ch.name) + '</div>' +
     (ch.topic ? '<div class="cb-topic">' + esc(ch.topic) + '</div>' : '') + '</div>' +
-    (ch.gate ? '<span class="cb-gate">' + esc(ch.gate) + '</span>' : '');
+    (ch.gate ? '<span class="cb-gate">' + esc(ch.gate) + '</span>' : '') + anonNote;
+  const composerText = $('#postText');
+  if (composerText) {
+    composerText.placeholder = ch.anonymous
+      ? 'Confess anonymously… 🎭 (no name shown)'
+      : 'Howl something to the pack…';
+    composerText.maxLength = ch.anonymous ? 1000 : 2000;
+  }
+  const chatInput = $('#chatInput');
+  if (chatInput) chatInput.placeholder = ch.anonymous
+    ? 'Chat anonymously… 🎭'
+    : 'Message the pack… (try /roll 2d6 🎲)';
 }
 
 function selectChannel(id) {
@@ -1272,7 +1288,7 @@ function reactionsHtml(p) {
 }
 
 function postHtml(p, isSpotlight) {
-  const mine = state.me && p.author && state.me.id === p.author.id;
+  const mine = !!(p.mine || (state.me && p.author && state.me.id === p.author.id));
   const staff = state.me && (state.me.role === 'founder' || state.me.role === 'moderator');
   const gifts = (p.gifts || []).length
     ? '<div class="gifts-line">🎁 ' + p.gifts.map((g) => esc(g.emoji) + ' from ' + esc(g.from ? g.from.displayName : 'someone')).join(' · ') + '</div>' : '';
@@ -1280,6 +1296,7 @@ function postHtml(p, isSpotlight) {
     (isSpotlight || p.spotlight ? '<div class="spotlight-tag">👑 FOUNDER SPOTLIGHT</div>' : '') +
     (p.crowned ? '<div class="spotlight-tag">👑 CLIP BATTLE CHAMPION</div>' : '') +
     (p.pinned ? '<div class="spotlight-tag pinned-tag">📌 PINNED</div>' : '') +
+    (p.anonymous ? '<div class="spotlight-tag anon-tag">🎭 ANONYMOUS CONFESSION — no name shown; mods can still moderate</div>' : '') +
     '<div class="post-head"><div>' + authorHtml(p.author) + '</div>' + timeHtml(p.createdAt) + '</div>' +
     (p.text ? '<div class="post-text">' + richText(p.text) + '</div>' : '') +
     (p.image ? '<img class="post-img" src="' + esc(p.image) + '" alt="post image" loading="lazy">' : '') +
@@ -1288,13 +1305,13 @@ function postHtml(p, isSpotlight) {
     '<div class="reactions">' + reactionsHtml(p) + '</div>' +
     '<div class="post-actions">' +
       (isClipPost(p) ? '<button class="btn ghost small clip-vote-btn' + (p.clipVoted ? ' saved' : '') + '" data-act="clipvote" data-post="' + p.id + '">📸 ' + (p.clipVoted ? 'Voted' : 'Vote Clip of the Week') + (p.clipVotes ? ' · ' + p.clipVotes : '') + '</button>' : '') +
-      '<button class="btn ghost small" data-act="gift" data-post="' + p.id + '">🎁 Gift</button>' +
+      (p.anonymous ? '' : '<button class="btn ghost small" data-act="gift" data-post="' + p.id + '">🎁 Gift</button>') +
       '<button class="btn ghost small" data-act="share" data-post="' + p.id + '">🔗 Share</button>' +
       (state.me ? '<button class="btn ghost small bookmark-btn' + (p.bookmarked ? ' saved' : '') + '" data-act="bookmark" data-post="' + p.id + '" aria-label="Save this post">' + (p.bookmarked ? '🔖 Saved' : '🔖 Save') + '</button>' : '') +
       (staff ? '<button class="btn ghost small" data-act="pin" data-post="' + p.id + '" aria-label="Pin or unpin this post">' + (p.pinned ? '📌 Unpin' : '📌 Pin') + '</button>' : '') +
       (state.me && state.me.role === 'founder' && !p.spotlight ? '<button class="btn ghost small" data-act="spotlight" data-post="' + p.id + '">👑 Spotlight</button>' : '') +
       (mine || staff ? '<button class="btn ghost small" data-act="delete" data-post="' + p.id + '">🗑️ Delete</button>' : '') +
-      (state.me && p.author && !mine ? '<button class="btn ghost small" data-act="report" data-post="' + p.id + '">🚩 Report</button>' : '') +
+      (state.me && !mine ? '<button class="btn ghost small" data-act="report" data-post="' + p.id + '">🚩 Report</button>' : '') +
     '</div>' +
     '<div class="gift-picker" id="gifts-' + p.id + '" hidden>' +
       state.gifts.map((g) => '<button class="gift-btn" data-gift="' + g.emoji + '" data-post="' + p.id + '">' + g.emoji + ' ' + esc(g.name) + ' · ' + g.price + '🪙</button>').join('') +
@@ -1587,6 +1604,7 @@ function connectSocket() {
   });
   initLoungeSocket(socket);
   initPartySocket(socket);
+  initClanSocket(socket);
 }
 $('#chatForm').addEventListener('submit', (ev) => {
   ev.preventDefault();
@@ -1675,6 +1693,9 @@ $$('.side-nav button').forEach((b) => b.addEventListener('click', () => {
   if (b.dataset.nav === 'watchparty') openParty();
   if (b.dataset.nav === 'battles') loadBattles();
   if (b.dataset.nav === 'ideas') loadIdeas();
+  if (b.dataset.nav === 'kudoswall') loadKudosWall();
+  if (b.dataset.nav === 'clans') loadClans();
+  if (b.dataset.nav === 'founderden') loadFounderDen();
 }));
 
 /* ---------------- pack view ---------------- */
@@ -2470,7 +2491,52 @@ function wpLocalPosition() {
   if (!s) return 0;
   return wp.localTime + (s.playing ? (Date.now() - wp.localStamp) / 1000 : 0);
 }
+function renderWatchQueue() {
+  const box = $('#wpQueue');
+  if (!box) return;
+  const q = state.party.queue || [];
+  box.innerHTML = q.length ? q.map((item, i) =>
+    '<div class="lb-row wp-queue-row"><span>' + (i === 0 ? '▶️ ' : '') +
+    '<b>' + esc(item.title) + '</b> <span class="muted tiny">queued by ' +
+    esc(item.addedBy ? item.addedBy.displayName : '?') + '</span></span>' +
+    '<span><button class="btn ' + (item.myVote ? 'gold' : 'ghost') + ' small" data-wpq-vote="' + esc(item.id) + '">▲ ' + item.votes + '</button> ' +
+    ((item.mine || state.party.canHost)
+      ? '<button class="btn ghost small" data-wpq-del="' + esc(item.id) + '">✕</button>' : '') +
+    '</span></div>').join('')
+    : '<p class="muted">Queue is empty — drop the first pick. 🍿</p>';
+  box.querySelectorAll('[data-wpq-vote]').forEach((b) => b.onclick = async () => {
+    try { applyPartyPayload(await api('/api/party/queue/' + b.dataset.wpqVote + '/vote', { method: 'POST' })); }
+    catch (e) { toast(e.message); }
+  });
+  box.querySelectorAll('[data-wpq-del]').forEach((b) => b.onclick = async () => {
+    try { applyPartyPayload(await api('/api/party/queue/' + b.dataset.wpqDel, { method: 'DELETE' })); }
+    catch (e) { toast(e.message); }
+  });
+  const skipBtn = $('#wpSkip');
+  if (skipBtn) {
+    skipBtn.textContent = (state.party.mySkipVote ? '✓ ' : '⏭ ') +
+      'Vote to skip (' + state.party.skipVotes + '/' + state.party.skipNeeded + ')';
+    skipBtn.disabled = !state.party.state;
+  }
+  const nextBtn = $('#wpNext');
+  if (nextBtn) nextBtn.hidden = !(state.party.canHost && state.party.state);
+  const note = $('#wpSkipNote');
+  if (note) note.textContent = state.party.state
+    ? state.party.skipNeeded + ' skip votes roll the queue — or the host hits Next.'
+    : 'Queue a video to start the party.';
+}
+function applyPartyPayload(d) {
+  if (!d) return;
+  if (d.state !== undefined) state.party.state = d.state;
+  if (typeof d.canHost === 'boolean') state.party.canHost = d.canHost;
+  if (Array.isArray(d.queue)) state.party.queue = d.queue;
+  if (typeof d.skipVotes === 'number') state.party.skipVotes = d.skipVotes;
+  if (typeof d.skipNeeded === 'number') state.party.skipNeeded = d.skipNeeded;
+  if (typeof d.mySkipVote === 'boolean') state.party.mySkipVote = d.mySkipVote;
+  wpApplyState();
+}
 function wpApplyState() {
+  renderWatchQueue();
   const s = state.party.state;
   const wrap = $('#wpPlayerWrap');
   if (!s) {
@@ -2504,20 +2570,14 @@ function wpApplyState() {
 function openParty() {
   if (!state.me) { toast('Sign in to join the Watch Party.'); return; }
   if (state.socket) state.socket.emit('party:join');
-  api('/api/party').then((d) => {
-    state.party.state = d.state;
-    state.party.canHost = d.canHost;
-    wpApplyState();
-  }).catch(() => {});
+  api('/api/party').then(applyPartyPayload).catch(() => {});
 }
 function initPartySocket(socket) {
   socket.on('party:state', (data) => {
-    if (data.state !== undefined) state.party.state = data.state;
-    if (typeof data.canHost === 'boolean') state.party.canHost = data.canHost;
     if (Array.isArray(data.chat)) {
       $('#wpChat').innerHTML = data.chat.map((m) => '<div class="chat-msg">' + authorHtml(m.author) + '<br>' + richText(m.text) + '</div>').join('');
     }
-    wpApplyState();
+    applyPartyPayload(data);
   });
   socket.on('party:chat', (data) => {
     const box = $('#wpChat');
@@ -2532,6 +2592,10 @@ window.addEventListener('message', (e) => {
   if (!data) return;
   if (data.event === 'infoDelivery' && data.info) {
     if (typeof data.info.currentTime === 'number') { wp.localTime = data.info.currentTime; wp.localStamp = Date.now(); }
+    if (data.info.playerState === 0 && state.party.canHost && state.party.state) {
+      /* Video ended on the host's player — roll the queue for everyone. */
+      state.socket && state.socket.emit('party:ended');
+    }
     if (typeof data.info.playerState === 'number' && state.party.canHost && state.party.state) {
       // Host drove the player directly — relay it so the pack follows.
       if (data.info.playerState === 1 && !state.party.state.playing) {
@@ -2549,6 +2613,31 @@ $('#wpSet').addEventListener('click', () => {
   $('#wpUrl').value = ''; $('#wpTitle').value = '';
   toast('Setting the party video… if a host already picked one, theirs stays. 🎬');
 });
+$('#wpQueueAdd').addEventListener('click', async () => {
+  if (!state.me) return toast('Sign in first.');
+  try {
+    const d = await api('/api/party/queue', {
+      method: 'POST',
+      body: { youtube: $('#wpQueueUrl').value, title: $('#wpQueueTitle').value },
+    });
+    $('#wpQueueUrl').value = ''; $('#wpQueueTitle').value = '';
+    applyPartyPayload(d);
+    badgeToasts(d.newBadges);
+    toast(d.started ? '🎬 Your pick is on the party screen!' : '🍿 Queued — votes decide what plays next.');
+  } catch (e) { toast(e.message); }
+});
+$('#wpSkip').addEventListener('click', async () => {
+  if (!state.me) return toast('Sign in first.');
+  try {
+    const d = await api('/api/party/skip', { method: 'POST' });
+    applyPartyPayload(d);
+    if (d.skipped) toast('⏭ Skip carried — next video!');
+  } catch (e) { toast(e.message); }
+});
+$('#wpNext').addEventListener('click', async () => {
+  try { applyPartyPayload(await api('/api/party/next', { method: 'POST' })); }
+  catch (e) { toast(e.message); }
+});
 $('#wpPlay').addEventListener('click', () => state.socket && state.socket.emit('party:control', { action: 'play', position: Math.round(wpLocalPosition()) }));
 $('#wpPause').addEventListener('click', () => state.socket && state.socket.emit('party:control', { action: 'pause', position: Math.round(wpLocalPosition()) }));
 $('#wpBack').addEventListener('click', () => state.socket && state.socket.emit('party:control', { action: 'seek', position: Math.max(0, Math.round(wpLocalPosition()) - 10) }));
@@ -2560,6 +2649,273 @@ $('#wpChatForm').addEventListener('submit', (ev) => {
   state.socket.emit('party:chat', { text: input.value });
   input.value = '';
 });
+
+/* ---------------- Community (v1.13.0) ----------------
+ * Weekly Pack Poll card, Kudos Wall, Clan Houses, Founder's Den.
+ * Watch Party queue wiring lives with the party code above. */
+function renderWeeklyPoll(poll) {
+  const body = $('#weeklyPollBody');
+  if (!body) return;
+  if (!poll) { body.innerHTML = '<p class="muted tiny">No poll this week.</p>'; return; }
+  state.weeklyPoll = poll;
+  body.innerHTML =
+    '<p class="wpoll-q">' + esc(poll.question) + '</p>' +
+    poll.options.map((o) =>
+      '<button class="btn ghost poll-opt-btn" data-wpoll="' + esc(o.id) + '"' +
+      (poll.myVote ? ' disabled' : '') + '>' +
+      (poll.myVote === o.id ? '✓ ' : '') + esc(o.text) + ' — ' + o.pct + '% (' + o.count + ')</button>' +
+      '<div class="poll-bar"><div class="poll-fill" style="width:' + o.pct + '%"></div></div>').join('') +
+    '<p class="muted tiny">' + poll.totalVotes + ' votes · ' +
+    (poll.myVote ? 'your vote is locked in 🐺' : 'vote once for +' + poll.reward + '🪙') +
+    '<br>Closes ' + fmtLocal(poll.closesAt) + ' (Sunday night)</p>';
+  body.querySelectorAll('[data-wpoll]').forEach((b) => b.onclick = async () => {
+    if (!state.me) return toast('Sign in to vote in the Weekly Pack Poll.');
+    try {
+      const d = await api('/api/weekly-poll/vote', { method: 'POST', body: { optionId: b.dataset.wpoll } });
+      renderWeeklyPoll(d.poll);
+      if (d.paid) { setCoins(d.coins); toast('📊 Vote counted: +' + d.paid + '🪙'); }
+      badgeToasts(d.newBadges);
+    } catch (e) {
+      toast(e.message);
+      try { renderWeeklyPoll((await api('/api/weekly-poll')).poll); } catch (err) { /* keep card */ }
+    }
+  });
+}
+async function loadWeeklyPoll() {
+  try { renderWeeklyPoll((await api('/api/weekly-poll')).poll); } catch (e) { /* card stays */ }
+}
+
+/* Kudos Wall */
+async function loadKudosWall() {
+  const list = $('#kudosWallList');
+  try {
+    const [data, members] = await Promise.all([
+      api('/api/kudos-wall'),
+      state.me ? api('/api/members') : Promise.resolve({ members: [] }),
+    ]);
+    const note = $('#kudosLeftNote');
+    if (note) {
+      note.textContent = state.me
+        ? '🌟 You have ' + data.kudosLeft + ' of ' + data.weeklyLimit + ' kudos left this week.'
+        : 'Sign in to pin a shoutout.';
+    }
+    const sel = $('#shoutTarget');
+    if (sel && state.me) {
+      sel.innerHTML = members.members
+        .filter((m) => m.id !== state.me.id)
+        .map((m) => '<option value="' + esc(m.id) + '">' + esc(m.displayName) + ' (@' + esc(m.username) + ')</option>').join('');
+    }
+    list.innerHTML = data.wall.length ? data.wall.map((sh) =>
+      '<article class="card post shout-card"><div class="post-head"><div>' +
+      authorHtml(sh.from) + ' <span class="muted">🌟 shouted out</span> ' + authorHtml(sh.to) +
+      '</div>' + timeHtml(sh.createdAt) + '</div>' +
+      '<div class="post-text">' + richText(sh.text) + '</div>' +
+      ((sh.mine || (state.me && (state.me.role === 'founder' || state.me.role === 'moderator')))
+        ? '<div class="post-actions"><button class="btn ghost small" data-shout-del="' + esc(sh.id) + '">🗑️ Remove</button></div>' : '') +
+      '</article>').join('')
+      : '<div class="card"><p class="muted">The wall is bare — pin the first shoutout, pack. 🌟</p></div>';
+    list.querySelectorAll('[data-shout-del]').forEach((b) => b.onclick = async () => {
+      try { await api('/api/kudos-wall/' + b.dataset.shoutDel, { method: 'DELETE' }); loadKudosWall(); }
+      catch (e) { toast(e.message); }
+    });
+  } catch (e) { toast(e.message); }
+}
+$('#shoutBtn').addEventListener('click', async () => {
+  if (!state.me) return toast('Sign in to pin a shoutout.');
+  const toUserId = $('#shoutTarget').value;
+  const text = $('#shoutText').value.trim();
+  if (!toUserId) return toast('Pick a packmate first.');
+  if (!text) return toast('Write the shoutout first.');
+  try {
+    const d = await api('/api/kudos-wall', { method: 'POST', body: { toUserId, text } });
+    $('#shoutText').value = '';
+    if (state.me) state.me.kudosLeft = d.kudosLeft;
+    badgeToasts(d.newBadges);
+    toast('🌟 Shoutout pinned to the Kudos Wall!');
+    loadKudosWall();
+  } catch (e) { toast(e.message); }
+});
+
+/* Clan Houses */
+let clanData = null;
+function clanCardHtml(c) {
+  const roster = c.members.map((m) =>
+    '<span class="clan-member">' + authorHtml(m) +
+    (c.owner && m.id === c.owner.id ? ' <span class="founder-badge">👑 House lead</span>' : '') + '</span>').join('');
+  return '<article class="card clan-card" style="border-top:4px solid ' + esc(c.color) + '">' +
+    '<div class="post-head"><div><b class="clan-name" style="color:' + esc(c.color) + '">' +
+    esc(c.emoji) + ' ' + esc(c.name) + '</b> <span class="muted tiny">' +
+    c.memberCount + '/' + c.maxMembers + ' wolves · score ' + c.score + '</span></div></div>' +
+    (c.motto ? '<p class="muted clan-motto">“' + esc(c.motto) + '”</p>' : '') +
+    '<p class="muted tiny">🪙 ' + c.coins + ' coins · 🎯 ' + c.weeklyPoints +
+    ' weekly pts · 📜 ' + c.questClaims + ' quest claims</p>' +
+    '<div class="clan-roster">' + roster + '</div>' +
+    '<div class="post-actions">' +
+    (!c.mine && state.me && !(clanData && clanData.myClanId)
+      ? '<button class="btn primary small" data-clan-join="' + esc(c.id) + '"' + (c.full ? ' disabled' : '') + '>' +
+        (c.full ? 'House full' : 'Join house') + '</button>' : '') +
+    (c.mine ? '<button class="btn ghost small" data-clan-leave="' + esc(c.id) + '">Leave house</button>' : '') +
+    (c.isOwner || (state.me && (state.me.role === 'founder' || state.me.role === 'moderator'))
+      ? '<button class="btn ghost small" data-clan-disband="' + esc(c.id) + '">Disband</button>' : '') +
+    '</div></article>';
+}
+async function loadClans() {
+  try {
+    clanData = await api('/api/clans');
+    const emojiSel = $('#clanEmoji');
+    if (emojiSel && !emojiSel.options.length) {
+      emojiSel.innerHTML = clanData.emojis.map((e) => '<option>' + esc(e) + '</option>').join('');
+      $('#clanColor').innerHTML = clanData.colors.map((c) =>
+        '<option value="' + esc(c) + '" style="color:' + esc(c) + '">● ' + esc(c) + '</option>').join('');
+    }
+    const mine = clanData.clans.find((c) => c.id === clanData.myClanId);
+    $('#clanMine').innerHTML = mine
+      ? '<p class="muted">🏰 You run with <b style="color:' + esc(mine.color) + '">' +
+        esc(mine.emoji) + ' ' + esc(mine.name) + '</b>' +
+        (mine.isOwner ? ' — you lead this house.' : '') + '</p>'
+      : '<p class="muted tiny">' + (state.me ? 'No house yet — found one or join below.' : 'Sign in to found or join a house.') + '</p>';
+    $('#clanCreate').hidden = !state.me || !!mine;
+    $('#clanList').innerHTML = clanData.clans.length
+      ? clanData.clans.map(clanCardHtml).join('')
+      : '<p class="muted">No Clan Houses stand yet — found the first one, wolf. 🏰</p>';
+    const chatCard = $('#clanChatCard');
+    if (mine && state.me) {
+      chatCard.hidden = false;
+      $('#clanChatTitle').textContent = '💬 ' + mine.emoji + ' ' + mine.name + ' — Clan Chat';
+      loadClanChat(mine.id);
+      if (state.socket) state.socket.emit('clan:join', mine.id);
+    } else chatCard.hidden = true;
+    const list = $('#clanList');
+    list.querySelectorAll('[data-clan-join]').forEach((b) => b.onclick = async () => {
+      try {
+        const d = await api('/api/clans/' + b.dataset.clanJoin + '/join', { method: 'POST' });
+        badgeToasts(d.newBadges); toast('🏰 Welcome to the house!'); loadClans();
+      } catch (e) { toast(e.message); }
+    });
+    list.querySelectorAll('[data-clan-leave]').forEach((b) => b.onclick = async () => {
+      try { await api('/api/clans/' + b.dataset.clanLeave + '/leave', { method: 'POST' }); toast('You left the house. 🐺'); loadClans(); }
+      catch (e) { toast(e.message); }
+    });
+    list.querySelectorAll('[data-clan-disband]').forEach((b) => b.onclick = async () => {
+      try { await api('/api/clans/' + b.dataset.clanDisband, { method: 'DELETE' }); toast('House disbanded.'); loadClans(); }
+      catch (e) { toast(e.message); }
+    });
+  } catch (e) { toast(e.message); }
+}
+$('#clanCreateBtn').addEventListener('click', async () => {
+  if (!state.me) return toast('Sign in to found a Clan House.');
+  try {
+    const d = await api('/api/clans', {
+      method: 'POST',
+      body: {
+        name: $('#clanName').value, motto: $('#clanMotto').value,
+        emoji: $('#clanEmoji').value, color: $('#clanColor').value,
+      },
+    });
+    badgeToasts(d.newBadges);
+    toast('🏰 ' + d.clan.name + ' stands! Howl it up.');
+    loadClans();
+  } catch (e) { toast(e.message); }
+});
+function clanMsgHtml(m) {
+  return '<div class="chat-msg">' + authorHtml(m.author) + '<br>' + richText(m.text) + '</div>';
+}
+async function loadClanChat(clanId) {
+  try {
+    const data = await api('/api/clans/' + clanId + '/messages');
+    const box = $('#clanChat');
+    box.innerHTML = data.messages.length
+      ? data.messages.map(clanMsgHtml).join('')
+      : '<p class="muted tiny">Quiet in the house — say the first howl.</p>';
+    box.scrollTop = box.scrollHeight;
+  } catch (e) { /* members only */ }
+}
+$('#clanChatForm').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const input = $('#clanChatInput');
+  const text = input.value.trim();
+  if (!text || !clanData || !clanData.myClanId) return;
+  try {
+    await api('/api/clans/' + clanData.myClanId + '/messages', { method: 'POST', body: { text } });
+    input.value = '';
+    /* Live copy arrives over the socket; reload as a safety net. */
+    if (!state.socket) loadClanChat(clanData.myClanId);
+  } catch (e) { toast(e.message); }
+});
+function initClanSocket(socket) {
+  socket.on('clan:history', (data) => {
+    if (!clanData || data.clanId !== clanData.myClanId) return;
+    const box = $('#clanChat');
+    if (box) {
+      box.innerHTML = data.messages.map(clanMsgHtml).join('');
+      box.scrollTop = box.scrollHeight;
+    }
+  });
+  socket.on('clan:message', (data) => {
+    if (!clanData || data.clanId !== clanData.myClanId) return;
+    const box = $('#clanChat');
+    if (!box || $('#view-clans').hidden) return;
+    box.insertAdjacentHTML('beforeend', clanMsgHtml(data.message));
+    box.scrollTop = box.scrollHeight;
+  });
+}
+
+/* Founder's Den — read-only, auto-pulled. */
+async function loadFounderDen() {
+  const body = $('#founderDenBody');
+  try {
+    const d = await api('/api/founder-den');
+    const f = d.founder;
+    const gn = d.gameNight || {};
+    body.innerHTML =
+      '<div class="card founder-hero">' + (f ? bannerHtml(f) : '') +
+      '<h3>👑 Founder\'s Den</h3>' +
+      (f ? '<div class="profile-head">' + avatarHtml(f, 'avatar-lg') +
+        '<div class="profile-head-text">' + authorHtml(f) +
+        (f.bio ? '<p class="profile-bio">' + esc(f.bio) + '</p>' : '<p class="muted">Founder of Vantahowl. One pack. One howl. 🐺🌕</p>') +
+        '</div></div>' : '<p class="muted">The Founder is out hunting.</p>') +
+      '<p class="' + (d.live && d.live.show ? 'founder-live' : 'muted') + '">' +
+      (d.live && d.live.show
+        ? '🔴 LIVE NOW' + (d.live.title ? ' — ' + esc(d.live.title) : '') +
+          ' · <a href="' + esc(d.live.url) + '" target="_blank" rel="noopener">watch on Kick</a>'
+        : '🌙 Not live right now — Game Night is Saturdays 8 PM CT.') + '</p>' +
+      '<div class="social-links">' + d.socials.map((s) =>
+        '<a class="social-link" href="' + esc(s.url) + '" target="_blank" rel="noopener">' +
+        esc(s.label) + ' · ' + esc(s.handle) + '</a>').join('') + '</div></div>' +
+      '<div class="card"><h3>📅 Stream Schedule</h3>' +
+      '<p>🎮 <b>Next Game Night:</b> ' + (gn.at ? fmtLocal(gn.at) : 'Saturday 8 PM CT') +
+      ' <span class="muted tiny">(shown in your timezone' + (gn.onNow ? ' · happening now!' : '') + ')</span></p>' +
+      d.schedule.map((s) => '<div class="event-row"><div><b>' + esc(s.label) + '</b><br>' +
+        '<span class="muted">' + esc(s.detail) + '</span></div></div>').join('') + '</div>' +
+      '<div class="card"><h3>🐺 Explore the Den</h3><div class="post-actions">' +
+      '<button class="btn ghost small" data-den-nav="watchparty">🎬 Watch Party</button>' +
+      '<button class="btn ghost small" data-den-nav="clans">🏰 Clan Houses</button>' +
+      '<button class="btn ghost small" data-den-nav="kudoswall">🌟 Kudos Wall</button>' +
+      '<button class="btn ghost small" data-den-nav="leaderboard">🏆 Leaderboard</button>' +
+      '<button class="btn ghost small" data-den-nav="arcade">🕹️ Arcade</button>' +
+      '<button class="btn ghost small" data-den-nav="shop">🛒 Pack Shop</button>' +
+      '</div></div>' +
+      '<div class="card"><h3>🎬 Latest Clips &amp; Videos</h3>' +
+      '<p class="muted tiny">Pulled automatically from 🎬 Clips &amp; Videos — post there and you might land here.</p></div>' +
+      '<div id="founderClips"></div>' +
+      '<div class="card"><h3>👑 Latest from the Founder</h3></div>' +
+      '<div id="founderPosts"></div>';
+    const clipsBox = $('#founderClips');
+    clipsBox.innerHTML = d.latestClips.length ? '' :
+      '<div class="card"><p class="muted">No clips yet — the next banger could be yours. 🎬</p></div>';
+    for (const p of d.latestClips) clipsBox.appendChild(postEl(p));
+    const postsBox = $('#founderPosts');
+    postsBox.innerHTML = d.founderPosts.length ? '' :
+      '<div class="card"><p class="muted">Quiet from the Founder lately — catch Game Night Saturday. 🐺</p></div>';
+    for (const p of d.founderPosts) postsBox.appendChild(postEl(p));
+    bindPostEvents(clipsBox);
+    bindPostEvents(postsBox);
+    body.querySelectorAll('[data-den-nav]').forEach((b) => b.onclick = () => {
+      const nav = document.querySelector('[data-nav="' + b.dataset.denNav + '"]');
+      if (nav) nav.click();
+    });
+  } catch (e) { toast(e.message); }
+}
 
 /* ---------------- clip battles ---------------- */
 async function loadBattles() {
@@ -3418,6 +3774,7 @@ async function showProfile(userId) {
       gamertagsHtml(u) +
       (u.nowPlaying ? '<p class="now-playing-big">🎮 Now playing: ' + esc(u.nowPlaying) + '</p>' : '') +
       (u.nickname ? '<p class="muted">🏷️ Pack nickname: <b class="nickname">"' + esc(u.nickname) + '"</b>' + (u.nicknameEquipped ? '' : ' (not equipped)') + '</p>' : '') +
+      (u.clan ? '<p>🏰 Clan House: <b style="color:' + esc(u.clan.color) + '">' + esc(u.clan.emoji) + ' ' + esc(u.clan.name) + '</b></p>' : '') +
       (u.pet ? '<p>🐾 Companion: <span class="pet-aura-wrap' + auraClass(u.pet.aura) + '">' + u.pet.emoji + '</span> <b>' + esc(u.pet.name) + '</b> · Lv ' + u.pet.level + (u.pet.evolution ? ' · ' + u.pet.evolution.flair + ' ' + esc(u.pet.evolution.evolvedName || u.pet.evolution.title) : '') + '</p>' : '') +
       (u.createdAt ? '<p class="member-since">🐺 Pack member since ' + new Date(u.createdAt).toLocaleDateString([], { month: 'long', year: 'numeric' }) + '</p>' : '') +
       '<p>Posts: ' + (s.posts || 0) + ' · Comments: ' + (s.comments || 0) + ' · Chat: ' + (s.chats || 0) + ' · Gifts sent: ' + (s.giftsSent || 0) + '</p>' +
@@ -3956,7 +4313,8 @@ async function loadGuardian() {
       ['#amBossBot', 'bossBot'], ['#amTreasureBot', 'treasureBot'],
       ['#amAuctionBot', 'auctionBot'], ['#amQuoteBot', 'quoteBot'],
       ['#amGamingHistoryBot', 'gamingHistoryBot'], ['#amWeatherBot', 'weatherBot'],
-      ['#amWelcomeQuests', 'welcomeQuests'], ['#amInactiveNudgeBot', 'inactiveNudgeBot']]) {
+      ['#amWelcomeQuests', 'welcomeQuests'], ['#amInactiveNudgeBot', 'inactiveNudgeBot'],
+      ['#amWeeklyPollBot', 'weeklyPollBot']]) {
       const el = $(id); if (el) el.checked = s[key] !== false;
     }
     const act = $('#botActivity');
@@ -3974,7 +4332,8 @@ async function loadGuardian() {
         (data.botStats.historyPosts || 0) + ' gaming-history posts · ' +
         (data.botStats.weatherPosts || 0) + ' weather howls · ' +
         (data.botStats.inactiveNudges || 0) + ' inactive nudges · ' +
-        (data.botStats.welcomeChainsCompleted || 0) + ' welcome chains completed';
+        (data.botStats.welcomeChainsCompleted || 0) + ' welcome chains completed · ' +
+        (data.botStats.pollPosts || 0) + ' weekly polls announced';
     }
   } catch (e) { /* founder only */ }
 }
@@ -4009,6 +4368,7 @@ $('#guardianSave').addEventListener('click', async () => {
         weatherBot: $('#amWeatherBot') ? $('#amWeatherBot').checked : true,
         welcomeQuests: $('#amWelcomeQuests') ? $('#amWelcomeQuests').checked : true,
         inactiveNudgeBot: $('#amInactiveNudgeBot') ? $('#amInactiveNudgeBot').checked : true,
+        weeklyPollBot: $('#amWeeklyPollBot') ? $('#amWeeklyPollBot').checked : true,
       },
     });
     toast('Pack Guardian settings saved 🛡️');

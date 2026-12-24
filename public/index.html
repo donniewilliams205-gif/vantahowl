@@ -16,13 +16,13 @@
 <meta name="twitter:image" content="https://vantahowl.onrender.com/wolf-banner.jpg">
 <meta name="twitter:title" content="Vantahowl — Where the Pack Lives">
 <meta name="twitter:description" content="The community home of Bludhound420 and the pack — channels, clips, live chat, a voice & video lounge, quests and Game Night Saturdays 8 PM CT. 🐺🌕">
-<link rel="icon" type="image/webp" href="/wolf.webp?v=forest36">
+<link rel="icon" type="image/webp" href="/wolf.webp?v=forest37">
 <link rel="manifest" href="/manifest.json">
 <link rel="apple-touch-icon" href="/wolf-icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Metal+Mania&family=Cinzel:wght@700;900&family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/style.css?v=forest36">
+<link rel="stylesheet" href="/style.css?v=forest37">
 </head>
 <body>
 <a class="skip-link" href="#mainContent">Skip to content</a>
@@ -165,7 +165,7 @@
 
 <header class="topbar">
   <div class="brand">
-    <img class="brand-wolf" src="/wolf.webp?v=forest36" alt="Vantahowl wolf">
+    <img class="brand-wolf" src="/wolf.webp?v=forest37" alt="Vantahowl wolf">
     <span class="brand-name" id="brandName">VANTAHOWL</span>
   </div>
   <div class="top-actions">
@@ -207,7 +207,7 @@
     <span class="leaf l7"></span>
   </div>
   <div class="hero-inner">
-    <div class="hero-wolf"><img src="/wolf.webp?v=forest36" alt="The Vantahowl wolf — Bludhound420's hellhound howling at the blood moon"></div>
+    <div class="hero-wolf"><img src="/wolf.webp?v=forest37" alt="The Vantahowl wolf — Bludhound420's hellhound howling at the blood moon"></div>
     <h1 id="heroTitle">VANTAHOWL</h1>
     <p class="tagline">ONE PACK. ONE HOWL.</p>
     <p class="announcement" id="announcement"></p>
@@ -237,6 +237,9 @@
       <button data-nav="messages">✉️ Messages <span class="nav-badge" id="dmBadge" hidden>0</span></button>
       <button data-nav="saved">🔖 Saved</button>
       <button data-nav="watchparty">🎬 Watch Party</button>
+      <button data-nav="kudoswall">🌟 Kudos Wall</button>
+      <button data-nav="clans">🏰 Clan Houses</button>
+      <button data-nav="founderden">👑 Founder's Den</button>
       <button data-nav="battles">⚔️ Clip Battles</button>
       <button data-nav="arcade">🕹️ Arcade</button>
       <button data-nav="auction">🔨 Auction House</button>
@@ -262,6 +265,10 @@
     <div class="side-card" id="clipWeekCard" hidden>
       <div class="gn-side-label">📸 Clip of the Week</div>
       <div id="clipWeekBody" class="muted"></div>
+    </div>
+    <div class="side-card" id="weeklyPollCard">
+      <div class="gn-side-label">📊 Weekly Pack Poll</div>
+      <div id="weeklyPollBody" class="muted">Dealing this week's question…</div>
     </div>
     <div class="side-card">
       <label class="amb-label" for="ambienceSel">🌌 Forest ambience</label>
@@ -635,6 +642,18 @@
           <input type="text" id="wpTitle" maxlength="120" placeholder="Title (optional)">
           <button class="btn primary small" id="wpSet">Set video</button>
         </div>
+        <div class="composer-row">
+          <input type="text" id="wpQueueUrl" placeholder="Queue a YouTube link">
+          <input type="text" id="wpQueueTitle" maxlength="120" placeholder="Title (optional)">
+          <button class="btn primary small" id="wpQueueAdd">🍿 Queue it</button>
+        </div>
+        <div class="composer-row">
+          <button class="btn ghost small" id="wpSkip">⏭ Vote to skip</button>
+          <button class="btn ghost small" id="wpNext" hidden>⏭ Next (host)</button>
+          <span class="muted tiny" id="wpSkipNote"></span>
+        </div>
+        <h4 class="wp-queue-h">🍿 Up next — vote for what plays</h4>
+        <div id="wpQueue"><p class="muted">Queue is empty — drop the first pick.</p></div>
         <div class="composer-row" id="wpControls" hidden>
           <button class="btn ghost small" id="wpPlay">▶ Play</button>
           <button class="btn ghost small" id="wpPause">⏸ Pause</button>
@@ -746,6 +765,60 @@
       </div>
     </div>
 
+
+    <!-- KUDOS WALL -->
+    <div class="view" id="view-kudoswall" hidden>
+      <div class="card">
+        <h3>🌟 Kudos Wall</h3>
+        <p class="muted">Kudos with words. Pin a shoutout for a packmate — it spends one of your 3 weekly kudos, they get a bell, and the whole pack sees the love.</p>
+        <p class="muted tiny" id="kudosLeftNote"></p>
+        <div class="composer-row">
+          <select id="shoutTarget" aria-label="Packmate to shout out"></select>
+          <input type="text" id="shoutText" maxlength="240" placeholder="What did they do? Shout it out…">
+          <button class="btn primary small" id="shoutBtn">🌟 Pin shoutout</button>
+        </div>
+      </div>
+      <div id="kudosWallList"></div>
+    </div>
+
+    <!-- CLAN HOUSES -->
+    <div class="view" id="view-clans" hidden>
+      <div class="card">
+        <h3>🏰 Clan Houses</h3>
+        <p class="muted">Mini-packs inside the pack. Found or join a house — one per wolf, 25 wolves per house — with its own roster, clan-only chat and a leaderboard fed by coins, weekly points and quest claims.</p>
+        <div id="clanMine"></div>
+        <div class="clan-create" id="clanCreate">
+          <h4>Found a house</h4>
+          <div class="composer-row">
+            <input type="text" id="clanName" maxlength="30" placeholder="Clan name">
+            <input type="text" id="clanMotto" maxlength="120" placeholder="Motto (optional)">
+          </div>
+          <div class="composer-row">
+            <label>Banner <select id="clanEmoji"></select></label>
+            <label>Color <select id="clanColor"></select></label>
+            <button class="btn primary small" id="clanCreateBtn">🏰 Found house</button>
+          </div>
+        </div>
+      </div>
+      <div class="card" id="clanChatCard" hidden>
+        <h3 id="clanChatTitle">💬 Clan Chat</h3>
+        <div id="clanChat" class="dm-messages"></div>
+        <form id="clanChatForm" class="chat-form">
+          <input type="text" id="clanChatInput" maxlength="500" placeholder="Message your house…" autocomplete="off">
+          <button class="btn primary small" type="submit">Send</button>
+        </form>
+      </div>
+      <div class="card">
+        <h3>🏆 Clan Leaderboard</h3>
+        <div id="clanList"></div>
+      </div>
+    </div>
+
+    <!-- FOUNDER'S DEN -->
+    <div class="view" id="view-founderden" hidden>
+      <div id="founderDenBody"><div class="card"><p class="muted">Opening the Founder's Den…</p></div></div>
+    </div>
+
     <!-- CONSOLE -->
     <div class="view" id="view-console" hidden>
       <div class="card" id="settingsCard">
@@ -797,6 +870,7 @@
         <label class="check"><input type="checkbox" id="amWeatherBot"> 🌦️ Bot posts the Weather Howl flavor forecast in Starwatch</label>
         <label class="check"><input type="checkbox" id="amWelcomeQuests"> 🧭 Welcome quest chain for fresh joins (+ opt-in for veterans)</label>
         <label class="check"><input type="checkbox" id="amInactiveNudgeBot"> 🐺 Bot bells members inactive 14+ days (private, once per spell)</label>
+        <label class="check"><input type="checkbox" id="amWeeklyPollBot"> 📊 Bot announces the Weekly Pack Poll in The Lobby</label>
         <div><button class="btn primary" id="guardianSave">Save Guardian settings</button></div>
         <p class="muted tiny" id="botActivity"></p>
         <p class="muted tiny" id="guardianStats"></p>
@@ -912,6 +986,6 @@
 <div id="toasts"></div>
 
 <script src="/socket.io/socket.io.js"></script>
-<script src="/app.js?v=forest36"></script>
+<script src="/app.js?v=forest37"></script>
 </body>
 </html>

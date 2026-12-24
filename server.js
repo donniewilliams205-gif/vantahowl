@@ -34,6 +34,7 @@ const autopilot = require('./lib/autopilot');
 const themesLib = require('./lib/themes');
 const gamesLib = require('./lib/games');
 const autopilot2 = require('./lib/autopilot2');
+const community = require('./lib/community');
 
 /* ---------------- config ---------------- */
 const PORT = process.env.PORT || 3000;
@@ -93,15 +94,19 @@ if (!Array.isArray(db.channels) || db.channels.length === 0) {
     { name: 'Movie Night', emoji: '🎬', topic: 'Watch-party picks and what-to-watch talk. Horror Fridays, anyone?', gate: null },
     { name: 'Starwatch', emoji: '🌌', topic: 'Moon phases, night skies and stargazing. The blood moon keeps the schedule.', gate: null },
     { name: 'Grind & Gains', emoji: '🏋️', topic: 'Workouts, progress pics and accountability. Small reps, big howls.', gate: null },
+    { name: 'Confession Den', emoji: '🎭', topic: 'Anonymous confessions. No names shown — mods can still see who posted, and the Guardian still watches.', gate: null, anonymous: true },
   ];
   let changed = false;
   for (const w of want) {
     if (!db.channels.some((c) => c.name === w.name)) {
-      const ch = { id: uid('chan_'), name: w.name, emoji: w.emoji, topic: w.topic, hidden: false, order: db.channels.length, gate: w.gate };
+      const ch = { id: uid('chan_'), name: w.name, emoji: w.emoji, topic: w.topic, hidden: false, order: db.channels.length, gate: w.gate, anonymous: !!w.anonymous };
       db.channels.push(ch);
       if (!db.messages[ch.id]) db.messages[ch.id] = [];
       changed = true;
     }
+  }
+  for (const c of db.channels) {
+    if (c.name === 'Confession Den' && c.anonymous !== true) { c.anonymous = true; changed = true; }
   }
   if (!db.howl || typeof db.howl !== 'object') { db.howl = { total: 0, daily: { date: '', count: 0 } }; changed = true; }
   if (changed) store.save();
@@ -136,7 +141,7 @@ if (!db.botStats || typeof db.botStats !== 'object') db.botStats = { welcomes: 0
 if (typeof db.botStats.welcomes !== 'number') db.botStats.welcomes = 0;
 if (typeof db.botStats.mottoPosts !== 'number') db.botStats.mottoPosts = 0;
 if (typeof db.botStats.weeklyQuestPosts !== 'number') db.botStats.weeklyQuestPosts = 0;
-for (const k of ['triviaPosts', 'howlPosts', 'spotlightPosts', 'recapPosts', 'anniversaryPosts', 'clipCrowns', 'bloodMoonPosts', 'lotteryPosts', 'bossPosts', 'treasurePosts', 'auctionPosts', 'quotePosts', 'historyPosts', 'weatherPosts', 'inactiveNudges', 'welcomeChainsCompleted']) {
+for (const k of ['triviaPosts', 'howlPosts', 'spotlightPosts', 'recapPosts', 'anniversaryPosts', 'clipCrowns', 'bloodMoonPosts', 'lotteryPosts', 'bossPosts', 'treasurePosts', 'auctionPosts', 'quotePosts', 'historyPosts', 'weatherPosts', 'inactiveNudges', 'welcomeChainsCompleted', 'pollPosts']) {
   if (typeof db.botStats[k] !== 'number') db.botStats[k] = 0;
 }
 
@@ -185,6 +190,24 @@ if (!db.games || typeof db.games !== 'object') {
 }
 if (!Array.isArray(db.games.auctions)) db.games.auctions = [];
 if (!Array.isArray(db.games.races)) db.games.races = [];
+
+/* Community (v1.13.0) migration: weekly poll state, Kudos Wall,
+ * Clan Houses (+ clan chat), Watch Party queue. Shape only here. */
+if (!db.community || typeof db.community !== 'object') db.community = {};
+{
+  const cm = db.community;
+  if (!cm.poll || typeof cm.poll !== 'object') cm.poll = { weekKey: '', announcedWeek: '', votes: {}, rewarded: {} };
+  if (typeof cm.poll.weekKey !== 'string') cm.poll.weekKey = '';
+  if (typeof cm.poll.announcedWeek !== 'string') cm.poll.announcedWeek = '';
+  if (!cm.poll.votes || typeof cm.poll.votes !== 'object') cm.poll.votes = {};
+  if (!cm.poll.rewarded || typeof cm.poll.rewarded !== 'object') cm.poll.rewarded = {};
+  if (!Array.isArray(cm.kudosWall)) cm.kudosWall = [];
+  if (!Array.isArray(cm.clans)) cm.clans = [];
+  if (!cm.clanMessages || typeof cm.clanMessages !== 'object') cm.clanMessages = {};
+  if (!cm.watch || typeof cm.watch !== 'object') cm.watch = { queue: [], skipVotes: {} };
+  if (!Array.isArray(cm.watch.queue)) cm.watch.queue = [];
+  if (!cm.watch.skipVotes || typeof cm.watch.skipVotes !== 'object') cm.watch.skipVotes = {};
+}
 
 /** Roll (once per dayKey) and return the public Daily Pack Motto payload. */
 function ensureMotto() {
@@ -324,6 +347,15 @@ function grantPetXp(user, amount, opts) {
   } catch (e) { return 0; }
 }
 
+/* Clan Houses (v1.13.0): a member's house, for profile rosters. */
+function clanOf(userId) {
+  if (!userId || !db.community || !Array.isArray(db.community.clans)) return null;
+  return db.community.clans.find((c) => c.memberIds.includes(userId)) || null;
+}
+function clanBadge(u) {
+  const c = u ? clanOf(u.id) : null;
+  return c ? { id: c.id, name: c.name, color: c.color, emoji: c.emoji } : null;
+}
 function publicUser(u, viewer) {
   if (!u) return null;
   const rank = game.rankFor(u.points);
@@ -331,6 +363,7 @@ function publicUser(u, viewer) {
     id: u.id, username: u.username, displayName: u.displayName, role: u.role,
     bot: u.role === 'bot',
     pet: petBadge(u),
+    clan: clanBadge(u),
     cosmetics: shopLib.publicCosmetics(u), // Pack Shop glow/frame/title
     // Pack nickname: visible to others only while equipped; the owner always sees their own.
     nickname: u.nickname && (u.nicknameEquipped || (viewer && viewer.id === u.id)) ? u.nickname : null,
@@ -413,14 +446,39 @@ function authorFor(authorId, viewer) {
   return publicUser(findUser(authorId), viewer);
 }
 
+/* Confession Den anonymity (v1.13.0): the channel is a real channel,
+ * but authorship is masked at EVERY serializer. The server keeps the
+ * real authorId for moderation; only founder/mods see who posted.
+ * Everyone else (author included) sees the Anonymous Wolf — plus a
+ * `mine` flag so the author can still delete their own confession. */
+const ANON_AUTHOR = {
+  id: 'anonymous', username: 'anonymous_wolf', displayName: '🎭 Anonymous Wolf',
+  role: 'member', nickname: null, nicknameEquipped: false,
+  rank: { id: 'pup', name: 'Pup', icon: '🎭', next: null }, badges: [],
+  statusLine: '', accent: '#8a8f98', banner: '', nowPlaying: '', createdAt: 0,
+  avatar: '', bio: '', pronouns: '', location: '', favoriteGame: '', platform: '',
+  links: { kick: '', youtube: '', twitch: '', instagram: '', tiktok: '', x: '' },
+  gamertags: { steam: '', xbox: '', psn: '', nintendo: '', epic: '', discord: '' },
+  pet: null, clan: null, bot: false, cosmetics: { glow: null, frame: null, banner: null, title: '' },
+  kudosReceived: 0,
+};
+function isAnonChannel(channel) { return !!(channel && channel.anonymous); }
+function isStaff(user) { return !!user && (user.role === 'founder' || user.role === 'moderator'); }
+/** Author payload honoring anonymity: staff see the real author. */
+function maskedAuthor(authorId, viewer, anonymous) {
+  if (anonymous && !isStaff(viewer)) return ANON_AUTHOR;
+  return publicUser(findUser(authorId), viewer);
+}
 function serializePost(p, viewer) {
-  const author = findUser(p.authorId);
+  const channel = findChannel(p.channelId);
+  const anonymous = isAnonChannel(channel);
   const comments = db.comments
     .filter((c) => c.postId === p.id && !isHiddenAuthor(c.authorId, viewer))
     .sort((a, b) => a.createdAt - b.createdAt)
     .map((c) => ({
       id: c.id, text: c.text, createdAt: c.createdAt,
-      author: publicUser(findUser(c.authorId), viewer),
+      author: maskedAuthor(c.authorId, viewer, anonymous),
+      mine: !!(viewer && viewer.id === c.authorId),
     }));
   const reactions = {};
   for (const [emoji, users] of Object.entries(p.reactions || {})) {
@@ -429,7 +487,9 @@ function serializePost(p, viewer) {
   return {
     id: p.id, channelId: p.channelId, text: p.text, image: p.image || null,
     youtubeId: p.youtubeId || null, createdAt: p.createdAt,
-    author: publicUser(author, viewer), comments, reactions,
+    author: maskedAuthor(p.authorId, viewer, anonymous),
+    anonymous, mine: !!(viewer && viewer.id === p.authorId),
+    comments, reactions,
     gifts: (p.gifts || []).map((g) => ({ ...g, from: publicUser(findUser(g.fromId), viewer) })),
     spotlight: db.settings.spotlightPostId === p.id,
     crowned: !!p.crowned,
@@ -1441,6 +1501,18 @@ function deleteQueuedContent(item) {
     if (db.settings.spotlightPostId === item.refId) db.settings.spotlightPostId = null;
   } else if (item.kind === 'comment') {
     db.comments = db.comments.filter((c) => c.id !== item.refId);
+  } else if (item.kind === 'shoutout') {
+    db.community.kudosWall = db.community.kudosWall.filter((x) => x.id !== item.refId);
+  } else if (item.kind === 'watch-queue') {
+    db.community.watch.queue = db.community.watch.queue.filter((i) => i.id !== item.refId);
+  } else if (item.kind === 'clan-chat') {
+    for (const cid of Object.keys(db.community.clanMessages || {})) {
+      db.community.clanMessages[cid] =
+        db.community.clanMessages[cid].filter((m) => m.id !== item.refId);
+    }
+  } else if (item.kind === 'clan') {
+    db.community.clans = db.community.clans.filter((c) => c.id !== item.refId);
+    delete db.community.clanMessages[item.refId];
   } else if (item.kind === 'chat') {
     for (const cid of Object.keys(db.messages || {})) {
       const before = db.messages[cid].length;
@@ -1456,7 +1528,7 @@ function serializePoll(poll, viewer) {
   const total = Object.keys(poll.votes || {}).length;
   return {
     id: poll.id, channelId: poll.channelId, question: poll.question, createdAt: poll.createdAt,
-    author: publicUser(findUser(poll.authorId), viewer),
+    author: maskedAuthor(poll.authorId, viewer, isAnonChannel(findChannel(poll.channelId))),
     totalVotes: total,
     myVote: viewer ? poll.votes[viewer.id] || null : null,
     options: poll.options.map((o) => {
@@ -1717,6 +1789,7 @@ app.get('/api/bootstrap', optionalAuth, (req, res) => {
    * crowning and Blood Moon all check their markers on load. */
   ensureAutopilot();
   ensureGames(); // lottery draw / boss spawn / treasure hint / auction settlement
+  ensureWeeklyPoll(); // Weekly Pack Poll roll + bot announcement
   const s = db.settings;
   res.json({
     settings: {
@@ -1774,6 +1847,8 @@ app.get('/api/bootstrap', optionalAuth, (req, res) => {
     }),
     welcomeChain: req.user && !req.user.banned
       ? autopilot2.serializeWelcomeChain(req.user) : null,
+    /* v1.13.0 Community: this week's poll for the sidebar card. */
+    weeklyPoll: weeklyPollState(req.user && !req.user.banned ? req.user : null),
     dmUnread: req.user && !req.user.banned ? dmUnreadCount(req.user) : 0,
     /* Presence: distinct members with a live socket (the bot never
      * connects, so it is never counted). */
@@ -2143,13 +2218,26 @@ app.get('/api/channels/:id/feed', optionalAuth, (req, res) => {
 app.post('/api/channels/:id/posts', requireAuth, (req, res) => {
   const channel = findChannel(req.params.id);
   if (!channel || !canSeeChannel(channel, req.user)) return res.status(404).json({ error: 'Channel not found.' });
-  let text = cleanText(req.body.text, 2000);
+  const anonymous = isAnonChannel(channel);
+  let text = cleanText(req.body.text, anonymous ? 1000 : 2000);
+  if (anonymous) {
+    /* Confession Den: text only (pics/videos can identify you) and a
+     * rate limit so anonymity can't become a spam hose. The Guardian
+     * scan below still runs; profanity stays allowed pack-wide. */
+    if (!text) return res.status(400).json({ error: 'Write your confession — text only in the Confession Den.' });
+    const now = Date.now();
+    const mine = db.posts.filter((x) => x.channelId === channel.id && x.authorId === req.user.id);
+    if (mine.filter((x) => now - x.createdAt < 3600 * 1000).length >= 2 ||
+        mine.filter((x) => now - x.createdAt < 24 * 3600 * 1000).length >= 5) {
+      return res.status(429).json({ error: '🎭 The Confession Den rate limit: 2 confessions an hour, 5 a day. Breathe, wolf.' });
+    }
+  }
   const guardian = guardianCheck(text, guardianOptsFor(req.user, text)); // check the RAW text, before masking
   if (guardianBlockedHttp(req, res, guardian)) return;
   if (db.settings.profanityMask) text = maskProfanity(text);
-  const yt = youtubeId(req.body.youtube || '');
+  const yt = anonymous ? null : youtubeId(req.body.youtube || '');
   let image = null;
-  if (typeof req.body.image === 'string' && /^\/uploads\/[a-f0-9]{32}\.(jpg|png|gif|webp)$/.test(req.body.image)) {
+  if (!anonymous && typeof req.body.image === 'string' && /^\/uploads\/[a-f0-9]{32}\.(jpg|png|gif|webp)$/.test(req.body.image)) {
     image = req.body.image;
   }
   if (!text && !yt && !image) return res.status(400).json({ error: 'Write something, or attach a pic or video.' });
@@ -2169,7 +2257,7 @@ app.post('/api/channels/:id/posts', requireAuth, (req, res) => {
   store.save();
   const dupReasons = noteDuplicate(req.user.id, text, post.channelId);
   guardianFlagWithDup('post', post.id, req.user, post.text, guardian, dupReasons);
-  notifyMentions(post.text, req.user, post.id, 'a post in ' + channel.name);
+  if (!anonymous) notifyMentions(post.text, req.user, post.id, 'a post in ' + channel.name); // mentions would de-anonymize
   const out = serializePost(post, req.user);
   out.newBadges = badges;
   res.status(201).json({ post: out });
@@ -2205,15 +2293,18 @@ app.post('/api/posts/:id/comments', requireAuth, (req, res) => {
   bumpBossDamage(req.user, 'comment');
   store.save();
   guardianFlag('comment', comment.id, req.user, comment.text, guardian);
-  /* Bell for the post's author — comments finally notify (known gap). */
+  const anonymous = isAnonChannel(findChannel(post.channelId));
+  /* Bell for the post's author — comments finally notify (known gap).
+   * In the Confession Den the bell stays anonymous too. */
   if (post.authorId !== req.user.id) {
     notifyUser(post.authorId, 'comment',
-      req.user.displayName + ' commented on your post: "' + comment.text.slice(0, 80) + '"',
-      req.user.id, post.id);
+      (anonymous ? '🎭 An anonymous wolf' : req.user.displayName) +
+        ' commented on your post: "' + comment.text.slice(0, 80) + '"',
+      anonymous ? null : req.user.id, post.id);
   }
-  notifyMentions(comment.text, req.user, post.id, 'a comment');
+  if (!anonymous) notifyMentions(comment.text, req.user, post.id, 'a comment');
   res.status(201).json({
-    comment: { id: comment.id, text: comment.text, createdAt: comment.createdAt, author: publicUser(req.user, req.user) },
+    comment: { id: comment.id, text: comment.text, createdAt: comment.createdAt, author: maskedAuthor(req.user.id, req.user, anonymous), mine: true },
     newBadges: badges,
   });
 });
@@ -2484,6 +2575,7 @@ app.post('/api/duels/challenge', requireAuth, (req, res) => {
 app.post('/api/channels/:id/polls', requireAuth, (req, res) => {
   const channel = findChannel(req.params.id);
   if (!channel || !canSeeChannel(channel, req.user)) return res.status(404).json({ error: 'Channel not found.' });
+  if (isAnonChannel(channel)) return res.status(400).json({ error: 'No polls in the Confession Den — confessions only. 🎭' });
   let question = cleanText(req.body.question, 200);
   if (db.settings.profanityMask) question = maskProfanity(question);
   const options = Array.isArray(req.body.options)
@@ -2522,10 +2614,15 @@ app.get('/api/channels/:id/messages', optionalAuth, (req, res) => {
   const channel = findChannel(req.params.id);
   if (!channel || !canSeeChannel(channel, req.user)) return res.status(404).json({ error: 'Channel not found.' });
   const viewer = req.user && !req.user.banned ? req.user : null;
+  const anonymous = isAnonChannel(channel);
   const list = (db.messages[channel.id] || [])
     .filter((m) => !isHiddenAuthor(m.authorId, viewer))
     .slice(-100)
-    .map((m) => ({ id: m.id, text: m.text, createdAt: m.createdAt, author: authorFor(m.authorId, viewer) }));
+    .map((m) => ({
+      id: m.id, text: m.text, createdAt: m.createdAt,
+      author: m.authorId === 'system' ? authorFor(m.authorId, viewer)
+        : maskedAuthor(m.authorId, viewer, anonymous),
+    }));
   res.json({ messages: list });
 });
 
@@ -2539,6 +2636,9 @@ app.post('/api/gifts', requireAuth, (req, res) => {
   if (req.body.postId) {
     post = findPost(req.body.postId);
     if (!post) return res.status(404).json({ error: 'Post not found.' });
+    if (isAnonChannel(findChannel(post.channelId))) {
+      return res.status(400).json({ error: 'No gifts on confessions — anonymity first. 🎭' });
+    }
     recipient = findUser(post.authorId);
   } else if (req.body.toUserId) {
     recipient = findUser(req.body.toUserId);
@@ -3996,18 +4096,391 @@ app.delete('/api/suggestions/:id', requireAuth, (req, res) => {
   res.json({ ok: true });
 });
 
+/* ---------------- Community (v1.13.0) ----------------
+ * Weekly Pack Polls, Kudos Wall, Clan Houses, Watch Party queue and
+ * the Founder's Den. Rules live in lib/community.js; storage in
+ * db.community; the Confession Den is a real anonymous channel above. */
+
+/** Roll the weekly poll when the week turns; bot announces once. */
+function ensureWeeklyPoll() {
+  const poll = community.pollForWeek();
+  const st = db.community.poll;
+  try {
+    if (st.weekKey !== poll.weekKey) {
+      st.weekKey = poll.weekKey;
+      st.votes = {};
+      st.rewarded = {};
+      /* Marker advances even with the toggle off (house rule) — the
+       * poll itself still runs; only the announcement is gated. */
+      const announce = st.announcedWeek !== poll.weekKey;
+      st.announcedWeek = poll.weekKey;
+      if (announce && automodSettings().weeklyPollBot) {
+        const lobby = lobbyChannel();
+        if (lobby && botSay(lobby, '📊 WEEKLY PACK POLL — ' + poll.question + '\n' +
+          poll.options.map((o) => '• ' + o.text).join('\n') +
+          '\nVote in the sidebar card — first vote pays ' + poll.reward +
+          '🪙, results are live, poll closes Sunday night! 🐺')) {
+          db.botStats.pollPosts = (db.botStats.pollPosts || 0) + 1;
+        }
+      }
+      store.save();
+    }
+  } catch (e) { console.error('weekly poll failed', e); }
+  return poll;
+}
+function weeklyPollState(viewer) {
+  const poll = ensureWeeklyPoll();
+  return community.serializePoll(poll, db.community.poll.votes, viewer ? viewer.id : null);
+}
+app.get('/api/weekly-poll', optionalAuth, (req, res) => {
+  const viewer = req.user && !req.user.banned ? req.user : null;
+  res.json({ poll: weeklyPollState(viewer) });
+});
+app.post('/api/weekly-poll/vote', requireAuth, (req, res) => {
+  const poll = ensureWeeklyPoll();
+  const st = db.community.poll;
+  const option = poll.options.find((o) => o.id === (req.body && req.body.optionId));
+  if (!option) return res.status(400).json({ error: 'Unknown option.' });
+  if (st.votes[req.user.id]) {
+    return res.status(409).json({ error: 'You already voted this week — one vote per wolf. 🐺', poll: weeklyPollState(req.user) });
+  }
+  st.votes[req.user.id] = option.id;
+  let paid = 0;
+  if (!st.rewarded[req.user.id]) {
+    st.rewarded[req.user.id] = true; // mark first: never double-pay
+    paid = game.awardCoins(store, req.user, poll.reward, 'poll:weekly');
+    req.user.stats.weeklyPollVotes = (req.user.stats.weeklyPollVotes || 0) + 1;
+  }
+  const newBadges = game.checkBadges(req.user);
+  store.save();
+  res.json({ ok: true, paid, coins: req.user.coins, newBadges, poll: weeklyPollState(req.user) });
+});
+
+/* ---------------- Kudos Wall ----------------
+ * A shoutout IS kudos with words: it spends one of your 3 weekly
+ * kudos, bumps the same stats/quests/badges, and pins to the wall. */
+function serializeShoutout(sh, viewer) {
+  return {
+    id: sh.id, text: sh.text, createdAt: sh.createdAt,
+    from: publicUser(findUser(sh.fromId), viewer),
+    to: publicUser(findUser(sh.toId), viewer),
+    mine: !!(viewer && viewer.id === sh.fromId),
+  };
+}
+app.get('/api/kudos-wall', optionalAuth, (req, res) => {
+  const viewer = req.user && !req.user.banned ? req.user : null;
+  const wall = db.community.kudosWall
+    .filter((sh) => !isHiddenAuthor(sh.fromId, viewer) && !isHiddenAuthor(sh.toId, viewer))
+    .slice(-50).reverse()
+    .map((sh) => serializeShoutout(sh, viewer));
+  res.json({
+    wall,
+    kudosLeft: viewer ? game.kudosLeft(viewer) : null,
+    weeklyLimit: game.KUDOS_WEEKLY_LIMIT,
+  });
+});
+app.post('/api/kudos-wall', requireAuth, (req, res) => {
+  const target = findUser(req.body && req.body.toUserId);
+  if (!target || target.banned || target.role === 'bot') {
+    return res.status(404).json({ error: 'Pick a packmate to shout out.' });
+  }
+  if (target.id === req.user.id) return res.status(400).json({ error: 'No shouting out yourself — let the pack do it. 🌟' });
+  if (dmBlockedEitherWay(req.user.id, target.id)) {
+    return res.status(403).json({ error: 'Kudos are blocked between you two.' });
+  }
+  let text = cleanText(req.body && req.body.text, 240);
+  if (!text) return res.status(400).json({ error: 'Write the shoutout — what did they do?' });
+  const guardian = guardianCheck(text, guardianOptsFor(req.user, text));
+  if (guardianBlockedHttp(req, res, guardian)) return;
+  if (db.settings.profanityMask) text = maskProfanity(text);
+  const wk = weekKey();
+  if (req.user.kudosWeek.key !== wk) req.user.kudosWeek = { key: wk, count: 0 };
+  if (req.user.kudosWeek.count >= game.KUDOS_WEEKLY_LIMIT) {
+    return res.status(400).json({ error: 'You are out of kudos this week (3 per week) — the wall refills Monday.' });
+  }
+  req.user.kudosWeek.count += 1;
+  req.user.stats.kudosGiven += 1;
+  req.user.stats.shoutoutsGiven = (req.user.stats.shoutoutsGiven || 0) + 1;
+  bumpPackQuest(req.user, 'kudos');
+  target.stats.kudosReceived += 1;
+  target.stats.shoutoutsReceived = (target.stats.shoutoutsReceived || 0) + 1;
+  const sh = { id: uid('shout_'), fromId: req.user.id, toId: target.id, text, createdAt: Date.now() };
+  db.community.kudosWall.push(sh);
+  if (db.community.kudosWall.length > 500) {
+    db.community.kudosWall.splice(0, db.community.kudosWall.length - 500);
+  }
+  const myBadges = game.checkBadges(req.user);
+  const theirBadges = game.checkBadges(target);
+  store.save();
+  guardianFlag('shoutout', sh.id, req.user, text, guardian);
+  notifyUser(target.id, 'kudos',
+    '🌟 ' + req.user.displayName + ' pinned you on the Kudos Wall: "' + text.slice(0, 100) + '"',
+    req.user.id, null);
+  res.status(201).json({
+    shoutout: serializeShoutout(sh, req.user),
+    kudosLeft: game.kudosLeft(req.user), newBadges: myBadges, targetNewBadges: theirBadges,
+  });
+});
+app.delete('/api/kudos-wall/:id', requireAuth, (req, res) => {
+  const sh = db.community.kudosWall.find((x) => x.id === req.params.id);
+  if (!sh) return res.status(404).json({ error: 'Shoutout not found.' });
+  if (sh.fromId !== req.user.id && !isStaff(req.user)) {
+    return res.status(403).json({ error: 'Not your shoutout.' });
+  }
+  db.community.kudosWall = db.community.kudosWall.filter((x) => x.id !== sh.id);
+  store.save();
+  res.json({ ok: true });
+});
+
+/* ---------------- Clan Houses ---------------- */
+function serializeClan(clan, viewer) {
+  const members = clan.memberIds.map((id) => findUser(id)).filter((u) => u && !u.banned);
+  const agg = community.clanAggregate(members, weekKey());
+  return {
+    id: clan.id, name: clan.name, motto: clan.motto || '', color: clan.color,
+    emoji: clan.emoji, createdAt: clan.createdAt,
+    owner: publicUser(findUser(clan.ownerId), viewer),
+    memberCount: members.length,
+    maxMembers: community.CLAN_MAX_MEMBERS,
+    members: members.map((u) => publicUser(u, viewer)),
+    mine: !!(viewer && clan.memberIds.includes(viewer.id)),
+    isOwner: !!(viewer && clan.ownerId === viewer.id),
+    full: members.length >= community.CLAN_MAX_MEMBERS,
+    ...agg,
+  };
+}
+function clanLeaderboard(viewer) {
+  return db.community.clans
+    .map((c) => serializeClan(c, viewer))
+    .sort((a, b) => b.score - a.score || b.memberCount - a.memberCount);
+}
+app.get('/api/clans', optionalAuth, (req, res) => {
+  const viewer = req.user && !req.user.banned ? req.user : null;
+  const mine = viewer ? clanOf(viewer.id) : null;
+  res.json({
+    clans: clanLeaderboard(viewer),
+    myClanId: mine ? mine.id : null,
+    colors: community.CLAN_COLORS, emojis: community.CLAN_EMOJIS,
+    maxMembers: community.CLAN_MAX_MEMBERS,
+  });
+});
+app.post('/api/clans', requireAuth, (req, res) => {
+  if (clanOf(req.user.id)) {
+    return res.status(409).json({ error: 'You already run with a Clan House — leave it before founding another.' });
+  }
+  const v = community.validateClan(req.body || {});
+  if (v.error) return res.status(400).json({ error: v.error });
+  if (db.community.clans.some((c) => c.name.toLowerCase() === v.name.toLowerCase())) {
+    return res.status(409).json({ error: 'A Clan House with that name already stands.' });
+  }
+  const guardian = guardianCheck(v.name + ' ' + v.motto, guardianOptsFor(req.user, v.name));
+  if (guardianBlockedHttp(req, res, guardian)) return;
+  const clan = {
+    id: uid('clan_'), name: v.name, motto: v.motto, color: v.color, emoji: v.emoji,
+    ownerId: req.user.id, memberIds: [req.user.id], createdAt: Date.now(),
+  };
+  db.community.clans.push(clan);
+  db.community.clanMessages[clan.id] = [];
+  req.user.stats.clansFounded = (req.user.stats.clansFounded || 0) + 1;
+  req.user.stats.clanJoins = (req.user.stats.clanJoins || 0) + 1;
+  const newBadges = game.checkBadges(req.user);
+  store.save();
+  guardianFlag('clan', clan.id, req.user, v.name + ' ' + v.motto, guardian);
+  res.status(201).json({ clan: serializeClan(clan, req.user), newBadges });
+});
+app.post('/api/clans/:id/join', requireAuth, (req, res) => {
+  const clan = db.community.clans.find((c) => c.id === req.params.id);
+  if (!clan) return res.status(404).json({ error: 'Clan House not found.' });
+  if (clanOf(req.user.id)) {
+    return res.status(409).json({ error: 'One Clan House per wolf — leave your current house first.' });
+  }
+  if (clan.memberIds.length >= community.CLAN_MAX_MEMBERS) {
+    return res.status(409).json({ error: 'That house is full (' + community.CLAN_MAX_MEMBERS + ' wolves).' });
+  }
+  clan.memberIds.push(req.user.id);
+  req.user.stats.clanJoins = (req.user.stats.clanJoins || 0) + 1;
+  const newBadges = game.checkBadges(req.user);
+  store.save();
+  notifyUser(clan.ownerId, 'clan',
+    clan.emoji + ' ' + req.user.displayName + ' joined ' + clan.name + '!', req.user.id, null);
+  res.json({ clan: serializeClan(clan, req.user), newBadges });
+});
+app.post('/api/clans/:id/leave', requireAuth, (req, res) => {
+  const clan = db.community.clans.find((c) => c.id === req.params.id);
+  if (!clan || !clan.memberIds.includes(req.user.id)) {
+    return res.status(404).json({ error: 'You are not in that Clan House.' });
+  }
+  clan.memberIds = clan.memberIds.filter((id) => id !== req.user.id);
+  let disbanded = false;
+  if (!clan.memberIds.length) {
+    db.community.clans = db.community.clans.filter((c) => c.id !== clan.id);
+    delete db.community.clanMessages[clan.id];
+    disbanded = true;
+  } else if (clan.ownerId === req.user.id) {
+    /* Owner walks: the longest-running member inherits the house. */
+    clan.ownerId = clan.memberIds[0];
+    notifyUser(clan.ownerId, 'clan',
+      clan.emoji + ' You now lead ' + clan.name + ' — the founder of the house stepped down.', null, null);
+  }
+  store.save();
+  res.json({ ok: true, disbanded });
+});
+app.delete('/api/clans/:id', requireAuth, (req, res) => {
+  const clan = db.community.clans.find((c) => c.id === req.params.id);
+  if (!clan) return res.status(404).json({ error: 'Clan House not found.' });
+  if (clan.ownerId !== req.user.id && !isStaff(req.user)) {
+    return res.status(403).json({ error: 'Only the house owner (or staff) can disband it.' });
+  }
+  db.community.clans = db.community.clans.filter((c) => c.id !== clan.id);
+  delete db.community.clanMessages[clan.id];
+  store.save();
+  securityLog('clan_disband', req.user.username + ' disbanded clan ' + clan.name);
+  res.json({ ok: true });
+});
+/* Clan-only chat: REST history/send + socket room 'clan:<id>' live push.
+ * Membership is checked server-side on every read and send. */
+function clanForMember(clanId, user) {
+  const clan = db.community.clans.find((c) => c.id === clanId);
+  if (!clan || !user || !clan.memberIds.includes(user.id)) return null;
+  return clan;
+}
+function serializeClanMessage(m, viewer) {
+  return { id: m.id, text: m.text, createdAt: m.createdAt, author: publicUser(findUser(m.authorId), viewer) };
+}
+app.get('/api/clans/:id/messages', requireAuth, (req, res) => {
+  const clan = clanForMember(req.params.id, req.user);
+  if (!clan) return res.status(403).json({ error: 'Clan chat is for house members only.' });
+  const list = (db.community.clanMessages[clan.id] || [])
+    .filter((m) => !isHiddenAuthor(m.authorId, req.user))
+    .slice(-100)
+    .map((m) => serializeClanMessage(m, req.user));
+  res.json({ messages: list });
+});
+app.post('/api/clans/:id/messages', requireAuth, (req, res) => {
+  const clan = clanForMember(req.params.id, req.user);
+  if (!clan) return res.status(403).json({ error: 'Clan chat is for house members only.' });
+  let text = cleanText(req.body && req.body.text, 500);
+  if (!text) return res.status(400).json({ error: 'Say something to your house.' });
+  const guardian = guardianCheck(text, guardianOptsFor(req.user, text));
+  if (guardianBlockedHttp(req, res, guardian)) return;
+  if (db.settings.profanityMask) text = maskProfanity(text);
+  if (!Array.isArray(db.community.clanMessages[clan.id])) db.community.clanMessages[clan.id] = [];
+  const msgs = db.community.clanMessages[clan.id];
+  const lastMine = msgs.filter((m) => m.authorId === req.user.id).pop();
+  if (lastMine && Date.now() - lastMine.createdAt < 1000) {
+    return res.status(429).json({ error: 'Slow down, wolf — one clan message a second.' });
+  }
+  const msg = { id: uid('cmsg_'), authorId: req.user.id, text, createdAt: Date.now() };
+  msgs.push(msg);
+  if (msgs.length > 500) msgs.splice(0, msgs.length - 500);
+  req.user.stats.chats += 1;
+  bumpPackQuest(req.user, 'chats');
+  store.saveSoon();
+  guardianFlag('clan-chat', msg.id, req.user, text, guardian);
+  const out = serializeClanMessage(msg, req.user);
+  io.to('clan:' + clan.id).emit('clan:message', { clanId: clan.id, message: out });
+  res.status(201).json({ message: out });
+});
+
+/* ---------------- Founder's Den ----------------
+ * Read-only presentation of existing data: live state, next Game
+ * Night, the Founder's public socials, and the latest clips/posts
+ * pulled from site channels automatically. No posting as him. */
+app.get('/api/founder-den', optionalAuth, (req, res) => {
+  const viewer = req.user && !req.user.banned ? req.user : null;
+  const founder = db.users.find((u) => u.role === 'founder') ||
+    findUserByName(FOUNDER_USERNAME);
+  const clips = clipsChannel();
+  const latestClips = clips ? db.posts
+    .filter((p) => p.channelId === clips.id && !isHiddenAuthor(p.authorId, viewer))
+    .sort((a, b) => b.createdAt - a.createdAt).slice(0, 6)
+    .map((p) => serializePost(p, viewer)) : [];
+  const founderPosts = founder ? db.posts
+    .filter((p) => p.authorId === founder.id && !isAnonChannel(findChannel(p.channelId)))
+    .sort((a, b) => b.createdAt - a.createdAt).slice(0, 6)
+    .map((p) => {
+      const s = serializePost(p, viewer);
+      const ch = findChannel(p.channelId);
+      s.channelName = ch ? ch.name : '';
+      return s;
+    }) : [];
+  res.json({
+    founder: founder ? publicUser(founder, viewer) : null,
+    live: liveState(),
+    gameNight: autopilot2.nextGameNight(Date.now()),
+    schedule: [
+      { label: '🎮 Game Night', detail: 'Saturdays 8 PM CT — squads, clips and howls' },
+      { label: '📊 Weekly Pack Poll', detail: 'New question every Monday, closes Sunday night' },
+      { label: '📜 Weekly Quest', detail: 'Fresh quest pinned to the Quest Board every Monday' },
+    ],
+    socials: [
+      { label: '🟢 Kick', handle: 'kick.com/bludhound420', url: 'https://kick.com/bludhound420' },
+      { label: '▶️ YouTube', handle: '@BludHound420', url: 'https://www.youtube.com/@BludHound420' },
+      { label: '📸 Instagram', handle: '@bludhound420', url: 'https://www.instagram.com/bludhound420' },
+    ],
+    latestClips,
+    founderPosts,
+    clipOfWeek: clipOfWeekState(viewer),
+  });
+});
+
 /* ---------------- watch party (state; sockets below) ---------------- */
 function partyStateFor() {
   const p = db.partyState;
   if (!p) return null;
-  let position = p.position;
-  if (p.playing) position += (Date.now() - p.updatedAt) / 1000;
   const host = findUser(p.hostId);
   return {
     videoId: p.videoId, title: p.title, hostId: p.hostId,
     hostName: host ? host.displayName : 'a departed wolf',
-    playing: p.playing, position: Math.floor(position), updatedAt: p.updatedAt,
+    playing: p.playing,
+    /* Server-authoritative sync: position derives from the stored
+     * start offset + updatedAt, so a late joiner seeks straight to
+     * where the pack is. serverTime lets clients spot clock skew. */
+    position: community.positionAt(p),
+    updatedAt: p.updatedAt, serverTime: Date.now(),
   };
+}
+function serializeWatchQueue(viewer) {
+  return community.sortQueue(db.community.watch.queue).map((item) => ({
+    id: item.id, videoId: item.videoId, title: item.title,
+    createdAt: item.createdAt,
+    votes: community.queueVoteCount(item),
+    myVote: !!(viewer && item.votes && item.votes[viewer.id]),
+    addedBy: publicUser(findUser(item.addedById), viewer),
+    mine: !!(viewer && viewer.id === item.addedById),
+  }));
+}
+function partyPayload(viewer) {
+  return {
+    state: partyStateFor(),
+    canHost: canHostParty(viewer),
+    queue: serializeWatchQueue(viewer),
+    skipVotes: Object.keys(db.community.watch.skipVotes || {}).length,
+    skipNeeded: community.SKIP_VOTES_NEEDED,
+    mySkipVote: !!(viewer && db.community.watch.skipVotes[viewer.id]),
+    queueMax: community.QUEUE_MAX,
+    queuePerUser: community.QUEUE_PER_USER,
+  };
+}
+function emitParty() {
+  /* Per-socket payload: canHost / myVote / mySkipVote are viewer-relative. */
+  for (const [, sock] of io.sockets.sockets) {
+    if (sock.rooms.has('party')) sock.emit('party:state', partyPayload(sock.user));
+  }
+}
+/** Advance to the next queued video (or clear the screen). */
+function advanceWatchParty() {
+  db.partyState = community.advanceParty(db.community.watch);
+  if (db.partyState) {
+    const host = findUser(db.partyState.hostId);
+    if (host && host.role !== 'bot') {
+      host.stats.watchPartyHosts = (host.stats.watchPartyHosts || 0) + 1;
+      game.checkBadges(host);
+    }
+  }
+  store.save();
+  emitParty();
+  return db.partyState;
 }
 function canHostParty(user) {
   if (!user) return false;
@@ -4016,7 +4489,86 @@ function canHostParty(user) {
 }
 app.get('/api/party', optionalAuth, (req, res) => {
   const viewer = req.user && !req.user.banned ? req.user : null;
-  res.json({ state: partyStateFor(), canHost: canHostParty(viewer) });
+  res.json(partyPayload(viewer));
+});
+/* Queue a YouTube video. Strict host validation server-side; if the
+ * screen is dark the queued video starts immediately (you host). */
+app.post('/api/party/queue', requireAuth, (req, res) => {
+  const videoId = community.parseYouTubeUrl(req.body && req.body.youtube);
+  if (!videoId) {
+    return res.status(400).json({ error: 'Only YouTube links can queue in the Watch Party (youtube.com / youtu.be).' });
+  }
+  const watch = db.community.watch;
+  if (db.partyState && db.partyState.videoId === videoId) {
+    return res.status(409).json({ error: 'That video is already on the party screen.' });
+  }
+  if (watch.queue.some((i) => i.videoId === videoId)) {
+    return res.status(409).json({ error: 'That video is already in the queue — vote for it instead.' });
+  }
+  if (watch.queue.length >= community.QUEUE_MAX) {
+    return res.status(409).json({ error: 'The queue is full (' + community.QUEUE_MAX + ' videos).' });
+  }
+  if (watch.queue.filter((i) => i.addedById === req.user.id).length >= community.QUEUE_PER_USER) {
+    return res.status(429).json({ error: 'You already have ' + community.QUEUE_PER_USER + ' videos queued — let the pack pick too.' });
+  }
+  const title = cleanText(req.body && req.body.title, 120) || 'Watch Party pick';
+  const guardian = guardianCheck(title, guardianOptsFor(req.user, title));
+  if (guardianBlockedHttp(req, res, guardian)) return;
+  const item = {
+    id: uid('wpq_'), videoId, title, addedById: req.user.id,
+    createdAt: Date.now(), votes: {},
+  };
+  watch.queue.push(item);
+  req.user.stats.watchQueued = (req.user.stats.watchQueued || 0) + 1;
+  const newBadges = game.checkBadges(req.user);
+  store.save();
+  guardianFlag('watch-queue', item.id, req.user, title, guardian);
+  let started = false;
+  if (!db.partyState) { advanceWatchParty(); started = true; }
+  else emitParty();
+  res.status(201).json({ ok: true, started, newBadges, ...partyPayload(req.user) });
+});
+app.post('/api/party/queue/:id/vote', requireAuth, (req, res) => {
+  const item = db.community.watch.queue.find((i) => i.id === req.params.id);
+  if (!item) return res.status(404).json({ error: 'Queued video not found.' });
+  if (!item.votes || typeof item.votes !== 'object') item.votes = {};
+  if (item.votes[req.user.id]) delete item.votes[req.user.id];
+  else item.votes[req.user.id] = true;
+  store.save();
+  emitParty();
+  res.json({ ok: true, ...partyPayload(req.user) });
+});
+app.delete('/api/party/queue/:id', requireAuth, (req, res) => {
+  const item = db.community.watch.queue.find((i) => i.id === req.params.id);
+  if (!item) return res.status(404).json({ error: 'Queued video not found.' });
+  if (item.addedById !== req.user.id && !canHostParty(req.user)) {
+    return res.status(403).json({ error: 'Only the wolf who queued it (or the host/staff) can pull it.' });
+  }
+  db.community.watch.queue = db.community.watch.queue.filter((i) => i.id !== item.id);
+  store.save();
+  emitParty();
+  res.json({ ok: true, ...partyPayload(req.user) });
+});
+/* Skip voting: SKIP_VOTES_NEEDED wolves (or the host/staff via /next)
+ * move the party to the next queued video. */
+app.post('/api/party/skip', requireAuth, (req, res) => {
+  if (!db.partyState) return res.status(400).json({ error: 'Nothing is playing to skip.' });
+  const watch = db.community.watch;
+  if (watch.skipVotes[req.user.id]) delete watch.skipVotes[req.user.id];
+  else watch.skipVotes[req.user.id] = true;
+  const votes = Object.keys(watch.skipVotes).length;
+  let skipped = false;
+  if (votes >= community.SKIP_VOTES_NEEDED) { advanceWatchParty(); skipped = true; }
+  else { store.save(); emitParty(); }
+  res.json({ ok: true, skipped, ...partyPayload(req.user) });
+});
+app.post('/api/party/next', requireAuth, (req, res) => {
+  if (!db.partyState) return res.status(400).json({ error: 'Nothing is playing.' });
+  if (!canHostParty(req.user)) {
+    return res.status(403).json({ error: 'Only the host (or staff) can skip instantly — vote to skip instead.' });
+  }
+  advanceWatchParty();
+  res.json({ ok: true, ...partyPayload(req.user) });
 });
 
 /* ---------------- admin (Founder console) ---------------- */
@@ -4068,7 +4620,7 @@ app.put('/api/admin/automod', requireAuth, requireFounder, (req, res) => {
   const boolKeys = ['enabled', 'profanity', 'linkGuard', 'floodGuard', 'autoApproveEmotes', 'welcomeBot', 'mottoBot', 'releasesBot', 'weeklyQuestBot',
     'dailyTriviaBot', 'howlBot', 'spotlightBot', 'recapBot', 'anniversaryBot', 'clipWeekBot', 'bloodMoonBot',
     'lotteryBot', 'bossBot', 'treasureBot', 'auctionBot',
-    'quoteBot', 'gamingHistoryBot', 'weatherBot', 'welcomeQuests', 'inactiveNudgeBot'];
+    'quoteBot', 'gamingHistoryBot', 'weatherBot', 'welcomeQuests', 'inactiveNudgeBot', 'weeklyPollBot'];
   for (const k of boolKeys) {
     if (k in b && typeof b[k] !== 'boolean') {
       return res.status(400).json({ error: 'Setting "' + k + '" must be true or false.' });
@@ -4403,15 +4955,21 @@ io.on('connection', (socket) => {
     const channel = findChannel(channelId);
     if (!channel || !canSeeChannel(channel, user)) return;
     socket.join('chan:' + channel.id);
+    const anonymous = isAnonChannel(channel);
     const history = (db.messages[channel.id] || [])
       .filter((m) => !isHiddenAuthor(m.authorId, user))
       .slice(-50)
-      .map((m) => ({ id: m.id, text: m.text, createdAt: m.createdAt, author: authorFor(m.authorId, user) }));
+      .map((m) => ({
+        id: m.id, text: m.text, createdAt: m.createdAt,
+        author: m.authorId === 'system' ? authorFor(m.authorId, user)
+          : maskedAuthor(m.authorId, user, anonymous),
+      }));
     socket.emit('chat:history', { channelId: channel.id, messages: history });
   });
 
   let lastChatAt = 0;
   const chatBurst = []; // timestamps of this user's recent sends (Pack Guardian flood watch)
+  const confessionChatAt = []; // Confession Den chat rate limit (this socket)
   socket.on('chat:send', (payload) => {
     const now = Date.now();
     if (now - lastChatAt < 250) return; // gentle anti-flood
@@ -4420,6 +4978,15 @@ io.on('connection', (socket) => {
     if (!channel || !canSeeChannel(channel, user)) return;
     let text = cleanText(payload && payload.text, 500);
     if (!text) return;
+    const anonymous = isAnonChannel(channel);
+    if (anonymous) {
+      while (confessionChatAt.length && now - confessionChatAt[0] > 5 * 60 * 1000) confessionChatAt.shift();
+      if (confessionChatAt.length >= 5) {
+        socket.emit('chat:blocked', { error: '🎭 Confession Den chat slows down: 5 messages per 5 minutes.' });
+        return;
+      }
+      confessionChatAt.push(now);
+    }
     /* Pack Guardian: score the RAW text; >6 sends in 5s feeds a flood signal. */
     while (chatBurst.length && now - chatBurst[0] > 5000) chatBurst.shift();
     chatBurst.push(now);
@@ -4512,11 +5079,24 @@ io.on('connection', (socket) => {
     bumpPackQuest(user, 'chats');
     bumpBossDamage(user, 'chat');
     store.saveSoon();
-    const out = { id: msg.id, text: msg.text, createdAt: msg.createdAt, author: publicUser(user, user) };
-    io.to('chan:' + channel.id).emit('chat:message', { channelId: channel.id, message: out });
+    /* Anonymous channel: staff sockets get the real author (moderation),
+     * everyone else gets the Anonymous Wolf — two emits, one room each. */
+    const out = { id: msg.id, text: msg.text, createdAt: msg.createdAt, author: anonymous ? ANON_AUTHOR : publicUser(user, user) };
+    if (anonymous) {
+      const staffOut = { ...out, author: publicUser(user, user) };
+      for (const [, other] of io.sockets.sockets) {
+        if (!other.rooms.has('chan:' + channel.id)) continue;
+        other.emit('chat:message', {
+          channelId: channel.id,
+          message: isStaff(other.user) ? staffOut : out,
+        });
+      }
+    } else {
+      io.to('chan:' + channel.id).emit('chat:message', { channelId: channel.id, message: out });
+    }
     const dupReasons = noteDuplicate(user.id, text, channel.id);
     guardianFlagWithDup('chat', msg.id, user, msg.text, guardian, dupReasons);
-    notifyMentions(msg.text, user, channel.id, 'chat in ' + channel.name);
+    if (!anonymous) notifyMentions(msg.text, user, channel.id, 'chat in ' + channel.name);
     triviaCheckAnswer(channel.id, user, text);
     dailyTriviaCheck(channel, user, text);
   });
@@ -4548,21 +5128,32 @@ io.on('connection', (socket) => {
   socket.on('party:join', () => {
     socket.join('party');
     socket.emit('party:state', {
-      state: partyStateFor(), canHost: canHostParty(user), chat: partyChat.slice(-50),
+      ...partyPayload(user), chat: partyChat.slice(-50),
     });
   });
 
   socket.on('party:set', (payload) => {
-    const yt = youtubeId(payload && payload.youtube || '');
-    if (!yt) return;
+    const yt = community.parseYouTubeUrl(payload && payload.youtube);
+    if (!yt) {
+      socket.emit('chat:blocked', { error: '🎬 Only YouTube links play in the Watch Party.' });
+      return;
+    }
     // With a video already set, only the host / Founder / Mods may change it.
     if (db.partyState && !canHostParty(user)) return;
     db.partyState = {
       videoId: yt, title: cleanText(payload && payload.title, 120) || 'Watch Party',
       hostId: user.id, playing: true, position: 0, updatedAt: Date.now(),
     };
+    db.community.watch.skipVotes = {};
+    user.stats.watchPartyHosts = (user.stats.watchPartyHosts || 0) + 1;
+    game.checkBadges(user);
     store.saveSoon();
-    io.to('party').emit('party:state', { state: partyStateFor() });
+    emitParty();
+  });
+  /* Host's player ended: roll the queue. */
+  socket.on('party:ended', () => {
+    if (!db.partyState || !canHostParty(user)) return;
+    advanceWatchParty();
   });
 
   socket.on('party:control', (payload) => {
@@ -4583,17 +5174,39 @@ io.on('connection', (socket) => {
     p.position = Math.max(0, pos);
     p.updatedAt = now;
     store.saveSoon();
-    io.to('party').emit('party:state', { state: partyStateFor() });
+    emitParty();
   });
 
+  let lastPartyChatAt = 0;
   socket.on('party:chat', (payload) => {
+    if (Date.now() - lastPartyChatAt < 500) return;
+    lastPartyChatAt = Date.now();
     let text = cleanText(payload && payload.text, 300);
     if (!text) return;
+    const guardian = guardianCheck(text, guardianOptsFor(user, text));
+    const gSettings = automodSettings();
+    if (gSettings.enabled && gSettings.mode === 'strict' && guardian.action === 'block') {
+      socket.emit('chat:blocked', { error: '🛡️ Pack Guardian blocked that — ' + (guardian.reasons[0] || 'it looks like spam or abuse.') });
+      return;
+    }
     if (db.settings.profanityMask) text = maskProfanity(text);
+    guardianFlag('party-chat', null, user, text, guardian);
     const m = { id: uid('pmsg_'), text, createdAt: Date.now(), author: publicUser(user, user) };
     partyChat.push(m);
     if (partyChat.length > 50) partyChat.splice(0, partyChat.length - 50);
     io.to('party').emit('party:chat', { message: m });
+  });
+
+  /* Clan Houses: join your house room for live clan chat. */
+  socket.on('clan:join', (clanId) => {
+    const clan = clanForMember(clanId, user);
+    if (!clan) return;
+    socket.join('clan:' + clan.id);
+    const history = (db.community.clanMessages[clan.id] || [])
+      .filter((m) => !isHiddenAuthor(m.authorId, user))
+      .slice(-50)
+      .map((m) => serializeClanMessage(m, user));
+    socket.emit('clan:history', { clanId: clan.id, messages: history });
   });
 
   socket.on('chat:delete', (payload) => {
@@ -4715,4 +5328,6 @@ server.listen(PORT, () => {
   /* Games jobs: Sunday lottery draw, boss spawn, treasure hint,
    * auction settlements that came due while we slept. */
   ensureGames();
+  /* Weekly Pack Poll: announce this week's question if it turned. */
+  try { ensureWeeklyPoll(); } catch (e) { console.error('weekly poll boot failed', e); }
 });

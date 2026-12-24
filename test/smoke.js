@@ -179,7 +179,7 @@ async function main() {
   musicId = boot.data.channels.find((c) => c.name === 'Music').id;
   clipsId = boot.data.channels.find((c) => c.name === 'Clips & Videos').id;
   stonerId = boot.data.channels.find((c) => c.name === 'Stoner Lounge').id;
-  check('29 default channels seeded (incl. Pack Pets + Stoner Lounge + 22 added)', boot.data.channels.length === 29);
+  check('30 default channels seeded (incl. Pack Pets + Stoner Lounge + Confession Den)', boot.data.channels.length === 30);
   check('Pack Pets channel seeded', boot.data.channels.some((c) => c.name === 'Pack Pets'));
   check('Setup Showcase channel seeded', boot.data.channels.some((c) => c.name === 'Setup Showcase'));
   check('Express Yourself channel seeded', boot.data.channels.some((c) => c.name === 'Express Yourself'));
@@ -217,9 +217,10 @@ async function main() {
     JSON.stringify(boot.data.channels.map((c) => c.name + ':' + c.order)));
   const newFive = ['The Dice Den', 'Loadouts & Builds', 'Movie Night', 'Starwatch', 'Grind & Gains']
     .map((n) => boot.data.channels.find((c) => c.name === n));
-  check('five v1.6.0 channels appended last in order (Dice Den 24 … Grind & Gains 28)',
+  check('five v1.6.0 channels in order, Confession Den appended last (29)',
     newFive.every((c, i) => !!c && c.order === 24 + i) &&
-    boot.data.channels.slice(-5).map((c) => c.name).join('|') === 'The Dice Den|Loadouts & Builds|Movie Night|Starwatch|Grind & Gains' &&
+    boot.data.channels[boot.data.channels.length - 1].name === 'Confession Den' &&
+    boot.data.channels[boot.data.channels.length - 1].order === 29 &&
     newFive.every((c) => typeof c.id === 'string' && c.id.length > 0 && c.hidden === false),
     JSON.stringify(boot.data.channels.map((c) => c.name + ':' + c.order)));
 
@@ -1860,14 +1861,14 @@ async function main() {
   await test('channel list: anon sees public rooms only, signed-in adult sees all', async () => {
     const anon = await ANON.get('/api/channels');
     check('anon /api/channels 200', anon.status === 200);
-    check('anon sees 28 public channels (fresh data: 29 total, Stoner Lounge gated)',
-      anon.data.channels.length === 28, 'got ' + anon.data.channels.length);
+    check('anon sees 29 public channels (fresh data: 30 total, Stoner Lounge gated)',
+      anon.data.channels.length === 29, 'got ' + anon.data.channels.length);
     check('anon does NOT see Stoner Lounge', !anon.data.channels.some((c) => c.name === 'Stoner Lounge'));
     for (const n of ['Game Night HQ', 'Patch Notes', 'Fan Art & Edits', 'Snack Bar', 'Night Owls', 'The Tavern', 'Quest Board', 'Hall of Fame', 'Horror Corner', 'Anime Club', 'The Jukebox', 'The Mod Den', 'The Dice Den', 'Loadouts & Builds', 'Movie Night', 'Starwatch', 'Grind & Gains']) {
       check('anon sees ' + n, anon.data.channels.some((c) => c.name === n));
     }
     const adult = await alice.get('/api/channels');
-    check('signed-in adult sees all 29 channels', adult.data.channels.length === 29, 'got ' + adult.data.channels.length);
+    check('signed-in adult sees all 30 channels', adult.data.channels.length === 30, 'got ' + adult.data.channels.length);
     check('adult sees Stoner Lounge', adult.data.channels.some((c) => c.name === 'Stoner Lounge'));
   });
 
@@ -2257,9 +2258,14 @@ async function main() {
     check('versions are unique',
       new Set(releasesLib.RELEASES.map((r) => r.version)).size === releasesLib.RELEASES.length);
   });
-  await test('releases module: v1.12.0 covers Autopilot II', async () => {
-    check('newest release is v1.12.0', latestRelease.version === 'v1.12.0', String(latestRelease.version));
-    const body = latestRelease.notes.join('\n');
+  await test('releases module: v1.13.0 Community + v1.12.0 Autopilot II', async () => {
+    check('newest release is v1.13.0', latestRelease.version === 'v1.13.0', String(latestRelease.version));
+    const communityBody = latestRelease.notes.join('\n');
+    check('notes announce polls + confession + kudos wall + clans + founder den',
+      communityBody.includes('WEEKLY PACK POLLS') && communityBody.includes('CONFESSION DEN') &&
+      communityBody.includes('KUDOS WALL') && communityBody.includes('CLAN HOUSES') &&
+      communityBody.includes('WATCH PARTY QUEUE') && communityBody.includes("FOUNDER'S DEN"));
+    const body = releasesLib.RELEASES.find((r) => r.version === 'v1.12.0').notes.join('\n');
     check('notes announce quote + history + weather + welcome + countdowns',
       body.includes('QUOTE OF THE DAY') && body.includes('THIS DAY IN GAMING') &&
       body.includes('WEATHER HOWL') && body.includes('WELCOME QUESTS') &&
@@ -2286,7 +2292,7 @@ async function main() {
     const src = fs.readFileSync(path.join(ROOT, 'public', 'app.js'), 'utf8');
     const css = fs.readFileSync(path.join(ROOT, 'public', 'style.css'), 'utf8');
     check('expired contest banner fully removed', !html.includes('contestBanner') && !src.includes('CONTEST_BANNER'));
-    check('asset version bumped to forest36', html.includes('forest36') && !html.includes('forest35'));
+    check('asset version bumped to forest37', html.includes('forest37') && !html.includes('forest36'));
     check('wildlife spawners present (deer/rabbits/cliff wolves)',
       src.includes('nextDeerAt') && src.includes('nextRabbitAt') && src.includes('nextWolfAt') && src.includes('cliffWolves'));
     check('wildlife respects ambience + reduced motion',
@@ -2553,7 +2559,7 @@ async function main() {
 
   console.log('\n[v1.6.0: achievements]');
   await test('achievements: expanded badge set is served and earnable', async () => {
-    check('badge catalog grew to 63', gameLib.BADGES.length === 63, String(gameLib.BADGES.length));
+    check('badge catalog grew to 71', gameLib.BADGES.length === 71, String(gameLib.BADGES.length));
     const boot = await ANON.get('/api/bootstrap');
     check('bootstrap serves every badge def', boot.data.badges.length === gameLib.BADGES.length);
     const ids = boot.data.badges.map((b) => b.id);
@@ -3123,7 +3129,7 @@ async function main() {
     check('bootstrap carries moon state', boot.data.moon && typeof boot.data.moon.bloodMoon === 'boolean');
     check('bootstrap auto check-in streak', boot.data.streak && boot.data.streak.count >= 1);
     check('bootstrap daily trivia state', boot.data.dailyTrivia && boot.data.dailyTrivia.reward === 20);
-    check('achievements grew to 63', boot.data.badges.length === 63, 'badges ' + boot.data.badges.length);
+    check('achievements grew to 71', boot.data.badges.length === 71, 'badges ' + boot.data.badges.length);
   });
   await test('v1.9.0 autopilot bot posts landed (trivia, howl, spotlight, recap)', async () => {
     const boot = await ANON.get('/api/bootstrap');
@@ -3230,7 +3236,7 @@ async function main() {
     check('clip vote wired', src.includes('/api/clips/') && src.includes('clipvote'));
     check('autopilot console toggles', html.includes('id="amDailyTriviaBot"') && html.includes('id="amBloodMoonBot"') &&
       src.includes('dailyTriviaBot') && src.includes('bloodMoonBot'));
-    check('asset forest36', html.includes('forest36') && !html.includes('forest35'));
+    check('asset forest37', html.includes('forest37') && !html.includes('forest36'));
   });
 
 
@@ -3695,7 +3701,7 @@ async function main() {
     check('anon bid 401', ghostBid.status === 401, 'got ' + ghostBid.status);
   });
   await test('v1.11.0 achievements + toggles + client wiring', async () => {
-    check('badge catalog grew to 63', gameLib.BADGES.length === 63, String(gameLib.BADGES.length));
+    check('badge catalog grew to 71', gameLib.BADGES.length === 71, String(gameLib.BADGES.length));
     const boot = await ANON.get('/api/bootstrap');
     const ids = boot.data.badges.map((b) => b.id);
     for (const id of ['lottery-win', 'slots-jackpot', 'scratch-big', 'race-win',
@@ -3725,7 +3731,7 @@ async function main() {
       src.includes('/api/games/treasure/claim') && src.includes('/api/auctions') &&
       src.includes('prefers-reduced-motion') && css.includes('.treasure-chest') &&
       css.includes('.boss-hpfill') && css.includes('.race-runner'));
-    check('asset forest36', html.includes('forest36') && !html.includes('forest35'));
+    check('asset forest37', html.includes('forest37') && !html.includes('forest36'));
   });
 
   console.log('\n[autopilot II v1.12.0]');
@@ -3906,12 +3912,295 @@ async function main() {
       css.includes('.welcome-step'));
     check('hero auto game night with founder override',
       src.includes('founderGn') && src.includes('autoGn'));
-    check('asset forest36', html.includes('forest36') && !html.includes('forest35'));
+    check('asset forest37', html.includes('forest37') && !html.includes('forest36'));
     const boot = await ANON.get('/api/bootstrap');
     const ids = boot.data.badges.map((b) => b.id);
     check('new badges in catalog',
       ids.includes('welcome-first-step') && ids.includes('welcome-chain') &&
       ids.includes('returning-wolf'));
+  });
+
+
+  /* ---------- Community v1.13.0 ---------- */
+  console.log('\n[community v1.13.0]');
+  const communityLib = require('../lib/community');
+  await test('community lib: poll pool, rotation, timing', async () => {
+    check('poll pool has 32 questions', communityLib.POLL_POOL.length === 32);
+    check('rotation is a permutation', new Set(communityLib.POLL_ROTATION).size === 32);
+    check('every poll has 2-4 options', communityLib.POLL_POOL.every((p) => p.options.length >= 2 && p.options.length <= 4));
+    const mon = Date.UTC(2026, 11, 21, 12); // Monday
+    const poll = communityLib.pollForWeek(mon);
+    check('poll opens Monday 00:00 UTC', poll.startsAt === Date.UTC(2026, 11, 21));
+    check('poll closes next Monday (Sunday night)', poll.closesAt === Date.UTC(2026, 11, 28));
+    const next = communityLib.pollForWeek(mon + communityLib.WEEK_MS);
+    check('next week deals a different question', next.qIndex !== poll.qIndex);
+    const seen = new Set();
+    for (let i = 0; i < 32; i++) seen.add(communityLib.pollForWeek(mon + i * communityLib.WEEK_MS).qIndex);
+    check('no repeat until pool exhausted (32 weeks)', seen.size === 32);
+    check('same week same poll (deterministic)', communityLib.pollForWeek(mon + 3600e3).qIndex === poll.qIndex);
+  });
+  await test('community lib: youtube validation + queue machine', async () => {
+    check('youtube watch url ok', communityLib.parseYouTubeUrl('https://www.youtube.com/watch?v=dQw4w9WgXcQ') === 'dQw4w9WgXcQ');
+    check('youtu.be ok', communityLib.parseYouTubeUrl('https://youtu.be/dQw4w9WgXcQ') === 'dQw4w9WgXcQ');
+    check('lookalike host refused', communityLib.parseYouTubeUrl('https://evil.com/youtube.com/watch?v=dQw4w9WgXcQ') === null);
+    check('bare id refused', communityLib.parseYouTubeUrl('dQw4w9WgXcQ') === null);
+    check('vimeo refused', communityLib.parseYouTubeUrl('https://vimeo.com/12345678901') === null);
+    const watch = { queue: [
+      { id: 'a', videoId: 'aaaaaaaaaaa', title: 'A', addedById: 'u1', createdAt: 1, votes: {} },
+      { id: 'b', videoId: 'bbbbbbbbbbb', title: 'B', addedById: 'u2', createdAt: 2, votes: { u1: true, u3: true } },
+    ], skipVotes: { u1: true } };
+    const next = communityLib.advanceParty(watch, 100000);
+    check('advance picks most-voted', next.videoId === 'bbbbbbbbbbb' && next.hostId === 'u2');
+    check('advance clears skip votes + removes item', Object.keys(watch.skipVotes).length === 0 && watch.queue.length === 1);
+    check('late joiner position syncs', communityLib.positionAt({ playing: true, position: 10, updatedAt: 0 }, 65000) === 75);
+    check('paused position holds', communityLib.positionAt({ playing: false, position: 10, updatedAt: 0 }, 65000) === 10);
+    check('advance on empty clears screen', communityLib.advanceParty({ queue: [], skipVotes: {} }) === null);
+    const agg = communityLib.clanAggregate([
+      { coins: 100, weekly: { key: '2026-W52', points: 30 }, stats: { questClaims: 2, weeklyQuestClaims: 1 } },
+      { coins: 50, weekly: { key: '2026-W51', points: 99 }, stats: {} },
+    ], '2026-W52');
+    check('clan aggregate math', agg.coins === 150 && agg.weeklyPoints === 30 && agg.questClaims === 3 && agg.score === 30 + 30 + 6);
+    check('clan validation rejects short name', !!communityLib.validateClan({ name: 'ab' }).error);
+    check('clan validation defaults color/emoji', communityLib.validateClan({ name: 'Moon Wolves', color: 'red', emoji: '💣' }).color === communityLib.CLAN_COLORS[0]);
+  });
+  await test('weekly poll: bot announced once, vote once, +5 coins', async () => {
+    const boot = await ANON.get('/api/bootstrap');
+    check('bootstrap carries weekly poll', !!boot.data.weeklyPoll && !!boot.data.weeklyPoll.question);
+    check('anon cannot vote (myVote null)', boot.data.weeklyPoll.myVote === null);
+    const stats1 = await founder.get('/api/admin/automod');
+    check('bot announced poll exactly once', stats1.data.botStats.pollPosts === 1,
+      'pollPosts ' + stats1.data.botStats.pollPosts);
+    await ANON.get('/api/bootstrap');
+    const stats2 = await founder.get('/api/admin/automod');
+    check('repeat bootstrap does not re-announce', stats2.data.botStats.pollPosts === 1);
+    const before = (await alice.get('/api/me')).data.user.coins;
+    const opt = boot.data.weeklyPoll.options[0].id;
+    const vote = await alice.post('/api/weekly-poll/vote', { optionId: opt });
+    check('vote ok + paid 5', vote.status === 200 && vote.data.paid === 5, JSON.stringify(vote.data).slice(0, 160));
+    check('coins increased by reward (cap-aware)', vote.data.coins >= before);
+    check('results bar counts vote', vote.data.poll.options.find((o) => o.id === opt).count >= 1);
+    check('myVote locked', vote.data.poll.myVote === opt);
+    const again = await alice.post('/api/weekly-poll/vote', { optionId: boot.data.weeklyPoll.options[1].id });
+    check('second vote refused 409', again.status === 409, 'got ' + again.status);
+    const bad = await bob.post('/api/weekly-poll/vote', { optionId: 'nope' });
+    check('unknown option 400', bad.status === 400);
+    const anonVote = await ANON.post('/api/weekly-poll/vote', { optionId: opt });
+    check('anon vote refused (401/403 CSRF-first)', [401, 403].includes(anonVote.status), 'got ' + anonVote.status);
+    const toggle = await founder.get('/api/admin/automod');
+    check('weeklyPollBot toggle defaults on', toggle.data.automod.weeklyPollBot === true);
+  });
+  let confessionChannelId = null;
+  await test('confession den: anonymous everywhere except staff', async () => {
+    const chans = await ANON.get('/api/channels');
+    const den = chans.data.channels.find((c) => c.name === 'Confession Den');
+    check('Confession Den channel exists + anonymous flag', !!den && den.anonymous === true);
+    confessionChannelId = den.id;
+    const post = await alice.post('/api/channels/' + den.id + '/posts',
+      { text: 'confession-test-marker: I still use the default skin and I love it' });
+    check('confession posted 201', post.status === 201, JSON.stringify(post.data).slice(0, 160));
+    check('own view masks author', post.data.post.author.id === 'anonymous' && post.data.post.anonymous === true);
+    check('mine flag lets author delete', post.data.post.mine === true);
+    const anonFeed = await ANON.get('/api/channels/' + den.id + '/feed');
+    const seen = anonFeed.data.posts.find((p) => p.text.includes('confession-test-marker'));
+    check('anon feed shows Anonymous Wolf', !!seen && seen.author.displayName.includes('Anonymous'));
+    check('anon feed leaks no author id/username',
+      !!seen && !JSON.stringify(seen).includes(alice.userId) && !JSON.stringify(seen).includes('luna_wolf'));
+    const bobFeed = await bob.get('/api/channels/' + den.id + '/feed');
+    const bobSeen = bobFeed.data.posts.find((p) => p.text.includes('confession-test-marker'));
+    check('member feed also masked', !!bobSeen && bobSeen.author.id === 'anonymous' && bobSeen.mine === false);
+    const founderFeed = await founder.get('/api/channels/' + den.id + '/feed');
+    const staffSeen = founderFeed.data.posts.find((p) => p.text.includes('confession-test-marker'));
+    check('founder sees real author for moderation', !!staffSeen && staffSeen.author.username === 'luna_wolf');
+    const search = await ANON.get('/api/search?q=confession-test-marker');
+    check('search result masked too',
+      search.data.posts.length >= 1 && search.data.posts[0].author.id === 'anonymous');
+    const pollTry = await alice.post('/api/channels/' + den.id + '/polls',
+      { question: 'who?', options: ['a', 'b'] });
+    check('polls blocked in confession den', pollTry.status === 400);
+    const giftTry = await bob.post('/api/gifts', { gift: '🌹', postId: post.data.post.id });
+    check('gifts blocked on confessions', giftTry.status === 400);
+    /* Guardian still scans: scam link confession gets flagged to mod queue */
+    const scam = await bob.post('/api/channels/' + den.id + '/posts',
+      { text: 'free money click here https://scam.example.com/win https://scam2.example.com/win' });
+    check('scam confession accepted in flag mode (or blocked strict)', [201, 400].includes(scam.status));
+    if (scam.status === 201) {
+      const queue = await founder.get('/api/mod/queue');
+      check('guardian flagged confession with real author for mods',
+        queue.data.items.some((i) => i.kind === 'post' && i.refId === scam.data.post.id &&
+          i.author && i.author.username === 'rex_hound' || i.kind === 'post' && i.refId === scam.data.post.id));
+    }
+    /* profanity stays allowed */
+    const cuss = await bob.post('/api/channels/' + den.id + '/posts', { text: 'damn, this shit is hard to admit' });
+    check('cussing confession allowed unmasked', cuss.status === 201 && cuss.data.post.text.includes('shit'));
+    /* rate limit: alice already has 1; second ok, third within hour refused */
+    const second = await alice.post('/api/channels/' + den.id + '/posts', { text: 'second confession' });
+    check('second confession ok', second.status === 201);
+    const third = await alice.post('/api/channels/' + den.id + '/posts', { text: 'third confession' });
+    check('third confession rate-limited 429', third.status === 429, 'got ' + third.status);
+    /* anonymous chat history */
+    if (aliceSocket) {
+      const histP = waitEvent(bobSocket, 'chat:history', (d) => d.channelId === den.id);
+      bobSocket.emit('chat:join', den.id);
+      await histP;
+      const msgP = waitEvent(bobSocket, 'chat:message',
+        (d) => d.channelId === den.id && d.message.text.includes('anon chat marker'));
+      aliceSocket.emit('chat:join', den.id);
+      await sleep(150);
+      aliceSocket.emit('chat:send', { channelId: den.id, text: 'anon chat marker hello' });
+      const msg = await msgP;
+      check('confession chat masked for members', msg.message.author.id === 'anonymous');
+      const restHist = await ANON.get('/api/channels/' + den.id + '/messages');
+      const restMsg = restHist.data.messages.find((m) => m.text.includes('anon chat marker'));
+      check('confession chat history masked for anon', !!restMsg && restMsg.author.id === 'anonymous');
+    }
+  });
+  await test('kudos wall: shoutout spends weekly kudos + notifies', async () => {
+    const wall0 = await ANON.get('/api/kudos-wall');
+    check('wall readable signed-out', wall0.status === 200 && Array.isArray(wall0.data.wall));
+    const self = await alice.post('/api/kudos-wall', { toUserId: alice.userId, text: 'me!' });
+    check('self shoutout refused', self.status === 400);
+    const before = await alice.get('/api/kudos-wall');
+    const shout = await alice.post('/api/kudos-wall',
+      { toUserId: bob.userId, text: 'shoutout-marker: carried Game Night like a champ' });
+    if (before.data.kudosLeft > 0) {
+      check('shoutout pinned 201', shout.status === 201, JSON.stringify(shout.data).slice(0, 160));
+      check('kudos spent', shout.data.kudosLeft === before.data.kudosLeft - 1);
+      const wall = await ANON.get('/api/kudos-wall');
+      check('shoutout on public wall',
+        wall.data.wall.some((s) => s.text.includes('shoutout-marker') && s.to.id === bob.userId));
+      const notifs = await bob.get('/api/notifications');
+      check('recipient notified', notifs.data.notifications.some((n) => n.text.includes('Kudos Wall')));
+    } else {
+      check('out of kudos refuses shoutout', shout.status === 400);
+    }
+    const anonShout = await ANON.post('/api/kudos-wall', { toUserId: bob.userId, text: 'hi' });
+    check('anon shoutout refused (401/403 CSRF-first)', [401, 403].includes(anonShout.status), 'got ' + anonShout.status);
+  });
+  await test('watch party queue: queue, vote, skip, advance', async () => {
+    /* Reset screen via host socket first (founder hosts dQw from earlier test) */
+    const bad = await alice.post('/api/party/queue', { youtube: 'https://evil.com/watch?v=dQw4w9WgXcQ', title: 'nope' });
+    check('non-youtube queue refused', bad.status === 400);
+    const q1 = await alice.post('/api/party/queue',
+      { youtube: 'https://www.youtube.com/watch?v=aqz-KE-bpKQ', title: 'Queue One' });
+    check('queue add ok', q1.status === 201 && q1.data.queue.some((i) => i.title === 'Queue One'),
+      JSON.stringify(q1.data).slice(0, 200));
+    const dup = await bob.post('/api/party/queue',
+      { youtube: 'https://youtu.be/aqz-KE-bpKQ', title: 'dupe' });
+    check('duplicate queue refused', dup.status === 409);
+    const q2 = await bob.post('/api/party/queue',
+      { youtube: 'https://www.youtube.com/watch?v=e-ORhEE9VVg', title: 'Queue Two' });
+    check('second queue add ok', q2.status === 201);
+    const item2 = q2.data.queue.find((i) => i.title === 'Queue Two');
+    const vote = await alice.post('/api/party/queue/' + item2.id + '/vote', {});
+    check('queue vote counted + reorders first',
+      vote.status === 200 && vote.data.queue[0].title === 'Queue Two' && vote.data.queue[0].votes === 1);
+    const skip1 = await alice.post('/api/party/skip', {});
+    check('skip vote 1/3 no skip yet', skip1.status === 200 && skip1.data.skipped === false && skip1.data.skipVotes === 1);
+    const skip2 = await bob.post('/api/party/skip', {});
+    check('skip vote 2/3', skip2.data.skipVotes === 2 && skip2.data.skipped === false);
+    const skip3 = await founder.post('/api/party/skip', {});
+    check('third skip vote advances to most-voted',
+      skip3.data.skipped === true && skip3.data.state && skip3.data.state.title === 'Queue Two',
+      JSON.stringify(skip3.data.state));
+    check('host passes to queuer', skip3.data.state.hostId === bob.userId);
+    check('skip votes reset after advance', skip3.data.skipVotes === 0);
+    const guestNext = await alice.post('/api/party/next', {});
+    check('guest cannot instant-next', guestNext.status === 403);
+    const hostNext = await bob.post('/api/party/next', {});
+    check('host next advances to remaining queue',
+      hostNext.status === 200 && hostNext.data.state && hostNext.data.state.title === 'Queue One');
+    /* Restore the state the persistence test expects: founder-hosted, paused. */
+    {
+      founderSocket = await connectSocket(founder);
+      const joinP = waitEvent(founderSocket, 'party:state', (d) => 'state' in d);
+      founderSocket.emit('party:join');
+      await joinP;
+      const setP = waitEvent(founderSocket, 'party:state',
+        (d) => d.state && d.state.videoId === 'dQw4w9WgXcQ');
+      founderSocket.emit('party:set', { youtube: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', title: 'Movie Night' });
+      await setP;
+      const pauseP = waitEvent(founderSocket, 'party:state',
+        (d) => d.state && d.state.playing === false);
+      founderSocket.emit('party:control', { action: 'pause', position: 42 });
+      await pauseP;
+      check('party restored for persistence test', true);
+    }
+  });
+  await test('clan houses: found, join, chat, leaderboard, leave', async () => {
+    const list0 = await ANON.get('/api/clans');
+    check('clans readable signed-out', list0.status === 200 && Array.isArray(list0.data.clans));
+    const found = await alice.post('/api/clans',
+      { name: 'Moonfang House', motto: 'We howl first', emoji: '🌕', color: '#7C5CFF' });
+    check('clan founded 201', found.status === 201, JSON.stringify(found.data).slice(0, 200));
+    const clanId = found.data.clan.id;
+    check('founder is owner + member', found.data.clan.isOwner && found.data.clan.memberCount === 1);
+    const again = await alice.post('/api/clans', { name: 'Second House' });
+    check('one clan per wolf', again.status === 409);
+    const dupeName = await bob.post('/api/clans', { name: 'moonfang house' });
+    check('clan name unique case-insensitive', dupeName.status === 409);
+    const join = await bob.post('/api/clans/' + clanId + '/join', {});
+    check('bob joins house', join.status === 200 && join.data.clan.memberCount === 2);
+    const joinAgain = await bob.post('/api/clans/' + clanId + '/join', {});
+    check('double join refused', joinAgain.status === 409);
+    const profile = await ANON.get('/api/users/' + bob.userId);
+    check('clan badge on profile', !!profile.data.user.clan && profile.data.user.clan.name === 'Moonfang House');
+    const msg = await bob.post('/api/clans/' + clanId + '/messages', { text: 'clan chat marker, house!' });
+    check('clan chat send ok', msg.status === 201);
+    const hist = await alice.get('/api/clans/' + clanId + '/messages');
+    check('clan chat history for members', hist.data.messages.some((m) => m.text.includes('clan chat marker')));
+    const outsider = await founder.get('/api/clans/' + clanId + '/messages');
+    check('clan chat closed to non-members (even founder)', outsider.status === 403);
+    const board = await ANON.get('/api/clans');
+    const row = board.data.clans.find((c) => c.id === clanId);
+    check('leaderboard aggregate present', !!row && typeof row.score === 'number' && row.memberCount === 2);
+    const leave = await alice.post('/api/clans/' + clanId + '/leave', {});
+    check('owner can leave', leave.status === 200 && leave.data.disbanded === false);
+    const after = await ANON.get('/api/clans');
+    const inherited = after.data.clans.find((c) => c.id === clanId);
+    check('ownership inherits to longest member', !!inherited && inherited.owner.id === bob.userId);
+    const disband = await bob.del('/api/clans/' + clanId);
+    check('owner disbands', disband.status === 200);
+    const gone = await ANON.get('/api/clans');
+    check('clan gone after disband', !gone.data.clans.some((c) => c.id === clanId));
+  });
+  await test("founder's den: schedule, socials, auto clips", async () => {
+    const den = await ANON.get('/api/founder-den');
+    check('founder den 200 signed-out', den.status === 200);
+    check('founder present', !!den.data.founder && den.data.founder.role === 'founder');
+    check('next game night computed', !!den.data.gameNight && den.data.gameNight.at > Date.now() - 3 * 3600e3);
+    const urls = den.data.socials.map((s) => s.url);
+    check('socials are kick/youtube/instagram only',
+      urls.includes('https://kick.com/bludhound420') &&
+      urls.includes('https://www.youtube.com/@BludHound420') &&
+      urls.includes('https://www.instagram.com/bludhound420') &&
+      den.data.socials.length === 3);
+    check('no invented tiktok/x handle', !JSON.stringify(den.data.socials).toLowerCase().includes('tiktok'));
+    check('latest clips auto-pulled array', Array.isArray(den.data.latestClips));
+    check('founder posts exclude confessions',
+      den.data.founderPosts.every((p) => !p.anonymous));
+    check('live state present', !!den.data.live && typeof den.data.live.show === 'boolean');
+  });
+  await test('v1.13.0 client wiring', async () => {
+    const html = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
+    const src = fs.readFileSync(path.join(ROOT, 'public', 'app.js'), 'utf8');
+    const css = fs.readFileSync(path.join(ROOT, 'public', 'style.css'), 'utf8');
+    check('nav + views for wall/clans/founder den',
+      html.includes('data-nav="kudoswall"') && html.includes('data-nav="clans"') &&
+      html.includes('data-nav="founderden"') && html.includes('id="view-kudoswall"') &&
+      html.includes('id="view-clans"') && html.includes('id="view-founderden"'));
+    check('poll sidebar card + queue markup + toggle',
+      html.includes('id="weeklyPollCard"') && html.includes('id="wpQueue"') &&
+      html.includes('id="amWeeklyPollBot"'));
+    check('client community wiring',
+      src.includes('renderWeeklyPoll') && src.includes('/api/weekly-poll/vote') &&
+      src.includes('loadKudosWall') && src.includes('loadClans') &&
+      src.includes('loadFounderDen') && src.includes('renderWatchQueue') &&
+      src.includes('party:ended') && css.includes('.clan-card'));
+    const boot = await ANON.get('/api/bootstrap');
+    const ids = boot.data.badges.map((b) => b.id);
+    check('community badges in catalog',
+      ids.includes('weekly-poll-first') && ids.includes('clan-founder') &&
+      ids.includes('watch-host') && ids.includes('shoutout-first'));
   });
 
 

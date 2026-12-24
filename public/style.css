@@ -2183,3 +2183,24 @@ body[data-ambience="off"] .tod-tint { background: none; }
 .welcome-step.done { opacity: .65; }
 .welcome-step.done .welcome-step-label { text-decoration: line-through; }
 .welcome-step-coins { margin-left: auto; color: var(--gold); font-weight: 800; white-space: nowrap; }
+
+/* v1.13.0 Community — poll card, confession den, kudos wall, clans, founder den */
+.wpoll-q { font-weight: 800; margin: 6px 0 8px; }
+#weeklyPollBody .poll-opt-btn { display: block; width: 100%; text-align: left; margin-top: 6px; }
+.anon-tag { color: #c9ced6; }
+.cb-anon { flex-basis: 100%; margin-top: 6px; font-size: 13px; color: var(--bone, #d8d3c8); opacity: .9; }
+.shout-card { border-left: 4px solid var(--gold); }
+.clan-card { margin-bottom: 12px; }
+.clan-name { font-size: 1.15rem; }
+.clan-motto { font-style: italic; }
+.clan-roster { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 8px 0; }
+.clan-member { display: inline-flex; align-items: center; gap: 4px; }
+.clan-badge { border: 1px solid; border-radius: 999px; padding: 0 7px; font-size: 11.5px; font-weight: 800; white-space: nowrap; }
+.clan-create { margin-top: 10px; border-top: 1px solid rgba(216,211,200,.18); padding-top: 10px; }
+.founder-hero .social-links { margin-top: 10px; }
+.founder-live { color: var(--crimson-bright); font-weight: 800; }
+.wp-queue-h { margin: 12px 0 6px; }
+.wp-queue-row { align-items: center; }
+@media (prefers-reduced-motion: reduce) {
+  .poll-fill { transition: none; }
+}
