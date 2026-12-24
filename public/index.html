@@ -16,13 +16,13 @@
 <meta name="twitter:image" content="https://vantahowl.onrender.com/wolf-banner.jpg">
 <meta name="twitter:title" content="Vantahowl — Where the Pack Lives">
 <meta name="twitter:description" content="The community home of Bludhound420 and the pack — channels, clips, live chat, a voice & video lounge, quests and Game Night Saturdays 8 PM CT. 🐺🌕">
-<link rel="icon" type="image/webp" href="/wolf.webp?v=forest33">
+<link rel="icon" type="image/webp" href="/wolf.webp?v=forest34">
 <link rel="manifest" href="/manifest.json">
 <link rel="apple-touch-icon" href="/wolf-icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Metal+Mania&family=Cinzel:wght@700;900&family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/style.css?v=forest33">
+<link rel="stylesheet" href="/style.css?v=forest34">
 </head>
 <body>
 <a class="skip-link" href="#mainContent">Skip to content</a>
@@ -165,7 +165,7 @@
 
 <header class="topbar">
   <div class="brand">
-    <img class="brand-wolf" src="/wolf.webp?v=forest33" alt="Vantahowl wolf">
+    <img class="brand-wolf" src="/wolf.webp?v=forest34" alt="Vantahowl wolf">
     <span class="brand-name" id="brandName">VANTAHOWL</span>
   </div>
   <div class="top-actions">
@@ -207,7 +207,7 @@
     <span class="leaf l7"></span>
   </div>
   <div class="hero-inner">
-    <div class="hero-wolf"><img src="/wolf.webp?v=forest33" alt="The Vantahowl wolf — Bludhound420's hellhound howling at the blood moon"></div>
+    <div class="hero-wolf"><img src="/wolf.webp?v=forest34" alt="The Vantahowl wolf — Bludhound420's hellhound howling at the blood moon"></div>
     <h1 id="heroTitle">VANTAHOWL</h1>
     <p class="tagline">ONE PACK. ONE HOWL.</p>
     <p class="announcement" id="announcement"></p>
@@ -268,6 +268,7 @@
         <option value="low">Low</option>
         <option value="high">High</option>
       </select>
+      <p class="muted tiny theme-caption" id="themeCaption"></p>
     </div>
     <button class="btn ghost small rules-btn" id="rulesBtn">📜 Pack Rules</button>
     <div class="side-card rules-panel" id="rulesPanel" hidden>
@@ -400,6 +401,24 @@
         </label>
         <label>🎮 Now playing <input type="text" id="pePlaying" maxlength="60" placeholder="e.g. Warzone"></label>
         <label>Accent color <input type="color" id="peAccent"></label>
+        <fieldset class="profile-links-edit theme-picker">
+          <legend>🎨 Den theme — your look, saved to your account</legend>
+          <p class="muted tiny" id="peSeasonalNow"></p>
+          <div class="theme-label">Accent color</div>
+          <div class="theme-swatches" id="peThemeAccents" role="radiogroup" aria-label="Theme accent color"></div>
+          <label>🌲 Background vibe
+            <select id="peThemeVibe"></select>
+          </label>
+          <p class="muted tiny" id="peThemeVibeDesc"></p>
+          <label>🐾 Cursor trail
+            <select id="peThemeCursor">
+              <option value="off">Off</option>
+              <option value="paw">🐾 Paw Prints</option>
+              <option value="embers">🔥 Embers</option>
+            </select>
+          </label>
+          <p class="muted tiny">Picks preview instantly — hit Save profile to keep them. Cursor trails never run on touch screens or with reduced-motion on.</p>
+        </fieldset>
         <fieldset class="profile-links-edit">
           <legend>🔗 Social links (https:// only)</legend>
           <label>🟢 Kick <input type="text" id="peLinkKick" maxlength="200" placeholder="https://kick.com/you"></label>
@@ -421,6 +440,7 @@
         <label class="btn ghost small file-label">🖼️ Upload banner<input type="file" id="peBannerFile" accept="image/*" hidden></label>
         <span class="file-name" id="peBannerName"></span>
         <button class="btn ghost small" id="peBannerClear">Clear banner</button>
+        <p class="muted tiny">Shop banner designs (Pack Shop 🖼️) equip over your uploaded banner — unequip the design to show your upload again.</p>
         <div><button class="btn primary" id="peSave">Save profile</button></div>
       </div>
       <div class="card" id="emoteCard" hidden>
@@ -830,6 +850,6 @@
 <div id="toasts"></div>
 
 <script src="/socket.io/socket.io.js"></script>
-<script src="/app.js?v=forest33"></script>
+<script src="/app.js?v=forest34"></script>
 </body>
 </html>

@@ -31,6 +31,7 @@ const duelsLib = require('./lib/duels');
 const weeklyQuest = require('./lib/weekly-quest');
 const shopLib = require('./lib/shop');
 const autopilot = require('./lib/autopilot');
+const themesLib = require('./lib/themes');
 
 /* ---------------- config ---------------- */
 const PORT = process.env.PORT || 3000;
@@ -343,6 +344,8 @@ function publicUser(u, viewer) {
      * member's gender is deliberately never exposed here — not even to
      * the owner through this serializer; it stays a server-side field. */
     base.nicknameStyle = u.nicknameStyle || 'auto';
+    /* v1.10.0 theme picks — owner-only; they style the member's own view. */
+    base.theme = { ...themesLib.ensureThemeState(u) };
   }
   return base;
 }
@@ -378,7 +381,7 @@ const SYSTEM_AUTHOR = {
   avatar: '', bio: '', pronouns: '', location: '', favoriteGame: '', platform: '',
   links: { kick: '', youtube: '', twitch: '', instagram: '', tiktok: '', x: '' },
   gamertags: { steam: '', xbox: '', psn: '', nintendo: '', epic: '', discord: '' },
-  pet: null, bot: false, cosmetics: { glow: null, frame: null, title: '' },
+  pet: null, bot: false, cosmetics: { glow: null, frame: null, banner: null, title: '' },
 };
 function authorFor(authorId, viewer) {
   if (authorId === 'system') return SYSTEM_AUTHOR;
@@ -1234,6 +1237,7 @@ app.get('/api/bootstrap', optionalAuth, (req, res) => {
     channels: db.channels.filter((c) => canSeeChannel(c, req.user)).sort((a, b) => a.order - b.order),
     gifts: game.GIFTS, badges: game.BADGES.map(({ id, icon, name, desc }) => ({ id, icon, name, desc })),
     reactions: REACTIONS, vibes: VIBES,
+    themes: themesLib.serialize(req.user && !req.user.banned ? req.user : null),
     emotes: db.emotes.filter((e) => e.status === 'approved').map((e) => ({ name: e.name, image: e.image })),
     wheel: game.WHEEL_SEGMENTS.map((s) => s.amount),
     live: liveState(),
@@ -1483,8 +1487,22 @@ app.patch('/api/me', requireAuth, (req, res) => {
       u.avatar = req.body.avatar;
     } else return res.status(400).json({ error: 'Avatar must be an uploaded image.' });
   }
+  if ('theme' in req.body) {
+    const themed = themesLib.applyTheme(u, req.body.theme);
+    if (themed.error) return res.status(400).json({ error: themed.error });
+  }
+  const newBadges = game.checkBadges(u);
   store.save();
-  res.json({ user: publicUser(u, u) });
+  res.json({ user: publicUser(u, u), newBadges });
+});
+
+/* ---------------- Themes (v1.10.0) ----------------
+ * Seasonal auto themes + the member theme picker catalog. Picks are
+ * saved through PATCH /api/me { theme }; this endpoint serves the
+ * presets, the named seasonal themes and the caller's own picks. */
+app.get('/api/themes', optionalAuth, (req, res) => {
+  const viewer = req.user && !req.user.banned ? req.user : null;
+  res.json(themesLib.serialize(viewer));
 });
 
 /* Reroll my pack nickname. Body may carry { style } — an explicit style
@@ -2157,8 +2175,9 @@ app.post('/api/shop/buy', requireAuth, (req, res) => {
 app.post('/api/shop/equip', requireAuth, (req, res) => {
   const result = shopLib.equip(req.user, req.body && req.body.itemId, req.body && req.body.slot);
   if (result.error) return res.status(400).json({ error: result.error });
+  const newBadges = game.checkBadges(req.user);
   store.save();
-  res.json({ ok: true, equipped: result.equipped, user: publicUser(req.user, req.user), shop: shopLib.serialize(req.user) });
+  res.json({ ok: true, equipped: result.equipped, user: publicUser(req.user, req.user), newBadges, shop: shopLib.serialize(req.user) });
 });
 
 app.post('/api/shop/use', requireAuth, (req, res) => {

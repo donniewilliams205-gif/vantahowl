@@ -13,6 +13,7 @@ const state = {
   emoteUploadUrl: null, bannerUrl: undefined, avatarUrl: undefined,
   notifUnread: 0, notifications: [], motto: null,
   moon: null, clipOfWeek: null, streak: null, flipCall: 'heads',
+  themes: null, themePick: null,
 };
 
 function esc(s) {
@@ -229,6 +230,66 @@ function cosmeticClass(kind, id) {
 function auraClass(aura) {
   return aura ? ' aura-' + esc(aura) : '';
 }
+/* ---- Themes (v1.10.0) ----
+ * Seasonal auto themes + day/night phase are computed from the VIEWER's
+ * local clock, mirroring lib/themes.js rules. Member picks (accent /
+ * vibe / cursor) come from the server on state.me.theme and are applied
+ * here; anonymous visitors keep the defaults. */
+function seasonalThemeNow(now) {
+  const d = now || new Date();
+  const mo = d.getMonth(), day = d.getDate();
+  if (mo === 11 && day >= 20 && day <= 26) return { id: 'christmas-blood-moon', name: 'Christmas Blood Moon', icon: '🎄', season: 'winter' };
+  if (mo === 11 || mo <= 1) return { id: 'winter-frost', name: 'Winter Frost', icon: '❄️', season: 'winter' };
+  if (mo <= 4) return { id: 'moonblossom-spring', name: 'Moonblossom Spring', icon: '🌸', season: 'spring' };
+  if (mo <= 7) return { id: 'ember-summer', name: 'Ember Summer', icon: '🔥', season: 'summer' };
+  return { id: 'blood-harvest', name: 'Blood Harvest', icon: '🍂', season: 'autumn' };
+}
+function dayPhaseNow(now) {
+  const h = (now || new Date()).getHours();
+  if (h >= 5 && h < 8) return { id: 'dawn', name: 'Dawn', icon: '🌅' };
+  if (h >= 8 && h < 17) return { id: 'day', name: 'Day', icon: '☀️' };
+  if (h >= 17 && h < 20) return { id: 'dusk', name: 'Dusk', icon: '🌇' };
+  return { id: 'night', name: 'Night', icon: '🌙' };
+}
+const THEME_FALLBACK_ACCENTS = [
+  { id: 'crimson', name: 'Blood Crimson', color: '#e1062c', bright: '#ff1226', dark: '#8f0420' },
+  { id: 'violet', name: 'Void Violet', color: '#8b5cf6', bright: '#a78bfa', dark: '#5b21b6' },
+  { id: 'frost', name: 'Winter Frost', color: '#38bdf8', bright: '#7dd3fc', dark: '#0369a1' },
+  { id: 'ember', name: 'Ember Orange', color: '#ff7a2e', bright: '#ffb37a', dark: '#c2410c' },
+  { id: 'toxic', name: 'Toxic Mist', color: '#84cc16', bright: '#bef264', dark: '#3f6212' },
+  { id: 'gold', name: 'Den Gold', color: '#d4a017', bright: '#ffd166', dark: '#92600a' },
+  { id: 'rose', name: 'Moon Rose', color: '#ec4899', bright: '#f9a8d4', dark: '#9d174d' },
+];
+function themeAccents() {
+  return (state.themes && state.themes.accents) || THEME_FALLBACK_ACCENTS;
+}
+/* Apply a member's saved picks (or the defaults when signed out). */
+function applyMemberTheme(theme) {
+  const t = theme || { accent: 'crimson', vibe: 'seasonal', cursor: 'embers' };
+  const accent = themeAccents().find((a) => a.id === t.accent) || THEME_FALLBACK_ACCENTS[0];
+  const root = document.documentElement.style;
+  root.setProperty('--crimson', accent.color);
+  root.setProperty('--crimson-bright', accent.bright);
+  root.setProperty('--crimson-dark', accent.dark);
+  root.setProperty('--canopy', accent.bright);
+  if (document.body) {
+    document.body.dataset.accent = accent.id;
+    document.body.dataset.vibe = t.vibe || 'seasonal';
+  }
+  window.__cursorTrailMode = ['off', 'paw', 'embers'].includes(t.cursor) ? t.cursor : 'embers';
+}
+/* Wide profile banner: an equipped Pack Shop design takes the slot;
+ * otherwise the member's uploaded banner image shows. */
+function bannerHtml(u, extraClass) {
+  const design = u && u.cosmetics && u.cosmetics.banner;
+  if (design) {
+    return '<div class="profile-banner-design banner-' + esc(design) + (extraClass ? ' ' + extraClass : '') + '" aria-hidden="true"></div>';
+  }
+  if (u && u.banner) {
+    return '<img class="profile-banner' + (extraClass ? ' ' + extraClass : '') + '" src="' + esc(u.banner) + '" alt="" loading="lazy">';
+  }
+  return '';
+}
 function avatarHtml(a, sizeClass) {
   const cls = 'avatar ' + (sizeClass || 'avatar-sm') +
     cosmeticClass('frame', a && a.cosmetics && a.cosmetics.frame);
@@ -333,7 +394,13 @@ function authorHtml(a) {
   const _now = new Date();
   const _mo = _now.getMonth();
   const season = _mo === 11 || _mo <= 1 ? 'winter' : _mo <= 4 ? 'spring' : _mo <= 7 ? 'summer' : 'autumn';
-  if (document.body) document.body.dataset.season = season;
+  /* v1.10.0 named seasonal themes, incl. Christmas Blood Moon Dec 20–26 */
+  const seasonalTheme = seasonalThemeNow(_now);
+  const christmas = seasonalTheme.id === 'christmas-blood-moon';
+  if (document.body) {
+    document.body.dataset.season = season;
+    document.body.dataset.seasonalTheme = seasonalTheme.id;
+  }
   const winter = season === 'winter';
   /* per-season particle palettes (embers/fireflies stay brand-crimson kin) */
   const LEAF_COLORS = {
@@ -355,7 +422,7 @@ function authorHtml(a) {
     /* keep phones smooth: scale the heavier layers down on small screens */
     const scale = cv.width < 720 ? .55 : 1;
     const lCount = Math.round((amb === 'off' ? 10 : amb === 'high' ? 34 : 20) * scale * (season === 'autumn' ? 1.3 : season === 'winter' ? .35 : season === 'summer' ? .6 : 1));
-    const sCount = !winter || amb === 'off' ? 0 : Math.round((amb === 'high' ? 118 : 63) * scale);
+    const sCount = !winter || amb === 'off' ? 0 : Math.round((amb === 'high' ? 118 : 63) * scale * (christmas ? 1.5 : 1));
     /* smoke wisps hugging the forest floor: none when ambience is off */
     const smCount = amb === 'off' ? 0 : amb === 'high' ? 5 : 3;
     smoke = Array.from({ length: smCount }, (_, i) => ({ fx: (i + .5) / Math.max(smCount, 1) + (Math.random() - .5) * .18, yOff: Math.random() * .09, r: .24 + Math.random() * .2, v: (Math.random() * .008 + .004) * (Math.random() < .5 ? -1 : 1), p: Math.random() * Math.PI * 2 }));
@@ -775,6 +842,8 @@ async function boot() {
   state.reactions = data.reactions;
   state.vibes = data.vibes;
   state.emotes = data.emotes || [];
+  state.themes = data.themes || null;
+  applyMemberTheme(state.me && state.me.theme);
   state.live = data.live || null;
   state.wheel = Array.isArray(data.wheel) ? data.wheel : null;
   if (data.motto) renderMotto(data.motto); else loadMotto();
@@ -2294,6 +2363,63 @@ function updateBioCount() {
   const el = $('#peBioCount');
   if (el) el.textContent = ($('#peBio').value || '').length;
 }
+/* Theme picker (v1.10.0): accent swatches + vibe/cursor selects.
+ * Picks preview instantly via applyMemberTheme; Save profile persists
+ * them server-side (PATCH /api/me { theme }). */
+function renderThemePicker() {
+  const box = $('#peThemeAccents');
+  if (!box || !state.me) return;
+  const saved = state.me.theme || { accent: 'crimson', vibe: 'seasonal', cursor: 'embers' };
+  state.themePick = { ...saved };
+  const seasonal = seasonalThemeNow();
+  const note = $('#peSeasonalNow');
+  if (note) note.textContent = 'Right now: ' + seasonal.icon + ' ' + seasonal.name + ' · ' + dayPhaseNow().icon + ' ' + dayPhaseNow().name + ' forest (your local time).';
+  box.innerHTML = '';
+  for (const a of themeAccents()) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'theme-swatch' + (a.id === state.themePick.accent ? ' selected' : '');
+    b.style.background = a.color;
+    b.title = a.name;
+    b.setAttribute('role', 'radio');
+    b.setAttribute('aria-checked', a.id === state.themePick.accent ? 'true' : 'false');
+    b.setAttribute('aria-label', a.name);
+    b.onclick = () => {
+      state.themePick.accent = a.id;
+      applyMemberTheme(state.themePick);
+      renderThemePickerSelection();
+    };
+    b.dataset.accent = a.id;
+    box.appendChild(b);
+  }
+  const vibes = (state.themes && state.themes.vibes) || [{ id: 'seasonal', name: '🌲 Seasonal (auto)', desc: '' }];
+  const vibeSel = $('#peThemeVibe');
+  vibeSel.innerHTML = vibes.map((v) => '<option value="' + esc(v.id) + '">' + esc(v.name) + '</option>').join('');
+  vibeSel.value = state.themePick.vibe;
+  const paintVibeDesc = () => {
+    const v = vibes.find((x) => x.id === vibeSel.value);
+    $('#peThemeVibeDesc').textContent = v ? v.desc : '';
+  };
+  paintVibeDesc();
+  vibeSel.onchange = () => {
+    state.themePick.vibe = vibeSel.value;
+    applyMemberTheme(state.themePick);
+    paintVibeDesc();
+  };
+  const cursorSel = $('#peThemeCursor');
+  cursorSel.value = state.themePick.cursor;
+  cursorSel.onchange = () => {
+    state.themePick.cursor = cursorSel.value;
+    applyMemberTheme(state.themePick);
+  };
+}
+function renderThemePickerSelection() {
+  $$('#peThemeAccents .theme-swatch').forEach((b) => {
+    const on = state.themePick && b.dataset.accent === state.themePick.accent;
+    b.classList.toggle('selected', !!on);
+    b.setAttribute('aria-checked', on ? 'true' : 'false');
+  });
+}
 function initProfileEdit() {
   const card = $('#profileEditCard');
   if (!state.me) { card.hidden = true; $('#emoteCard').hidden = true; return; }
@@ -2329,6 +2455,7 @@ function initProfileEdit() {
   renderAvatarPreview();
   state.bannerUrl = state.me.banner || '';
   $('#peBannerName').textContent = state.me.banner ? 'Banner set ✓' : '';
+  renderThemePicker();
 }
 $('#peBio').addEventListener('input', updateBioCount);
 $('#peAvatarFile').addEventListener('change', async (ev) => {
@@ -2385,11 +2512,14 @@ $('#peSave').addEventListener('click', async () => {
           epic: $('#peTagEpic').value, discord: $('#peTagDiscord').value,
         },
         nowPlaying: $('#pePlaying').value, accent: $('#peAccent').value,
+        theme: state.themePick || undefined,
         nicknameStyle: $('#peNicknameStyle').value,
         banner: state.bannerUrl, avatar: state.avatarUrl,
       },
     });
     state.me = data.user;
+    applyMemberTheme(state.me.theme);
+    badgeToasts(data.newBadges);
     renderHeader();
     toast('Profile glowing ✨');
     loadPack();
@@ -2819,7 +2949,7 @@ async function showProfile(userId) {
     $('#profileName').innerHTML = authorHtml(u);
     const s = u.stats || {};
     $('#profileBody').innerHTML =
-      (u.banner ? '<img class="profile-banner" src="' + esc(u.banner) + '" alt="" loading="lazy">' : '') +
+      bannerHtml(u) +
       '<div class="profile-head">' + avatarHtml(u, 'avatar-lg') +
       '<div class="profile-head-text"><p class="muted">' + esc(u.statusLine || '') + '</p>' +
       (u.pronouns ? '<p class="muted profile-pronouns">' + esc(u.pronouns) + '</p>' : '') + '</div></div>' +
@@ -3526,6 +3656,7 @@ $('#tabSignup').addEventListener('click', () => {
 });
 function afterAuth(data) {
   state.me = data.user;
+  applyMemberTheme(state.me && state.me.theme);
   state.csrf = data.csrfToken;
   closeAuth();
   checkNewBadges(); // (28)
@@ -3581,21 +3712,38 @@ $('#logoutBtn').addEventListener('click', async () => {
 /* ============================================================
    THE 41-UPDATE PACK — global polish wiring
    ============================================================ */
-/* (4) firefly cursor trail — fine pointers only, honors reduced motion */
+/* Cursor trails (v1.10.0): paw prints / embers / off, chosen in the
+ * profile editor and persisted server-side (window.__cursorTrailMode,
+ * set by applyMemberTheme). Fine pointers only — touch never spawns a
+ * trail — reduced-motion always wins, ambience Off silences it, and
+ * live nodes are capped so it can never hurt performance. */
 (function cursorTrail() {
   if (!matchMedia('(pointer: fine)').matches) return;
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  let last = 0;
-  addEventListener('mousemove', (e) => {
+  let last = 0, live = 0, step = 0;
+  addEventListener('pointermove', (e) => {
+    if (e.pointerType && e.pointerType !== 'mouse' && e.pointerType !== 'pen') return;
+    const mode = window.__cursorTrailMode || 'embers';
+    if (mode === 'off' || live >= 24) return;
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (document.body && document.body.dataset.ambience === 'off') return;
     const now = performance.now();
-    if (now - last < 45) return;
+    if (now - last < (mode === 'paw' ? 110 : 45)) return;
     last = now;
     const d = document.createElement('span');
-    d.className = 'trail-dot';
-    d.style.left = (e.clientX - 3) + 'px';
-    d.style.top = (e.clientY - 3) + 'px';
+    if (mode === 'paw') {
+      step += 1;
+      d.className = 'trail-paw' + (step % 2 ? ' paw-left' : ' paw-right');
+      d.textContent = '🐾';
+      d.style.left = (e.clientX - 7) + 'px';
+      d.style.top = (e.clientY + 6) + 'px';
+    } else {
+      d.className = 'trail-dot';
+      d.style.left = (e.clientX - 3) + 'px';
+      d.style.top = (e.clientY - 3) + 'px';
+    }
+    live += 1;
     document.body.appendChild(d);
-    setTimeout(() => d.remove(), 850);
+    setTimeout(() => { d.remove(); live -= 1; }, mode === 'paw' ? 1100 : 850);
   }, { passive: true });
 })();
 
@@ -3606,7 +3754,9 @@ $('#logoutBtn').addEventListener('click', async () => {
   let v = 'low';
   try { v = localStorage.getItem('vh_ambience') || 'low'; } catch (e) { /* private mode */ }
   sel.value = ['off', 'low', 'high'].includes(v) ? v : 'low';
+  if (document.body) document.body.dataset.ambience = sel.value;
   sel.addEventListener('change', () => {
+    if (document.body) document.body.dataset.ambience = sel.value;
     try { localStorage.setItem('vh_ambience', sel.value); } catch (e) { /* private mode */ }
     if (window.__skyResize) window.__skyResize();
   });
@@ -3824,7 +3974,13 @@ function shopItemCard(item, data) {
   let state = '';
   if (item.kind === 'unlock' && item.owned) state = item.equipped ? '✅ Equipped' : '🎒 Owned';
   else if (item.kind === 'consumable' && item.count > 0) state = '🎒 In your stash ×' + item.count;
+  const preview = item.slot === 'banner'
+    ? '<div class="profile-banner-design shop-banner-preview banner-' + esc(item.id) + '" aria-hidden="true"></div>'
+    : item.slot === 'frame'
+      ? '<div class="shop-frame-preview"><span class="avatar avatar-lg frame-' + esc(item.id) + ' avatar-fallback">🐺</span></div>'
+      : '';
   el.innerHTML =
+    preview +
     '<div class="shop-icon">' + item.icon + '</div>' +
     '<div class="shop-name">' + esc(item.name) + '</div>' +
     '<p class="shop-desc muted">' + esc(item.desc) + '</p>' +
@@ -3919,6 +4075,7 @@ async function shopEquip(itemId, slot) {
       state.me.cosmetics = d.user.cosmetics;
       if (state.me.pet) state.me.pet.aura = d.user.pet ? d.user.pet.aura : null;
     }
+    badgeToasts(d.newBadges);
     toast(itemId ? '✨ Equipped!' : 'Unequipped.');
     renderShop(d.shop);
   } catch (e) { toast(e.message); }
@@ -3997,6 +4154,7 @@ async function showQuickCard(userId, x, y) {
     const u = data.user;
     const isSelf = state.me && state.me.id === u.id;
     quickCard.innerHTML =
+      bannerHtml(u, 'qc-banner') +
       '<div class="qc-head">' + authorHtml(u) + '</div>' +
       (u.statusLine ? '<p class="muted">' + esc(u.statusLine) + '</p>' : '') +
       (u.bio ? '<p class="profile-bio qc-bio">' + esc(u.bio) + '</p>' : '') +
@@ -4141,18 +4299,21 @@ function renderSearchResults(data) {
   if (moon) moon.title = 'Tonight over the forest: ' + name.toLowerCase();
   if (sMoon) sMoon.title = 'Tonight over the forest: ' + name.toLowerCase();
   if (cap) cap.textContent = '🌙 Tonight over the forest: ' + name;
-  const scap = $('#seasonCaption');
-  if (scap) {
-    const sn = document.body.dataset.season || 'winter';
-    const SICON = { spring: '🌸', summer: '🔥', autumn: '🍂', winter: '❄️' };
-    scap.textContent = SICON[sn] + ' Season over the pack: ' + sn[0].toUpperCase() + sn.slice(1);
-  }
-  /* time-of-day ambience: the forest stays dark and crimson — these are
-     whispers of tint, never a light mode */
+  /* time-of-day ambience (v1.10.0 day/night forest): the forest stays
+     dark — dawn/day/dusk/night are whispers of tint layered under the
+     seasonal theme, never a light mode. The hero caption names the
+     active seasonal theme + phase so the look is never a mystery. */
   function tod() {
-    const h = new Date().getHours();
-    const k = h >= 5 && h < 8 ? 'dawn' : h >= 8 && h < 17 ? 'day' : h >= 17 && h < 20 ? 'dusk' : 'night';
-    if (document.body.dataset.tod !== k) document.body.dataset.tod = k;
+    const now = new Date();
+    const phase = dayPhaseNow(now);
+    const theme = seasonalThemeNow(now);
+    if (document.body.dataset.tod !== phase.id) document.body.dataset.tod = phase.id;
+    if (document.body.dataset.seasonalTheme !== theme.id) document.body.dataset.seasonalTheme = theme.id;
+    const label = theme.icon + ' ' + theme.name + ' over the pack · ' + phase.icon + ' ' + phase.name + ' forest';
+    const scap = $('#seasonCaption');
+    if (scap && scap.textContent !== label) scap.textContent = label;
+    const tcap = $('#themeCaption');
+    if (tcap && tcap.textContent !== label) tcap.textContent = label;
   }
   tod(); setInterval(tod, 60000);
 })();

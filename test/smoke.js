@@ -22,6 +22,7 @@ const diceLib = require('../lib/dice');
 const duelsLib = require('../lib/duels');
 const weeklyQuestLib = require('../lib/weekly-quest');
 const shopLib = require('../lib/shop');
+const themesLib = require('../lib/themes');
 const gameLib = require('../lib/game');
 const { dayKey } = require('../lib/util');
 const { BUILTIN_EMOTES } = require('../lib/emotes');
@@ -2246,17 +2247,19 @@ async function main() {
     check('versions are unique',
       new Set(releasesLib.RELEASES.map((r) => r.version)).size === releasesLib.RELEASES.length);
   });
-  await test('releases module: v1.9.0 covers Autopilot', async () => {
-    check('newest release is v1.9.0', latestRelease.version === 'v1.9.0', String(latestRelease.version));
+  await test('releases module: v1.10.0 covers Themes', async () => {
+    check('newest release is v1.10.0', latestRelease.version === 'v1.10.0', String(latestRelease.version));
     const body = latestRelease.notes.join('\n');
-    check('notes announce Autopilot + Daily Trivia',
-      body.includes('AUTOPILOT') && body.includes('DAILY TRIVIA') && body.includes('CLIP OF THE WEEK'));
+    check('notes announce Themes + Christmas Blood Moon + banners',
+      body.includes('THEMES') && body.includes('Christmas Blood Moon') && body.includes('PROFILE BANNERS'));
+    check('v1.9.0 autopilot notes still in the changelog',
+      releasesLib.RELEASES.some((r) => r.version === 'v1.9.0' && r.notes.join('\n').includes('AUTOPILOT')));
     check('v1.8.0 pack shop notes still in the changelog',
       releasesLib.RELEASES.some((r) => r.version === 'v1.8.0' && r.notes.join('\n').includes('PACK SHOP')));
     check('v1.7.0 weekly quest notes still in the changelog',
       releasesLib.RELEASES.some((r) => r.version === 'v1.7.0' && r.notes.join('\n').includes('WEEKLY QUEST')));
-    check('notes announce autopilot highlights + achievements',
-      body.includes('BLOOD MOON') && body.includes('COINFLIP') && body.includes('Blood Moon Spinner'));
+    check('notes announce theme highlights + achievements',
+      body.includes('CURSOR TRAILS') && body.includes('DAY/NIGHT FOREST') && body.includes('Den Decorator'));
     check('previous release v1.6.0 still in the changelog',
       releasesLib.RELEASES.some((r) => r.version === 'v1.6.0' && r.notes.join('\n').includes('FOREST IS ALIVE')));
     check('v1.5.1 still in the changelog',
@@ -2267,7 +2270,7 @@ async function main() {
     const src = fs.readFileSync(path.join(ROOT, 'public', 'app.js'), 'utf8');
     const css = fs.readFileSync(path.join(ROOT, 'public', 'style.css'), 'utf8');
     check('expired contest banner fully removed', !html.includes('contestBanner') && !src.includes('CONTEST_BANNER'));
-    check('asset version bumped to forest33', html.includes('forest33') && !html.includes('forest32'));
+    check('asset version bumped to forest34', html.includes('forest34') && !html.includes('forest33'));
     check('wildlife spawners present (deer/rabbits/cliff wolves)',
       src.includes('nextDeerAt') && src.includes('nextRabbitAt') && src.includes('nextWolfAt') && src.includes('cliffWolves'));
     check('wildlife respects ambience + reduced motion',
@@ -2534,7 +2537,7 @@ async function main() {
 
   console.log('\n[v1.6.0: achievements]');
   await test('achievements: expanded badge set is served and earnable', async () => {
-    check('badge catalog grew to 45', gameLib.BADGES.length === 45, String(gameLib.BADGES.length));
+    check('badge catalog grew to 48', gameLib.BADGES.length === 48, String(gameLib.BADGES.length));
     const boot = await ANON.get('/api/bootstrap');
     check('bootstrap serves every badge def', boot.data.badges.length === gameLib.BADGES.length);
     const ids = boot.data.badges.map((b) => b.id);
@@ -2803,9 +2806,9 @@ async function main() {
 
   /* ---------- v1.8.0: the Pack Shop ---------- */
   console.log('\n[v1.8.0: pack shop]');
-  await test('shop catalog: 16 items, sane prices, valid slots (unit)', async () => {
+  await test('shop catalog: 24 items, sane prices, valid slots (unit)', async () => {
     const cat = shopLib.CATALOG;
-    check('catalog has 16 items', cat.length === 16, String(cat.length));
+    check('catalog has 24 items', cat.length === 24, String(cat.length));
     check('item ids unique', new Set(cat.map((i) => i.id)).size === cat.length);
     check('every item priced 30-1200 with icon/name/desc',
       cat.every((i) => i.price >= 30 && i.price <= 1200 && i.icon && i.name && i.desc));
@@ -2902,7 +2905,7 @@ async function main() {
       shopLib.publicCosmetics(rich).title === r.title);
     /* serialize + state sanitation */
     const anonView = shopLib.serialize(null);
-    check('serialize anon: catalog, no me', anonView.items.length === 16 && anonView.me === null);
+    check('serialize anon: catalog, no me', anonView.items.length === 24 && anonView.me === null);
     const myView = shopLib.serialize(rich);
     check('serialize me: balance + owned/equipped flags',
       myView.me.coins === rich.coins &&
@@ -2920,7 +2923,7 @@ async function main() {
   const shopper = new Client();
   await test('shop API: anon catalog, auth gates, buy + use treat', async () => {
     const anon = await ANON.get('/api/shop');
-    check('anon GET shop 200 with catalog', anon.status === 200 && anon.data.items.length === 16);
+    check('anon GET shop 200 with catalog', anon.status === 200 && anon.data.items.length === 24);
     check('anon sees no balance', anon.data.me === null);
     const ghost = new Client();
     await ghost.post('/api/signup', { username: 'shop_ghost', displayName: 'Ghost', password: 'ghostpass99', dob: '1996-06-06' });
@@ -3104,7 +3107,7 @@ async function main() {
     check('bootstrap carries moon state', boot.data.moon && typeof boot.data.moon.bloodMoon === 'boolean');
     check('bootstrap auto check-in streak', boot.data.streak && boot.data.streak.count >= 1);
     check('bootstrap daily trivia state', boot.data.dailyTrivia && boot.data.dailyTrivia.reward === 20);
-    check('achievements grew to 45', boot.data.badges.length === 45, 'badges ' + boot.data.badges.length);
+    check('achievements grew to 48', boot.data.badges.length === 48, 'badges ' + boot.data.badges.length);
   });
   await test('v1.9.0 autopilot bot posts landed (trivia, howl, spotlight, recap)', async () => {
     const boot = await ANON.get('/api/bootstrap');
@@ -3211,7 +3214,145 @@ async function main() {
     check('clip vote wired', src.includes('/api/clips/') && src.includes('clipvote'));
     check('autopilot console toggles', html.includes('id="amDailyTriviaBot"') && html.includes('id="amBloodMoonBot"') &&
       src.includes('dailyTriviaBot') && src.includes('bloodMoonBot'));
-    check('asset forest33', html.includes('forest33') && !html.includes('forest32'));
+    check('asset forest34', html.includes('forest34') && !html.includes('forest33'));
+  });
+
+
+  /* ---------- v1.10.0: Themes ---------- */
+  console.log('\n[v1.10.0: themes]');
+  await test('v1.10.0 seasonal themes: named windows incl. Christmas Blood Moon (unit)', async () => {
+    const at = (y, m, d) => themesLib.seasonalTheme(new Date(y, m, d)).id;
+    check('Dec 19 is Winter Frost', at(2026, 11, 19) === 'winter-frost');
+    check('Dec 20-26 is Christmas Blood Moon', at(2026, 11, 20) === 'christmas-blood-moon' &&
+      at(2026, 11, 24) === 'christmas-blood-moon' && at(2026, 11, 26) === 'christmas-blood-moon');
+    check('Dec 27 falls back to Winter Frost', at(2026, 11, 27) === 'winter-frost');
+    check('January is Winter Frost', at(2027, 0, 15) === 'winter-frost');
+    check('April is Moonblossom Spring', at(2026, 3, 15) === 'moonblossom-spring');
+    check('July is Ember Summer', at(2026, 6, 15) === 'ember-summer');
+    check('October is Blood Harvest', at(2026, 9, 15) === 'blood-harvest');
+    check('every seasonal theme named + windowed',
+      themesLib.SEASONAL_THEMES.length === 5 &&
+      themesLib.SEASONAL_THEMES.every((t) => t.name && t.icon && t.window && t.season));
+  });
+  await test('v1.10.0 day/night forest phases (unit)', async () => {
+    check('dawn 5-7', themesLib.dayPhase(5).id === 'dawn' && themesLib.dayPhase(7).id === 'dawn');
+    check('day 8-16', themesLib.dayPhase(8).id === 'day' && themesLib.dayPhase(16).id === 'day');
+    check('dusk 17-19', themesLib.dayPhase(17).id === 'dusk' && themesLib.dayPhase(19).id === 'dusk');
+    check('night 20-4', themesLib.dayPhase(20).id === 'night' && themesLib.dayPhase(0).id === 'night' &&
+      themesLib.dayPhase(4).id === 'night');
+  });
+  await test('v1.10.0 theme picker validation + defaults (unit)', async () => {
+    const u = gameLib.ensureUserShape({ id: 'theme_u', username: 'theme_u', displayName: 'T', coins: 0, points: 0, badges: [], stats: {} });
+    check('defaults: crimson/seasonal/embers',
+      u.theme.accent === 'crimson' && u.theme.vibe === 'seasonal' && u.theme.cursor === 'embers');
+    let r = themesLib.applyTheme(u, { accent: 'violet', vibe: 'frost', cursor: 'paw' });
+    check('valid pick applies + counts', r.ok && r.changed && u.theme.accent === 'violet' &&
+      u.theme.vibe === 'frost' && u.theme.cursor === 'paw' && u.stats.themePicks === 1);
+    r = themesLib.applyTheme(u, { accent: 'chartreuse' });
+    check('unknown accent refused, nothing changes', !!r.error && u.theme.accent === 'violet');
+    r = themesLib.applyTheme(u, { vibe: 'disco', cursor: 'off' });
+    check('unknown vibe refused atomically (cursor untouched)', !!r.error && u.theme.cursor === 'paw');
+    r = themesLib.applyTheme(u, { cursor: 'off' });
+    check('cursor-only change does not count as a look pick', r.ok && u.stats.themePicks === 1);
+    r = themesLib.applyTheme(u, 'violet');
+    check('non-object theme refused', !!r.error);
+    const junk = { theme: { accent: 42, vibe: null, cursor: 'sparkles' }, stats: {} };
+    themesLib.ensureThemeState(junk);
+    check('junk theme state sanitizes to defaults',
+      junk.theme.accent === 'crimson' && junk.theme.vibe === 'seasonal' && junk.theme.cursor === 'embers');
+    check('presets cover the promised accents/vibes/cursors',
+      ['crimson', 'violet', 'frost', 'ember', 'toxic', 'gold'].every((id) => themesLib.ACCENTS.some((a) => a.id === id)) &&
+      themesLib.VIBES.some((v) => v.id === 'seasonal') &&
+      ['off', 'paw', 'embers'].every((id) => themesLib.CURSORS.some((c) => c.id === id)));
+    const anon = themesLib.serialize(null, new Date(2026, 11, 24, 22));
+    check('serialize anon: catalog + christmas + night, no me',
+      anon.me === null && anon.seasonalNow.id === 'christmas-blood-moon' && anon.dayPhaseNow.id === 'night');
+  });
+  await test('v1.10.0 shop: animated frames + profile banners (unit)', async () => {
+    const frames = ['frame-frostbite', 'frame-lightning', 'frame-galaxy'].map((id) => shopLib.itemById(id));
+    check('three animated frames priced in line with existing frames',
+      frames.every((f) => f && f.slot === 'frame' && f.kind === 'unlock' && f.price >= 250 && f.price <= 1200));
+    const banners = shopLib.CATALOG.filter((i) => i.slot === 'banner');
+    check('five banner designs, modest prices, all unlocks',
+      banners.length === 5 && banners.every((b) => b.kind === 'unlock' && b.price >= 200 && b.price <= 700));
+    check('banner is a real equip slot', shopLib.SLOTS.includes('banner'));
+    const fakeStore = { data: { ledger: [] } };
+    const mk = (id, coins) => gameLib.ensureUserShape({ id, username: id, displayName: id, coins, points: 0, badges: [], stats: {} });
+    const rich = mk('theme_rich', 3000);
+    const pal = mk('theme_pal', 0);
+    let r = shopLib.buy(fakeStore, rich, 'banner-bloodmoon', null, gameLib.awardCoins);
+    check('buy banner deducts + owns', r.ok && rich.coins === 2700 && rich.shop.owned.includes('banner-bloodmoon'));
+    r = shopLib.equip(rich, 'banner-bloodmoon');
+    check('equip banner shows in public cosmetics + counts',
+      r.ok && shopLib.publicCosmetics(rich).banner === 'banner-bloodmoon' && rich.stats.bannerEquips === 1);
+    r = shopLib.equip(rich, null, 'banner');
+    check('unequip banner clears slot', r.ok && shopLib.publicCosmetics(rich).banner === null);
+    r = shopLib.buy(fakeStore, rich, 'frame-lightning', pal, gameLib.awardCoins);
+    check('animated frame is giftable', r.ok && r.gifted && pal.shop.owned.includes('frame-lightning'));
+    r = shopLib.equip(pal, 'frame-lightning');
+    check('gifted frame equips + shows publicly', r.ok && shopLib.publicCosmetics(pal).frame === 'frame-lightning');
+    /* achievements: banner bearer + frame collector + den decorator */
+    check('Banner Bearer earnable', gameLib.checkBadges(rich).some((b) => b.id === 'banner-first'));
+    for (const id of ['frame-thorn', 'frame-moon', 'frame-frostbite']) {
+      shopLib.buy(fakeStore, rich, id, null, gameLib.awardCoins);
+    }
+    check('Frame Collector at 3 frames', gameLib.checkBadges(rich).some((b) => b.id === 'frame-collector'));
+    themesLib.applyTheme(rich, { accent: 'gold' });
+    check('Den Decorator earnable', gameLib.checkBadges(rich).some((b) => b.id === 'theme-first'));
+  });
+  await test('v1.10.0 themes API: catalog, save picks, validation, persistence shape', async () => {
+    const anon = await ANON.get('/api/themes');
+    check('anon GET themes 200 with catalog, me null',
+      anon.status === 200 && anon.data.accents.length >= 6 && anon.data.me === null &&
+      anon.data.seasonalThemes.length === 5 && !!anon.data.seasonalNow.id);
+    const tw = new Client();
+    const su = await tw.post('/api/signup', { username: 'theme_wolf', displayName: 'Themer', password: 'themepass99', dob: '1998-08-08' });
+    check('signup carries default theme', su.status === 201 && su.data.user.theme.accent === 'crimson' &&
+      su.data.user.theme.vibe === 'seasonal' && su.data.user.theme.cursor === 'embers');
+    const patched = await tw.patch('/api/me', { theme: { accent: 'violet', vibe: 'frost', cursor: 'paw' } });
+    check('PATCH theme saves picks', patched.status === 200 && patched.data.user.theme.accent === 'violet' &&
+      patched.data.user.theme.vibe === 'frost' && patched.data.user.theme.cursor === 'paw');
+    check('Den Decorator badge granted on first pick',
+      (patched.data.newBadges || []).some((b) => b.id === 'theme-first'));
+    const mine = await tw.get('/api/themes');
+    check('GET themes returns my picks', mine.data.me.accent === 'violet' && mine.data.me.cursor === 'paw');
+    const bad = await tw.patch('/api/me', { theme: { accent: 'neon' } });
+    check('invalid accent 400', bad.status === 400);
+    const after = await tw.get('/api/me');
+    check('picks persist + survive the refused patch', after.data.user.theme.accent === 'violet');
+    const boot = await tw.get('/api/bootstrap');
+    check('bootstrap serves theme catalog + my picks',
+      !!boot.data.themes && boot.data.themes.me.vibe === 'frost' && boot.data.user.theme.accent === 'violet');
+    const prof = await ANON.get('/api/users/' + su.data.user.id);
+    check('public profile hides theme picks, banner cosmetic present',
+      prof.status === 200 && !('theme' in prof.data.user) && prof.data.user.cosmetics.banner === null);
+    const unowned = await tw.post('/api/shop/equip', { itemId: 'banner-galaxy-howl' });
+    check('equip unowned banner refused', unowned.status === 400);
+    const shop = await tw.get('/api/shop');
+    check('shop API lists frames + banners',
+      shop.data.items.some((i) => i.id === 'frame-galaxy') &&
+      shop.data.items.filter((i) => i.slot === 'banner').length === 5);
+  });
+  await test('v1.10.0 client: picker, seasonal naming, trails, banners wired', async () => {
+    const html = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
+    const src = fs.readFileSync(path.join(ROOT, 'public', 'app.js'), 'utf8');
+    const css = fs.readFileSync(path.join(ROOT, 'public', 'style.css'), 'utf8');
+    check('theme picker markup', html.includes('id="peThemeAccents"') && html.includes('id="peThemeVibe"') &&
+      html.includes('id="peThemeCursor"') && html.includes('id="themeCaption"'));
+    check('seasonal + day phase mirrored client-side',
+      src.includes('christmas-blood-moon') && src.includes('seasonalThemeNow') && src.includes('dayPhaseNow'));
+    check('member theme applied on load + saved via PATCH',
+      src.includes('applyMemberTheme') && src.includes('theme: state.themePick'));
+    check('cursor trail modes + touch/reduced-motion guards',
+      src.includes('__cursorTrailMode') && src.includes('trail-paw') &&
+      src.includes("pointerType !== 'mouse'") && src.includes('prefers-reduced-motion'));
+    check('banner renders on profile + quick-card',
+      src.includes('bannerHtml(u)') && src.includes("bannerHtml(u, 'qc-banner')"));
+    check('animated frame + banner + vibe + christmas CSS',
+      css.includes('.avatar.frame-frame-lightning') && css.includes('.avatar.frame-frame-galaxy') &&
+      css.includes('.banner-banner-bloodmoon') && css.includes('body[data-vibe="frost"]') &&
+      css.includes('body[data-seasonal-theme="christmas-blood-moon"]') &&
+      css.includes('body[data-tod="dawn"]'));
   });
 
   console.log('\n[persistence]');
