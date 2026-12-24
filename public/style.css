@@ -2170,3 +2170,16 @@ body[data-ambience="off"] .tod-tint { background: none; }
   .slot-reels span.spinning, .scratch-card.revealed, .treasure-chest { animation: none; }
   .race-runner, .boss-hpfill { transition: none; }
 }
+
+/* v1.12.0 Autopilot II — countdown board + welcome quest card */
+.countdown-board { margin-top: 8px; border-top: 1px solid rgba(216,211,200,.18); padding-top: 7px; display: grid; gap: 4px; }
+.cd-row { display: flex; justify-content: space-between; gap: 8px; font-size: 12.5px; }
+.cd-label { color: var(--bone, #d8d3c8); font-weight: 700; }
+.cd-when { color: var(--gold); font-weight: 800; white-space: nowrap; }
+.cd-row.on .cd-when { color: var(--crimson-bright); }
+.welcome-card { border-color: rgba(216,211,200,.45); }
+.welcome-steps { display: grid; gap: 6px; margin: 8px 0; }
+.welcome-step { display: flex; gap: 8px; align-items: baseline; font-size: 14px; }
+.welcome-step.done { opacity: .65; }
+.welcome-step.done .welcome-step-label { text-decoration: line-through; }
+.welcome-step-coins { margin-left: auto; color: var(--gold); font-weight: 800; white-space: nowrap; }

@@ -33,6 +33,7 @@ const shopLib = require('./lib/shop');
 const autopilot = require('./lib/autopilot');
 const themesLib = require('./lib/themes');
 const gamesLib = require('./lib/games');
+const autopilot2 = require('./lib/autopilot2');
 
 /* ---------------- config ---------------- */
 const PORT = process.env.PORT || 3000;
@@ -135,7 +136,7 @@ if (!db.botStats || typeof db.botStats !== 'object') db.botStats = { welcomes: 0
 if (typeof db.botStats.welcomes !== 'number') db.botStats.welcomes = 0;
 if (typeof db.botStats.mottoPosts !== 'number') db.botStats.mottoPosts = 0;
 if (typeof db.botStats.weeklyQuestPosts !== 'number') db.botStats.weeklyQuestPosts = 0;
-for (const k of ['triviaPosts', 'howlPosts', 'spotlightPosts', 'recapPosts', 'anniversaryPosts', 'clipCrowns', 'bloodMoonPosts', 'lotteryPosts', 'bossPosts', 'treasurePosts', 'auctionPosts']) {
+for (const k of ['triviaPosts', 'howlPosts', 'spotlightPosts', 'recapPosts', 'anniversaryPosts', 'clipCrowns', 'bloodMoonPosts', 'lotteryPosts', 'bossPosts', 'treasurePosts', 'auctionPosts', 'quotePosts', 'historyPosts', 'weatherPosts', 'inactiveNudges', 'welcomeChainsCompleted']) {
   if (typeof db.botStats[k] !== 'number') db.botStats[k] = 0;
 }
 
@@ -156,6 +157,20 @@ if (!db.autopilot || typeof db.autopilot !== 'object') db.autopilot = {};
   if (typeof ap.bloodMoonDay !== 'string') ap.bloodMoonDay = '';
   if (!ap.anniversaries || typeof ap.anniversaries !== 'object') ap.anniversaries = {};
   if (!ap.clipOfWeek || typeof ap.clipOfWeek !== 'object') ap.clipOfWeek = null;
+  /* Autopilot II (v1.12.0) daily-post markers, same house rules. */
+  if (typeof ap.quoteDay !== 'string') ap.quoteDay = '';
+  if (typeof ap.historyDay !== 'string') ap.historyDay = '';
+  if (typeof ap.weatherDay !== 'string') ap.weatherDay = '';
+}
+/* Inactive-nudge migration: seed lastActiveAt for existing members
+ * from their last streak day when we have one, else their join date.
+ * Internal only — never serialized in publicUser, never shown. */
+for (const u of db.users) {
+  if (typeof u.lastActiveAt !== 'number' || !(u.lastActiveAt > 0)) {
+    const streakDay = u.streak && u.streak.lastDate
+      ? Date.parse(u.streak.lastDate + 'T12:00:00Z') : NaN;
+    u.lastActiveAt = Number.isFinite(streakDay) ? streakDay : (u.createdAt || Date.now());
+  }
 }
 
 /* Weekly Quest migration: which week the bot last pinned to the board. */
@@ -525,7 +540,12 @@ function botWelcome(user) {
     ? ' Your pack nickname is "' + user.nickname + '" — equip it from your profile whenever you like.'
     : '';
   const dmText = '🐺 Welcome to Vantahowl, ' + user.displayName + '! I\'m the Vantahowl Bot — I keep the den cozy while the pack sleeps.' + nick +
-    '\n\nQuick pointers:\n👋 Say hi in The Lobby\n🐾 Pick a companion in 🐾 Pets\n🎨 Fill out your profile so the pack can find you\n🎮 Game Night is Saturdays 8 PM CT — pull up!\n\nHowl loud, be kind. 🤖';
+    '\n\nQuick pointers:\n👋 Say hi in The Lobby\n🐾 Pick a companion in 🐾 Pets\n🎨 Fill out your profile so the pack can find you\n🎮 Game Night is Saturdays 8 PM CT — pull up!' +
+    (user.welcomeChain
+      ? '\n\n🧭 Your welcome quests are live on the Den Feed (and in 🎯 Pack Quests): post an intro, say hi in chat, react, adopt a companion and spin the Howl Wheel — ' +
+        autopilot2.WELCOME_TOTAL + '🪙 total, paid automatically as you go.'
+      : '') +
+    '\n\nHowl loud, be kind. 🤖';
   const dm = { id: uid('dm_'), fromId: bot.id, toId: user.id, text: dmText, createdAt: Date.now(), read: false };
   db.dms.push(dm);
   if (db.dms.length > 10000) db.dms.splice(0, db.dms.length - 10000);
@@ -776,10 +796,133 @@ function ensureBloodMoon() {
   }
   store.save();
 }
+
+/* ---------------- Autopilot II (v1.12.0) ----------------
+ * Quote of the Day, This Day in Gaming, Weather Howl, the welcome
+ * quest chain and inactive-member nudges. Same house rules as v1.9.0:
+ * lazy (boot + bootstrap), marker-guarded, toggle-off advances the
+ * marker silently, failures stay local. */
+function starwatchChannel() {
+  return db.channels.find((c) => c.name === 'Starwatch') || lobbyChannel();
+}
+/** Quote of the Day: deterministic daily rotation in The Lobby. */
+function ensureQuoteOfDay() {
+  const ap = db.autopilot;
+  const today = dayKey();
+  if (ap.quoteDay === today) return;
+  ap.quoteDay = today;
+  if (automodSettings().quoteBot) {
+    const lobby = lobbyChannel();
+    if (lobby && botSay(lobby, autopilot2.formatQuote(autopilot2.quoteForDay()))) {
+      db.botStats.quotePosts = (db.botStats.quotePosts || 0) + 1;
+    }
+  }
+  store.save();
+}
+/** This Day in Gaming: exact-date history (or fact) in Patch Notes. */
+function ensureGamingHistory() {
+  const ap = db.autopilot;
+  const today = dayKey();
+  if (ap.historyDay === today) return;
+  ap.historyDay = today;
+  if (automodSettings().gamingHistoryBot) {
+    const ch = db.channels.find((c) => c.name === 'Patch Notes') || lobbyChannel();
+    if (ch && botSay(ch, autopilot2.formatGamingHistory(autopilot2.gamingHistoryForDay()))) {
+      db.botStats.historyPosts = (db.botStats.historyPosts || 0) + 1;
+    }
+  }
+  store.save();
+}
+/** Weather Howl: daily flavor forecast in Starwatch (not real weather). */
+function ensureWeatherHowl() {
+  const ap = db.autopilot;
+  const today = dayKey();
+  if (ap.weatherDay === today) return;
+  ap.weatherDay = today;
+  if (automodSettings().weatherBot) {
+    const ch = starwatchChannel();
+    if (ch && botSay(ch, autopilot2.formatWeather(autopilot2.weatherHowl()))) {
+      db.botStats.weatherPosts = (db.botStats.weatherPosts || 0) + 1;
+    }
+  }
+  store.save();
+}
+/**
+ * Record real activity for the inactive-nudge clock. Returning after
+ * a nudged spell earns the Back to the Den badge. Throttled writes:
+ * lastActiveAt only moves when it is over an hour stale.
+ */
+function touchActivity(user) {
+  try {
+    if (!user || user.role === 'bot') return;
+    const now = Date.now();
+    const prev = typeof user.lastActiveAt === 'number' ? user.lastActiveAt : 0;
+    if (user.inactiveNudge && user.inactiveNudge.spell &&
+        user.inactiveNudge.spell === prev && prev &&
+        now - prev >= autopilot2.INACTIVE_AFTER_MS) {
+      user.stats.returnedAfterNudge = (user.stats.returnedAfterNudge || 0) + 1;
+      game.checkBadges(user);
+    }
+    if (now - prev > 3600 * 1000) {
+      user.lastActiveAt = now;
+      store.saveSoon();
+    }
+  } catch (e) { console.error('touch activity failed', e); }
+}
+/**
+ * Inactive members (14+ days) get one private bell per spell, capped
+ * at one per 30 days. Bell only — no email, nothing public, and the
+ * spell marker advances even with the toggle off (house rule).
+ */
+function ensureInactiveNudges() {
+  const enabled = !!automodSettings().inactiveNudgeBot;
+  let changed = false;
+  for (const u of db.users) {
+    const before = JSON.stringify(u.inactiveNudge || null);
+    if (autopilot2.inactiveNudgeDue(u, Date.now(), enabled)) {
+      notifyUser(u.id, 'nudge', autopilot2.NUDGE_TEXT, null, null);
+      db.botStats.inactiveNudges = (db.botStats.inactiveNudges || 0) + 1;
+      changed = true;
+    } else if (JSON.stringify(u.inactiveNudge || null) !== before) {
+      changed = true; // spell consumed silently (toggle off / capped)
+    }
+  }
+  if (changed) store.save();
+}
+/**
+ * Welcome quest chain progress hook. Pays each step once (modest,
+ * one-time), bells the member, and grants badges. Returns
+ * { coins, badges } for handlers that toast, else null. A chain bug
+ * must never break posting/chatting/etc.
+ */
+function bumpWelcomeChain(user, metric) {
+  try {
+    if (!user || user.role === 'bot' || !automodSettings().welcomeQuests) return null;
+    const out = autopilot2.applyWelcomeMetric(user, metric);
+    if (!out) return null;
+    const total = out.coins + out.bonus;
+    if (total > 0) game.awardCoins(store, user, total, 'welcome-chain:' + out.step.id);
+    user.stats.welcomeSteps = (user.stats.welcomeSteps || 0) + 1;
+    if (out.completed) {
+      user.stats.welcomeChains = (user.stats.welcomeChains || 0) + 1;
+      db.botStats.welcomeChainsCompleted = (db.botStats.welcomeChainsCompleted || 0) + 1;
+    }
+    const badges = game.checkBadges(user);
+    notifyUser(user.id, 'welcome-quest',
+      out.completed
+        ? '🧭 Welcome quests complete — First Trail done! +' + total + '🪙 (incl. ' +
+          out.bonus + '🪙 completion bonus). You run with the pack now. 🐺'
+        : '🧭 Welcome quest done: ' + out.step.icon + ' ' + out.step.label + ' +' + out.coins + '🪙',
+      null, null);
+    store.saveSoon();
+    return { coins: total, badges, completed: out.completed };
+  } catch (e) { console.error('welcome chain failed', e); return null; }
+}
 /** Run every autopilot job (each marker-guarded; failures stay local). */
 function ensureAutopilot() {
   for (const job of [ensureDailyTrivia, ensureHowlOfDay, ensureSpotlight,
-    ensureWeeklyRecap, ensureAnniversaries, ensureClipOfWeek, ensureBloodMoon]) {
+    ensureWeeklyRecap, ensureAnniversaries, ensureClipOfWeek, ensureBloodMoon,
+    ensureQuoteOfDay, ensureGamingHistory, ensureWeatherHowl, ensureInactiveNudges]) {
     try { job(); } catch (e) { console.error('autopilot job failed', e); }
   }
 }
@@ -1564,6 +1707,7 @@ app.get('/api/bootstrap', optionalAuth, (req, res) => {
    * no button, no manual step. Milestone bonuses pay automatically. */
   let streak = null;
   if (req.user && !req.user.banned) {
+    touchActivity(req.user);
     bumpPackQuest(req.user, 'visit');
     streak = game.touchStreak(store, req.user);
     game.checkBadges(req.user);
@@ -1617,6 +1761,19 @@ app.get('/api/bootstrap', optionalAuth, (req, res) => {
           ? { id: spot.id, kind: spot.kind, target: spot.target } : null,
       };
     })(),
+    /* v1.12.0 Autopilot II: today's bot posts (for clients that want
+     * them without reading chat), the auto-countdown board (absolute
+     * instants, rendered viewer-local), and my welcome chain. */
+    daily: {
+      quote: autopilot2.quoteForDay(),
+      gamingHistory: autopilot2.gamingHistoryForDay(),
+      weather: autopilot2.weatherHowl(),
+    },
+    countdowns: autopilot2.countdowns(Date.now(), {
+      lotteryDrawAt: ensureGamesState().lottery.drawAt,
+    }),
+    welcomeChain: req.user && !req.user.banned
+      ? autopilot2.serializeWelcomeChain(req.user) : null,
     dmUnread: req.user && !req.user.banned ? dmUnreadCount(req.user) : 0,
     /* Presence: distinct members with a live socket (the bot never
      * connects, so it is never counted). */
@@ -1667,6 +1824,10 @@ app.post('/api/signup', asyncRoute(async (req, res) => {
   });
   user.nickname = generateForStyle(resolveNicknamePool(user), takenNicknames(null));
   user.nicknameEquipped = false;
+  user.lastActiveAt = Date.now();
+  /* Welcome quest chain: fresh joins auto-enroll. Existing members
+   * are never spammed with it — they can opt in from Pack Quests. */
+  if (automodSettings().welcomeQuests) user.welcomeChain = autopilot2.newWelcomeChain();
   db.users.push(user);
   game.awardCoins(store, user, 25, 'welcome');
   const streak = game.touchStreak(store, user);
@@ -1679,6 +1840,30 @@ app.post('/api/signup', asyncRoute(async (req, res) => {
   const csrf = issueSession(res, user);
   res.status(201).json({ user: publicUser(user, user), csrfToken: csrf, streak });
 }));
+
+/* Welcome quest chain opt-in for members who joined before v1.12.0.
+ * Steps they have already done in their pack life count immediately
+ * (paid once, same modest total); fresh joins are auto-enrolled at
+ * signup and just get their current state back. */
+app.post('/api/welcome-chain/claim', requireAuth, (req, res) => {
+  if (!automodSettings().welcomeQuests) {
+    return res.status(403).json({ error: 'Welcome quests are switched off right now.' });
+  }
+  let paid = 0;
+  const badges = [];
+  if (!autopilot2.ensureWelcomeChain(req.user)) {
+    req.user.welcomeChain = autopilot2.newWelcomeChain();
+    for (const metric of autopilot2.welcomeMetricsAlreadyDone(req.user)) {
+      const out = bumpWelcomeChain(req.user, metric);
+      if (out) { paid += out.coins; badges.push(...out.badges); }
+    }
+    store.save();
+  }
+  res.json({
+    ok: true, paid, newBadges: badges, coins: req.user.coins,
+    welcomeChain: autopilot2.serializeWelcomeChain(req.user),
+  });
+});
 
 app.post('/api/login', asyncRoute(async (req, res) => {
   const username = cleanText(req.body.username, 20);
@@ -1977,6 +2162,8 @@ app.post('/api/channels/:id/posts', requireAuth, (req, res) => {
   if (image) req.user.stats.imagePosts += 1;
   grantPetXp(req.user, petsLib.POST_XP);
   const { badges } = reward(store, req.user, { coins: 5, points: 10, reason: 'post', metric: 'posts' });
+  const welcomeOut = bumpWelcomeChain(req.user, 'posts');
+  if (welcomeOut) badges.push(...welcomeOut.badges.filter((b) => !badges.some((x) => x.id === b.id)));
   bumpPackQuest(req.user, 'posts');
   bumpBossDamage(req.user, 'post');
   store.save();
@@ -2078,7 +2265,9 @@ app.post('/api/posts/:id/react', requireAuth, (req, res) => {
     list.push(req.user.id);
     bumpPackQuest(req.user, 'reactions'); // only fresh reactions count
     req.user.stats.reactionsGiven = (req.user.stats.reactionsGiven || 0) + 1;
+    const welcomeOut = bumpWelcomeChain(req.user, 'reactions');
     newBadges = game.checkBadges(req.user);
+    if (welcomeOut) newBadges.push(...welcomeOut.badges.filter((b) => !newBadges.some((x) => x.id === b.id)));
   }
   store.saveSoon();
   res.json({ reactions: serializePost(post, req.user).reactions, newBadges });
@@ -2111,7 +2300,9 @@ app.post('/api/pets/adopt', requireAuth, (req, res) => {
     typeId: def.id, name, xp: 0, adoptedAt: now,
     lastFeed: 0, lastPlay: 0, lastPet: 0, chatXpDate: '', chatXpToday: 0,
   };
+  const welcomeOut = bumpWelcomeChain(req.user, 'adopt');
   const newBadges = game.checkBadges(req.user);
+  if (welcomeOut) newBadges.push(...welcomeOut.badges.filter((b) => !newBadges.some((x) => x.id === b.id)));
   store.save();
   res.status(201).json({ pet: petsLib.summarize(req.user.pet), newBadges });
 });
@@ -2667,6 +2858,7 @@ app.post('/api/arcade/spin', requireAuth, (req, res) => {
   if (req.user.lastSpinDate === today) return res.status(400).json({ error: 'Already spun today — come back tomorrow.' });
   req.user.lastSpinDate = today;
   bumpWeeklyQuest(req.user, 'wheelSpins');
+  const welcomeOut = bumpWelcomeChain(req.user, 'wheelSpins');
   const bloodMoon = autopilot.isBloodMoon();
   const { amount, segment } = game.drawSpin(bloodMoon);
   if (amount > 0) game.awardCoins(store, req.user, amount, 'arcade:spin');
@@ -2674,6 +2866,7 @@ app.post('/api/arcade/spin', requireAuth, (req, res) => {
   if (bloodMoon) req.user.stats.bloodMoonSpins = (req.user.stats.bloodMoonSpins || 0) + 1;
   game.addPoints(req.user, 1);
   const newBadges = game.checkBadges(req.user);
+  if (welcomeOut) newBadges.push(...welcomeOut.badges.filter((b) => !newBadges.some((x) => x.id === b.id)));
   store.save();
   res.json({ ok: true, amount, segment, coins: req.user.coins, newBadges, bloodMoon });
 });
@@ -3874,7 +4067,8 @@ app.put('/api/admin/automod', requireAuth, requireFounder, (req, res) => {
   const b = req.body || {};
   const boolKeys = ['enabled', 'profanity', 'linkGuard', 'floodGuard', 'autoApproveEmotes', 'welcomeBot', 'mottoBot', 'releasesBot', 'weeklyQuestBot',
     'dailyTriviaBot', 'howlBot', 'spotlightBot', 'recapBot', 'anniversaryBot', 'clipWeekBot', 'bloodMoonBot',
-    'lotteryBot', 'bossBot', 'treasureBot', 'auctionBot'];
+    'lotteryBot', 'bossBot', 'treasureBot', 'auctionBot',
+    'quoteBot', 'gamingHistoryBot', 'weatherBot', 'welcomeQuests', 'inactiveNudgeBot'];
   for (const k of boolKeys) {
     if (k in b && typeof b[k] !== 'boolean') {
       return res.status(400).json({ error: 'Setting "' + k + '" must be true or false.' });
@@ -4203,6 +4397,7 @@ io.on('connection', (socket) => {
   const user = socket.user;
   socket.join('user:' + user.id); // personal room for DM notifications
   onlineCounts.set(user.id, (onlineCounts.get(user.id) || 0) + 1);
+  touchActivity(user);
 
   socket.on('chat:join', (channelId) => {
     const channel = findChannel(channelId);
@@ -4311,6 +4506,8 @@ io.on('connection', (socket) => {
     }
     user.stats.chats += 1;
     grantPetXp(user, petsLib.CHAT_XP, { chat: true });
+    bumpWelcomeChain(user, 'chats');
+    touchActivity(user);
     reward(store, user, { coins: 1, points: 1, reason: 'chat', metric: 'chats' });
     bumpPackQuest(user, 'chats');
     bumpBossDamage(user, 'chat');

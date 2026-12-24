@@ -24,6 +24,7 @@ const weeklyQuestLib = require('../lib/weekly-quest');
 const shopLib = require('../lib/shop');
 const themesLib = require('../lib/themes');
 const gamesLib = require('../lib/games');
+const autopilot2Lib = require('../lib/autopilot2');
 const gameLib = require('../lib/game');
 const { dayKey } = require('../lib/util');
 const { BUILTIN_EMOTES } = require('../lib/emotes');
@@ -274,7 +275,7 @@ async function main() {
     check('post 201', r.status === 201, JSON.stringify(r.data));
     alicesPostId = r.data.post.id;
     const after = (await alice.get('/api/me')).data.user.coins;
-    check('coins +5 for post', after === before + 5, before + ' -> ' + after);
+    check('coins +5 for post +5 welcome intro step', after === before + 10, before + ' -> ' + after);
     check('First Howl badge earned', r.data.post.newBadges.some((b) => b.id === 'first-howl'));
   });
   await test('youtube embed post', async () => {
@@ -1331,13 +1332,13 @@ async function main() {
     check('dave gifts erin a rose 201', g.status === 201, JSON.stringify(g.data));
     inbox = await erin.get('/api/notifications');
     check('gift notification created for erin',
-      inbox.data.unreadCount === 1 && inbox.data.notifications[0].type === 'gift' &&
+      inbox.data.unreadCount === 2 && inbox.data.notifications[0].type === 'gift' &&
       inbox.data.notifications[0].refId === erinsPostId, JSON.stringify(inbox.data));
     const dm = await dave.post('/api/dms/' + erin.userId, { text: 'psst, notification check' });
     check('dave DMs erin 201', dm.status === 201, JSON.stringify(dm.data));
     inbox = await erin.get('/api/notifications');
-    check('DM notification created (newest first, unread 2)',
-      inbox.data.unreadCount === 2 && inbox.data.notifications[0].type === 'dm', JSON.stringify(inbox.data));
+    check('DM notification created (newest first, unread 3 incl. welcome bell)',
+      inbox.data.unreadCount === 3 && inbox.data.notifications[0].type === 'dm', JSON.stringify(inbox.data));
     const read = await erin.post('/api/notifications/read', {});
     check('mark-read returns unread 0', read.status === 200 && read.data.unreadCount === 0, JSON.stringify(read.data));
     inbox = await erin.get('/api/notifications');
@@ -1355,7 +1356,9 @@ async function main() {
     const self = await dave.post('/api/channels/' + lobbyId + '/posts', { text: '@dave_howl talking to myself' });
     check('self-mention post 201', self.status === 201);
     inbox = await dave.get('/api/notifications');
-    check('self-mention does NOT notify', inbox.data.unreadCount === before + 1, 'unread ' + inbox.data.unreadCount);
+    check('self-mention does NOT notify (only the welcome-step bell)',
+      inbox.data.unreadCount === before + 2 && inbox.data.notifications[0].type === 'welcome-quest',
+      'unread ' + inbox.data.unreadCount);
     const bobBefore = (await bob.get('/api/notifications')).data.unreadCount;
     await sleep(400); // chat anti-flood is 250ms
     aliceSocket.emit('chat:send', { channelId: lobbyId, text: 'yo @rex_hound you around?' });
@@ -1829,6 +1832,12 @@ async function main() {
         delete u.nicknameEquipped;
       }
     }
+    /* v1.12.0: rex_hound goes quiet for 20 days (nudge due on boot);
+     * luna_wolf predates welcome quests (opt-in path after restart). */
+    const rex = raw.users.find((u) => u.username === 'rex_hound');
+    if (rex) { rex.lastActiveAt = Date.now() - 20 * 864e5; delete rex.inactiveNudge; }
+    const luna = raw.users.find((u) => u.username === 'luna_wolf');
+    if (luna) delete luna.welcomeChain;
     fs.writeFileSync(dbFile, JSON.stringify(raw));
     await startServer();
     const rc = new Client();
@@ -2248,14 +2257,15 @@ async function main() {
     check('versions are unique',
       new Set(releasesLib.RELEASES.map((r) => r.version)).size === releasesLib.RELEASES.length);
   });
-  await test('releases module: v1.11.0 covers Games & Economy', async () => {
-    check('newest release is v1.11.0', latestRelease.version === 'v1.11.0', String(latestRelease.version));
+  await test('releases module: v1.12.0 covers Autopilot II', async () => {
+    check('newest release is v1.12.0', latestRelease.version === 'v1.12.0', String(latestRelease.version));
     const body = latestRelease.notes.join('\n');
-    check('notes announce lottery + slots + boss + auction',
-      body.includes('WEEKLY PACK LOTTERY') && body.includes('HOWL SLOTS') &&
-      body.includes('BOSS BATTLE') && body.includes('AUCTION HOUSE') &&
-      body.includes('TREASURE HUNT') && body.includes('PET RACING') &&
-      body.includes('SCRATCH CARDS'));
+    check('notes announce quote + history + weather + welcome + countdowns',
+      body.includes('QUOTE OF THE DAY') && body.includes('THIS DAY IN GAMING') &&
+      body.includes('WEATHER HOWL') && body.includes('WELCOME QUESTS') &&
+      body.includes('AUTO COUNTDOWNS'));
+    check('v1.11.0 games notes still in the changelog',
+      releasesLib.RELEASES.some((r) => r.version === 'v1.11.0' && r.notes.join('\n').includes('WEEKLY PACK LOTTERY')));
     check('v1.10.0 themes notes still in the changelog',
       releasesLib.RELEASES.some((r) => r.version === 'v1.10.0' && r.notes.join('\n').includes('Christmas Blood Moon')));
     check('v1.9.0 autopilot notes still in the changelog',
@@ -2264,8 +2274,8 @@ async function main() {
       releasesLib.RELEASES.some((r) => r.version === 'v1.8.0' && r.notes.join('\n').includes('PACK SHOP')));
     check('v1.7.0 weekly quest notes still in the changelog',
       releasesLib.RELEASES.some((r) => r.version === 'v1.7.0' && r.notes.join('\n').includes('WEEKLY QUEST')));
-    check('notes announce games achievements',
-      body.includes('Lucky Wolf') && body.includes('Boss Slayer') && body.includes('Treasure Hunter'));
+    check('notes announce autopilot II achievements',
+      body.includes('Trailhead') && body.includes('First Trail') && body.includes('Back to the Den'));
     check('previous release v1.6.0 still in the changelog',
       releasesLib.RELEASES.some((r) => r.version === 'v1.6.0' && r.notes.join('\n').includes('FOREST IS ALIVE')));
     check('v1.5.1 still in the changelog',
@@ -2276,7 +2286,7 @@ async function main() {
     const src = fs.readFileSync(path.join(ROOT, 'public', 'app.js'), 'utf8');
     const css = fs.readFileSync(path.join(ROOT, 'public', 'style.css'), 'utf8');
     check('expired contest banner fully removed', !html.includes('contestBanner') && !src.includes('CONTEST_BANNER'));
-    check('asset version bumped to forest35', html.includes('forest35') && !html.includes('forest34'));
+    check('asset version bumped to forest36', html.includes('forest36') && !html.includes('forest35'));
     check('wildlife spawners present (deer/rabbits/cliff wolves)',
       src.includes('nextDeerAt') && src.includes('nextRabbitAt') && src.includes('nextWolfAt') && src.includes('cliffWolves'));
     check('wildlife respects ambience + reduced motion',
@@ -2543,7 +2553,7 @@ async function main() {
 
   console.log('\n[v1.6.0: achievements]');
   await test('achievements: expanded badge set is served and earnable', async () => {
-    check('badge catalog grew to 60', gameLib.BADGES.length === 60, String(gameLib.BADGES.length));
+    check('badge catalog grew to 63', gameLib.BADGES.length === 63, String(gameLib.BADGES.length));
     const boot = await ANON.get('/api/bootstrap');
     check('bootstrap serves every badge def', boot.data.badges.length === gameLib.BADGES.length);
     const ids = boot.data.badges.map((b) => b.id);
@@ -3113,7 +3123,7 @@ async function main() {
     check('bootstrap carries moon state', boot.data.moon && typeof boot.data.moon.bloodMoon === 'boolean');
     check('bootstrap auto check-in streak', boot.data.streak && boot.data.streak.count >= 1);
     check('bootstrap daily trivia state', boot.data.dailyTrivia && boot.data.dailyTrivia.reward === 20);
-    check('achievements grew to 60', boot.data.badges.length === 60, 'badges ' + boot.data.badges.length);
+    check('achievements grew to 63', boot.data.badges.length === 63, 'badges ' + boot.data.badges.length);
   });
   await test('v1.9.0 autopilot bot posts landed (trivia, howl, spotlight, recap)', async () => {
     const boot = await ANON.get('/api/bootstrap');
@@ -3220,7 +3230,7 @@ async function main() {
     check('clip vote wired', src.includes('/api/clips/') && src.includes('clipvote'));
     check('autopilot console toggles', html.includes('id="amDailyTriviaBot"') && html.includes('id="amBloodMoonBot"') &&
       src.includes('dailyTriviaBot') && src.includes('bloodMoonBot'));
-    check('asset forest35', html.includes('forest35') && !html.includes('forest34'));
+    check('asset forest36', html.includes('forest36') && !html.includes('forest35'));
   });
 
 
@@ -3685,7 +3695,7 @@ async function main() {
     check('anon bid 401', ghostBid.status === 401, 'got ' + ghostBid.status);
   });
   await test('v1.11.0 achievements + toggles + client wiring', async () => {
-    check('badge catalog grew to 60', gameLib.BADGES.length === 60, String(gameLib.BADGES.length));
+    check('badge catalog grew to 63', gameLib.BADGES.length === 63, String(gameLib.BADGES.length));
     const boot = await ANON.get('/api/bootstrap');
     const ids = boot.data.badges.map((b) => b.id);
     for (const id of ['lottery-win', 'slots-jackpot', 'scratch-big', 'race-win',
@@ -3715,8 +3725,195 @@ async function main() {
       src.includes('/api/games/treasure/claim') && src.includes('/api/auctions') &&
       src.includes('prefers-reduced-motion') && css.includes('.treasure-chest') &&
       css.includes('.boss-hpfill') && css.includes('.race-runner'));
-    check('asset forest35', html.includes('forest35') && !html.includes('forest34'));
+    check('asset forest36', html.includes('forest36') && !html.includes('forest35'));
   });
+
+  console.log('\n[autopilot II v1.12.0]');
+  await test('quote / history / weather pure logic', async () => {
+    check('quote pool 60+', autopilot2Lib.QUOTES.length >= 60, String(autopilot2Lib.QUOTES.length));
+    check('quotes unique', new Set(autopilot2Lib.QUOTES.map((q) => q.text)).size === autopilot2Lib.QUOTES.length);
+    const seen = new Set();
+    for (let i = 0; i < autopilot2Lib.QUOTES.length; i++) {
+      seen.add(autopilot2Lib.quoteForDay(Date.UTC(2026, 0, 1) + i * 864e5).index);
+    }
+    check('quote rotation no repeats until pool exhausted', seen.size === autopilot2Lib.QUOTES.length);
+    check('quote deterministic by date',
+      autopilot2Lib.quoteForDay(Date.UTC(2026, 11, 24, 1)).index ===
+      autopilot2Lib.quoteForDay(Date.UTC(2026, 11, 24, 23)).index);
+    check('history dataset decent coverage', Object.keys(autopilot2Lib.GAMING_HISTORY).length >= 50);
+    const doom = autopilot2Lib.gamingHistoryForDay(Date.UTC(2026, 11, 10));
+    check('exact-date history (Doom Dec 10)', doom.exact && doom.text.includes('Doom'));
+    const quiet = autopilot2Lib.gamingHistoryForDay(Date.UTC(2026, 11, 24));
+    check('fallback fact on quiet date, honestly labeled',
+      !quiet.exact && autopilot2Lib.formatGamingHistory(quiet).includes('no big anniversary'));
+    const w = autopilot2Lib.weatherHowl(Date.UTC(2026, 11, 24));
+    check('weather tied to season + moon',
+      w.season === 'winter' && w.theme === 'Christmas Blood Moon' && !!w.moonName);
+    check('weather clearly flavor, not real',
+      autopilot2Lib.formatWeather(w).includes('not real weather'));
+    check('weather deterministic by date',
+      autopilot2Lib.weatherHowl(Date.UTC(2026, 6, 4, 1)).condition ===
+      autopilot2Lib.weatherHowl(Date.UTC(2026, 6, 4, 23)).condition);
+  });
+  await test('welcome chain + inactive nudge pure logic', async () => {
+    const u = { stats: {}, pet: null, lastSpinDate: null, welcomeChain: autopilot2Lib.newWelcomeChain() };
+    const first = autopilot2Lib.applyWelcomeMetric(u, 'posts');
+    check('welcome step pays once', !!first && first.coins === 5 && !first.completed);
+    check('welcome step replay pays nothing', autopilot2Lib.applyWelcomeMetric(u, 'posts') === null);
+    let last = null;
+    for (const m of ['chats', 'reactions', 'adopt', 'wheelSpins']) {
+      last = autopilot2Lib.applyWelcomeMetric(u, m);
+    }
+    check('welcome chain completes with bonus',
+      !!last && last.completed && last.bonus === autopilot2Lib.WELCOME_BONUS);
+    check('welcome total modest one-time', autopilot2Lib.WELCOME_TOTAL === 50);
+    const now = Date.now();
+    const quiet = { role: 'member', banned: false, createdAt: now - 40 * 864e5, lastActiveAt: now - 20 * 864e5 };
+    check('inactive 14d+ nudges', autopilot2Lib.inactiveNudgeDue(quiet, now, true) === true);
+    check('same spell never nudges twice', autopilot2Lib.inactiveNudgeDue(quiet, now, true) === false);
+    const capped = { role: 'member', banned: false, createdAt: now - 90 * 864e5,
+      lastActiveAt: now - 20 * 864e5, inactiveNudge: { spell: 1, lastNudgedAt: now - 5 * 864e5 } };
+    check('nudge capped at one per 30 days', autopilot2Lib.inactiveNudgeDue(capped, now, true) === false);
+    const off = { role: 'member', banned: false, createdAt: now - 40 * 864e5, lastActiveAt: now - 20 * 864e5 };
+    check('toggle off consumes spell silently',
+      autopilot2Lib.inactiveNudgeDue(off, now, false) === false &&
+      autopilot2Lib.inactiveNudgeDue(off, now, true) === false);
+    const active = { role: 'member', banned: false, createdAt: now - 40 * 864e5, lastActiveAt: now - 2 * 864e5 };
+    check('active member never nudged', autopilot2Lib.inactiveNudgeDue(active, now, true) === false);
+    const founderU = { role: 'founder', banned: false, createdAt: now - 90 * 864e5, lastActiveAt: now - 60 * 864e5 };
+    check('founder never nudged', autopilot2Lib.inactiveNudgeDue(founderU, now, true) === false);
+  });
+  await test('auto countdowns pure logic', async () => {
+    const t = Date.UTC(2026, 11, 24, 17); // Thu Dec 24 2026
+    const cds = autopilot2Lib.countdowns(t);
+    check('countdown board has all five',
+      ['game-night', 'blood-moon', 'weekly-quest', 'lottery', 'boss']
+        .every((id) => cds.some((c) => c.id === id)));
+    const gn = cds.find((c) => c.id === 'game-night');
+    const gnCt = new Date(gn.at).toLocaleString('en-US',
+      { timeZone: 'America/Chicago', weekday: 'short', hour: 'numeric', hour12: false });
+    check('game night is Saturday 8 PM CT', gnCt.startsWith('Sat') && gnCt.includes('20'), gnCt);
+    const wq = cds.find((c) => c.id === 'weekly-quest');
+    check('weekly quest reset Monday 00:00 UTC',
+      new Date(wq.at).getUTCDay() === 1 && new Date(wq.at).getUTCHours() === 0);
+    const lot = cds.find((c) => c.id === 'lottery');
+    check('lottery draw Sunday 18:00 UTC',
+      new Date(lot.at).getUTCDay() === 0 && new Date(lot.at).getUTCHours() === 18);
+    const boss = cds.find((c) => c.id === 'boss');
+    check('boss reset Monday 00:00 UTC', boss.at === wq.at);
+    const blood = cds.find((c) => c.id === 'blood-moon');
+    check('blood moon countdown in future', blood.at > t);
+    const on = autopilot2Lib.nextGameNight(Date.UTC(2026, 11, 27, 3)); // Sat 9 PM CT
+    check('game night onNow during the night', on.onNow === true);
+  });
+  await test('daily bot posts fire once + bootstrap payloads', async () => {
+    const boot1 = await ANON.get('/api/bootstrap');
+    const boot2 = await ANON.get('/api/bootstrap');
+    check('bootstrap countdowns + daily payloads',
+      Array.isArray(boot1.data.countdowns) && boot1.data.countdowns.length === 5 &&
+      !!boot1.data.daily.quote.text && !!boot1.data.daily.gamingHistory.text &&
+      !!boot1.data.daily.weather.condition);
+    check('anon gets no welcome chain', boot1.data.welcomeChain === null);
+    const chan = (name) => boot1.data.channels.find((c) => c.name === name);
+    /* Lobby history serves the last 100 and the quote posted at boot
+     * has aged out of that window by now — the bot counter is the
+     * exact-once proof on a fresh one-day-old database. */
+    const amEarly = await founder.get('/api/admin/automod');
+    check('quote of the day posted exactly once (bot counter)',
+      amEarly.data.botStats.quotePosts === 1, String(amEarly.data.botStats.quotePosts));
+    const patchMsgs = (await ANON.get('/api/channels/' + chan('Patch Notes').id + '/messages')).data.messages;
+    check('gaming history posted exactly once in Patch Notes',
+      patchMsgs.filter((m) => m.text.includes('GAMING HISTORY') || m.text.includes('THIS DAY IN GAMING')).length === 1);
+    const starMsgs = (await ANON.get('/api/channels/' + chan('Starwatch').id + '/messages')).data.messages;
+    const weatherMsgs = starMsgs.filter((m) => m.text.includes('WEATHER HOWL'));
+    check('weather howl posted exactly once in Starwatch, labeled flavor',
+      weatherMsgs.length === 1 && weatherMsgs[0].text.includes('not real weather'));
+    const amAfter = await founder.get('/api/admin/automod');
+    check('repeat bootstrap does not repost (markers)',
+      boot2.status === 200 && amAfter.data.botStats.quotePosts === 1 &&
+      amAfter.data.botStats.historyPosts === 1 && amAfter.data.botStats.weatherPosts === 1);
+    check('autopilot II toggles default ON',
+      automodLib.DEFAULT_SETTINGS.quoteBot === true &&
+      automodLib.DEFAULT_SETTINGS.gamingHistoryBot === true &&
+      automodLib.DEFAULT_SETTINGS.weatherBot === true &&
+      automodLib.DEFAULT_SETTINGS.welcomeQuests === true &&
+      automodLib.DEFAULT_SETTINGS.inactiveNudgeBot === true);
+    const am = await founder.get('/api/admin/automod');
+    check('console sees autopilot II toggles + counters',
+      am.data.automod.quoteBot === true && am.data.botStats.quotePosts >= 1 &&
+      am.data.botStats.historyPosts >= 1 && am.data.botStats.weatherPosts >= 1);
+    const bad = await founder.req('PUT', '/api/admin/automod', { quoteBot: 'yes' });
+    check('non-boolean toggle rejected', bad.status === 400, 'got ' + bad.status);
+  });
+  await test('welcome quest chain end to end for a fresh join', async () => {
+    const pup2 = new Client();
+    const s = await pup2.post('/api/signup',
+      { username: 'trail_pup', displayName: 'Trail Pup', password: 'trailpass99', dob: '2002-02-02' });
+    check('fresh join signs up', s.status === 201, 'got ' + s.status);
+    const boot = await pup2.get('/api/bootstrap');
+    check('fresh join auto-enrolled, 0/5 done',
+      boot.data.welcomeChain.enrolled === true && boot.data.welcomeChain.doneCount === 0 &&
+      boot.data.welcomeChain.totalSteps === 5);
+    const lobby = boot.data.channels.find((c) => c.name === 'The Lobby');
+    const post = await pup2.post('/api/channels/' + lobby.id + '/posts', { text: 'hi pack, trail pup here! 🐺' });
+    check('intro post lands', post.status === 201, 'got ' + post.status);
+    const react = await pup2.post('/api/posts/' + post.data.post.id + '/react', { emoji: '🔥' });
+    check('react lands', react.status === 200);
+    const catalog = await pup2.get('/api/pets/catalog');
+    const adopt = await pup2.post('/api/pets/adopt', { typeId: catalog.data.pets[0].id });
+    check('adopt lands', adopt.status === 201, 'got ' + adopt.status);
+    const spin = await pup2.post('/api/arcade/spin', {});
+    check('wheel spin lands', spin.status === 200, 'got ' + spin.status);
+    const sock = await connectSocket(pup2);
+    sock.emit('chat:join', lobby.id);
+    await sleep(150);
+    sock.emit('chat:send', { channelId: lobby.id, text: 'hello from the trail!' });
+    await sleep(600);
+    sock.disconnect();
+    const boot2 = await pup2.get('/api/bootstrap');
+    check('welcome chain completed 5/5',
+      boot2.data.welcomeChain.completed === true && boot2.data.welcomeChain.doneCount === 5,
+      JSON.stringify(boot2.data.welcomeChain));
+    const me = (await pup2.get('/api/me')).data.user;
+    check('welcome coins paid (25 start + 50 chain + activity)',
+      me.coins >= 81, 'coins ' + me.coins);
+    check('First Trail badge earned', me.badges.includes('welcome-chain'));
+    const notifs = (await pup2.get('/api/notifications')).data.notifications;
+    check('completion bell sent', notifs.some((n) => n.text.includes('Welcome quests complete')));
+    const again = await pup2.post('/api/welcome-chain/claim', {});
+    check('claim after completion pays nothing twice', again.status === 200 && again.data.paid === 0);
+    const anon2 = new Client();
+    await anon2.post('/api/signup',
+      { username: 'claim_ghost', displayName: 'Ghost', password: 'ghostpass99', dob: '1996-06-06' });
+    delete anon2.cookies.vh_session; // keep CSRF, drop the session
+    const anonClaim = await anon2.post('/api/welcome-chain/claim', {});
+    check('anon claim 401', anonClaim.status === 401, 'got ' + anonClaim.status);
+  });
+  await test('v1.12.0 client wiring', async () => {
+    const html = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
+    const src = fs.readFileSync(path.join(ROOT, 'public', 'app.js'), 'utf8');
+    const css = fs.readFileSync(path.join(ROOT, 'public', 'style.css'), 'utf8');
+    check('countdown board + welcome slots in page',
+      html.includes('id="countdownBoard"') && html.includes('id="welcomeSlot"') &&
+      html.includes('id="welcomeQuestSlot"'));
+    check('console toggles for autopilot II',
+      html.includes('id="amQuoteBot"') && html.includes('id="amGamingHistoryBot"') &&
+      html.includes('id="amWeatherBot"') && html.includes('id="amWelcomeQuests"') &&
+      html.includes('id="amInactiveNudgeBot"') && src.includes('inactiveNudgeBot'));
+    check('client countdown + welcome wiring',
+      src.includes('renderCountdownBoard') && src.includes('renderWelcomeChain') &&
+      src.includes('/api/welcome-chain/claim') && css.includes('.countdown-board') &&
+      css.includes('.welcome-step'));
+    check('hero auto game night with founder override',
+      src.includes('founderGn') && src.includes('autoGn'));
+    check('asset forest36', html.includes('forest36') && !html.includes('forest35'));
+    const boot = await ANON.get('/api/bootstrap');
+    const ids = boot.data.badges.map((b) => b.id);
+    check('new badges in catalog',
+      ids.includes('welcome-first-step') && ids.includes('welcome-chain') &&
+      ids.includes('returning-wolf'));
+  });
+
 
   console.log('\n[persistence]');
   await test('data survives a full server restart', async () => {
@@ -3780,6 +3977,30 @@ async function main() {
     const sellerNotifs = await auctionSeller.get('/api/notifications');
     check('seller notified of sale with fee math',
       (sellerNotifs.data.notifications || []).some((n) => n.text.includes('sold for 60') && n.text.includes('57')));
+    /* v1.12.0 inactive nudge: one private bell, never public, no repeat. */
+    await ANON.get('/api/bootstrap');
+    const rexClient = new Client();
+    const rexLogin = await rexClient.post('/api/login', { username: 'rex_hound', password: 'goodboy1234' });
+    check('rex can log in after restart', rexLogin.status === 200);
+    const rexNotifs = (await rexClient.get('/api/notifications')).data.notifications;
+    check('inactive nudge bell sent once',
+      rexNotifs.filter((n) => n.text.includes('pack misses you')).length === 1,
+      String(rexNotifs.filter((n) => n.text.includes('pack misses you')).length));
+    await ANON.get('/api/bootstrap');
+    const rexNotifs2 = (await rexClient.get('/api/notifications')).data.notifications;
+    check('inactive nudge does not repeat for same spell',
+      rexNotifs2.filter((n) => n.text.includes('pack misses you')).length === 1);
+    const membersRaw = JSON.stringify((await ANON.get('/api/members')).data);
+    check('inactivity never exposed publicly',
+      !membersRaw.includes('lastActiveAt') && !membersRaw.includes('inactiveNudge'));
+    /* v1.12.0 welcome opt-in for a pre-chain member. */
+    const claim = await rc.post('/api/welcome-chain/claim', {});
+    check('veteran opt-in enrolls with prior steps counted',
+      claim.status === 200 && claim.data.welcomeChain.enrolled === true &&
+      claim.data.welcomeChain.doneCount >= 1,
+      JSON.stringify(claim.data).slice(0, 200));
+    const claim2 = await rc.post('/api/welcome-chain/claim', {});
+    check('veteran opt-in pays only once', claim2.status === 200 && claim2.data.paid === 0);
     const gamesAfter = await ANON.get('/api/games');
     check('games state intact after restart (lottery/boss/treasure)',
       gamesAfter.status === 200 && gamesAfter.data.lottery.ticketsSold >= 2 &&

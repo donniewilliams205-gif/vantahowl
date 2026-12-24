@@ -14,6 +14,7 @@ const state = {
   notifUnread: 0, notifications: [], motto: null,
   moon: null, clipOfWeek: null, streak: null, flipCall: 'heads',
   themes: null, themePick: null, treasure: null,
+  countdowns: null, welcomeChain: null, daily: null,
 };
 
 function esc(s) {
@@ -851,6 +852,10 @@ async function boot() {
   state.clipOfWeek = data.clipOfWeek || null;
   state.streak = data.streak || null;
   state.treasure = data.treasure || null;
+  state.countdowns = data.countdowns || null;
+  state.welcomeChain = data.welcomeChain || null;
+  state.daily = data.daily || null;
+  renderWelcomeChain();
   renderClipWeekCard();
   renderStreakCard();
   if (state.streak && state.streak.bonus > 0) {
@@ -878,10 +883,20 @@ function applySettings() {
   $('#heroTitle').textContent = s.siteName.toUpperCase();
   $('#announcement').textContent = s.announcement || '';
   clearInterval(state.gnTimer);
-  if (s.gameNight && s.gameNight.at) {
+  /* Hero card = the next Game Night. A founder-set future date in the
+   * Console still overrides; otherwise it sets itself to Saturday
+   * 8 PM CT (v1.12.0) — no manual date-setting needed. The sidebar
+   * board below lists every auto countdown. */
+  const founderGn = s.gameNight && s.gameNight.at &&
+    new Date(s.gameNight.at).getTime() > Date.now() - 3 * 36e5
+    ? s.gameNight : null;
+  const autoGn = (state.countdowns || []).find((c) => c.id === 'game-night');
+  const gnAt = founderGn ? new Date(founderGn.at).getTime()
+    : (autoGn ? autoGn.at : (nextGameNight().at || null));
+  if (gnAt) {
     $('#gameNightCard').hidden = false;
-    $('#gnLabel').textContent = '🎮 ' + s.gameNight.label;
-    const target = new Date(s.gameNight.at).getTime();
+    $('#gnLabel').textContent = '🎮 ' + (founderGn ? founderGn.label : 'Game Night — Saturdays 8 PM CT');
+    const target = gnAt;
     const gnTimeEl = $('#gnTime');
     if (gnTimeEl) gnTimeEl.textContent = '🕗 ' + fmtLocal(target);
     const tick = () => {
@@ -3939,7 +3954,9 @@ async function loadGuardian() {
       ['#amAnniversaryBot', 'anniversaryBot'], ['#amClipWeekBot', 'clipWeekBot'],
       ['#amBloodMoonBot', 'bloodMoonBot'], ['#amLotteryBot', 'lotteryBot'],
       ['#amBossBot', 'bossBot'], ['#amTreasureBot', 'treasureBot'],
-      ['#amAuctionBot', 'auctionBot']]) {
+      ['#amAuctionBot', 'auctionBot'], ['#amQuoteBot', 'quoteBot'],
+      ['#amGamingHistoryBot', 'gamingHistoryBot'], ['#amWeatherBot', 'weatherBot'],
+      ['#amWelcomeQuests', 'welcomeQuests'], ['#amInactiveNudgeBot', 'inactiveNudgeBot']]) {
       const el = $(id); if (el) el.checked = s[key] !== false;
     }
     const act = $('#botActivity');
@@ -3952,7 +3969,12 @@ async function loadGuardian() {
         (data.botStats.spotlightPosts || 0) + ' spotlights · ' +
         (data.botStats.recapPosts || 0) + ' recaps · ' +
         (data.botStats.clipCrowns || 0) + ' clips crowned · ' +
-        (data.botStats.bloodMoonPosts || 0) + ' blood moons';
+        (data.botStats.bloodMoonPosts || 0) + ' blood moons · ' +
+        (data.botStats.quotePosts || 0) + ' quotes · ' +
+        (data.botStats.historyPosts || 0) + ' gaming-history posts · ' +
+        (data.botStats.weatherPosts || 0) + ' weather howls · ' +
+        (data.botStats.inactiveNudges || 0) + ' inactive nudges · ' +
+        (data.botStats.welcomeChainsCompleted || 0) + ' welcome chains completed';
     }
   } catch (e) { /* founder only */ }
 }
@@ -3982,6 +4004,11 @@ $('#guardianSave').addEventListener('click', async () => {
         bossBot: $('#amBossBot') ? $('#amBossBot').checked : true,
         treasureBot: $('#amTreasureBot') ? $('#amTreasureBot').checked : true,
         auctionBot: $('#amAuctionBot') ? $('#amAuctionBot').checked : true,
+        quoteBot: $('#amQuoteBot') ? $('#amQuoteBot').checked : true,
+        gamingHistoryBot: $('#amGamingHistoryBot') ? $('#amGamingHistoryBot').checked : true,
+        weatherBot: $('#amWeatherBot') ? $('#amWeatherBot').checked : true,
+        welcomeQuests: $('#amWelcomeQuests') ? $('#amWelcomeQuests').checked : true,
+        inactiveNudgeBot: $('#amInactiveNudgeBot') ? $('#amInactiveNudgeBot').checked : true,
       },
     });
     toast('Pack Guardian settings saved 🛡️');
@@ -4259,8 +4286,82 @@ function tickGnSide() {
   const d = Math.floor(diff / 864e5), h = Math.floor(diff / 36e5) % 24, m = Math.floor(diff / 6e4) % 60, s = Math.floor(diff / 1e3) % 60;
   el.textContent = 'in ' + (d ? d + 'd ' : '') + h + 'h ' + m + 'm ' + s + 's';
 }
+function fmtCountdown(ms) {
+  if (ms <= 0) return 'now';
+  const d = Math.floor(ms / 864e5), h = Math.floor(ms / 36e5) % 24,
+    m = Math.floor(ms / 6e4) % 60, sec = Math.floor(ms / 1e3) % 60;
+  if (d > 0) return 'in ' + d + 'd ' + h + 'h';
+  if (h > 0) return 'in ' + h + 'h ' + m + 'm';
+  return 'in ' + m + 'm ' + sec + 's';
+}
+/* Auto countdown board (v1.12.0): Blood Moon, Weekly Quest reset,
+ * lottery draw and boss reset under the Game Night countdown. Times
+ * are absolute instants from the server, shown viewer-local on hover. */
+function renderCountdownBoard() {
+  const board = $('#countdownBoard');
+  if (!board || !Array.isArray(state.countdowns)) return;
+  const rows = state.countdowns.filter((c) => c.id !== 'game-night');
+  board.innerHTML = rows.map((c) =>
+    '<div class="cd-row' + (c.onNow ? ' on' : '') + '" title="' + esc(fmtLocal(c.at)) + '">' +
+    '<span class="cd-label">' + esc(c.icon) + ' ' + esc(c.label) + '</span>' +
+    '<span class="cd-when">' + (c.onNow && c.id === 'blood-moon'
+      ? '🩸 ON NOW · ends ' + fmtCountdown(c.at - Date.now()).replace(/^in /, '')
+      : fmtCountdown(c.at - Date.now())) + '</span></div>').join('');
+}
 tickGnSide();
-setInterval(tickGnSide, 1000);
+renderCountdownBoard();
+setInterval(() => { tickGnSide(); renderCountdownBoard(); }, 1000);
+
+/* ---------------- Welcome quest chain (v1.12.0) ----------------
+ * Fresh joins are auto-enrolled; the card rides the Den Feed until
+ * the chain is done. Veterans are never spammed — their card lives
+ * only in Pack Quests with an opt-in button. Steps pay automatically. */
+function welcomeCardHtml(wc, opts) {
+  const steps = wc.steps.map((st) =>
+    '<div class="welcome-step' + (st.done ? ' done' : '') + '">' +
+    '<span>' + (st.done ? '✅' : st.icon) + '</span>' +
+    '<span class="welcome-step-label"><b>' + esc(st.label) + '</b> — ' + esc(st.desc) + '</span>' +
+    '<span class="welcome-step-coins">' + st.coins + '🪙</span></div>').join('');
+  let foot = '';
+  if (!wc.enrolled) {
+    foot = '<p class="muted tiny">Joined before welcome quests existed? Opt in — steps you have already done in your pack life count right away.</p>' +
+      '<button class="btn gold small" data-welcome-claim>Start my welcome quests (' + wc.totalCoins + '🪙)</button>';
+  } else if (wc.completed) {
+    foot = '<span class="founder-badge">✅ First Trail complete — you run with the pack 🐺</span>';
+  } else {
+    foot = '<p class="muted tiny">' + wc.doneCount + '/' + wc.totalSteps +
+      ' done · finish all five for a +' + wc.bonus + '🪙 bonus. Coins pay themselves as you go.</p>';
+  }
+  return '<div class="card welcome-card"><h3>🧭 Welcome Quests — your first trail</h3>' +
+    '<div class="welcome-steps">' + steps + '</div>' + foot + '</div>';
+}
+function renderWelcomeChain() {
+  const wc = state.welcomeChain;
+  const feedSlot = $('#welcomeSlot');
+  const questSlot = $('#welcomeQuestSlot');
+  if (!wc || !state.me) {
+    if (feedSlot) feedSlot.innerHTML = '';
+    if (questSlot) questSlot.innerHTML = '';
+    return;
+  }
+  /* Feed card only for enrolled wolves still on the trail. */
+  if (feedSlot) feedSlot.innerHTML = wc.enrolled && !wc.completed ? welcomeCardHtml(wc) : '';
+  if (questSlot) questSlot.innerHTML = welcomeCardHtml(wc);
+  $$('[data-welcome-claim]').forEach((btn) => {
+    btn.onclick = async () => {
+      try {
+        const data = await api('/api/welcome-chain/claim', { method: 'POST', body: {} });
+        state.welcomeChain = data.welcomeChain;
+        if (typeof data.coins === 'number') setCoins(data.coins);
+        badgeToasts(data.newBadges);
+        toast(data.paid > 0
+          ? '🧭 Welcome quests started — +' + data.paid + '🪙 for steps already done!'
+          : '🧭 Welcome quests started — good hunting!');
+        renderWelcomeChain();
+      } catch (e) { toast(e.message); }
+    };
+  });
+}
 
 /* (16) pack member + online counts */
 async function loadPackCounts() {
