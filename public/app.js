@@ -14,7 +14,7 @@ const state = {
   notifUnread: 0, notifications: [], motto: null,
   moon: null, clipOfWeek: null, streak: null, flipCall: 'heads',
   themes: null, themePick: null, treasure: null,
-  countdowns: null, welcomeChain: null, daily: null, weeklyPoll: null,
+  countdowns: null, welcomeChain: null, daily: null, weeklyPoll: null, winter: null,
 };
 
 function esc(s) {
@@ -858,6 +858,7 @@ async function boot() {
   state.welcomeChain = data.welcomeChain || null;
   state.daily = data.daily || null;
   if (data.weeklyPoll) renderWeeklyPoll(data.weeklyPoll); else loadWeeklyPoll();
+  if (data.winter) renderWinter(data.winter); else loadWinter();
   renderWelcomeChain();
   renderClipWeekCard();
   renderStreakCard();
@@ -1696,6 +1697,8 @@ $$('.side-nav button').forEach((b) => b.addEventListener('click', () => {
   if (b.dataset.nav === 'kudoswall') loadKudosWall();
   if (b.dataset.nav === 'clans') loadClans();
   if (b.dataset.nav === 'founderden') loadFounderDen();
+  if (b.dataset.nav === 'newyear') loadNewYear();
+  if (b.dataset.nav === 'yearbook') loadYearbook();
 }));
 
 /* ---------------- pack view ---------------- */
@@ -1867,6 +1870,7 @@ function renderWheel() {
 function loadArcade() {
   loadArcadeBoard();
   loadGames();
+  loadWinter(); // talent show results + hype/lucky sidebar
   renderWheel();
   const today = new Date().toISOString().slice(0, 10);
   const spun = state.me && state.me.lastSpinDate === today;
@@ -2184,6 +2188,10 @@ function renderTreasureCard() {
       '. A fresh chest hides tomorrow — watch The Lobby for the hint.</p>'
     : '<p>🧰 A chest worth <b>' + t.prize + '🪙</b> is hidden <b>' + esc(t.hint) +
       '</b> today. First wolf to spot and click it claims the coins!</p>' +
+      (t.map ? '<p>🗺️ <b>Treasure map</b> ' + t.map.nodes.map((n, i) =>
+        i <= t.map.stage ? n : '❔').join('—') + '</p>' +
+        t.map.clues.map((c) => '<p class="muted">' + esc(c) + '</p>').join('') +
+        (t.map.nextClueAt ? '<p class="muted tiny">Next clue unlocks ' + esc(t.map.nextClueAt) + '.</p>' : '') : '') +
       (state.me ? '' : '<p class="muted">Sign in to hunt.</p>');
 }
 /* The chest itself: a subtle button placed in the spot the server
@@ -2238,6 +2246,142 @@ async function claimTreasure() {
   } catch (e) {
     toast(e.message);
     loadGames();
+  }
+}
+
+
+/* ---------------- Winter Howl (v1.14.0) ----------------
+ * Sidebar card (hype / lucky / founder message), New Year view with
+ * viewer-local countdown + resolution wall, talent results, yearbook. */
+let winterTimer = null;
+function fmtCountdown(ms) {
+  if (ms <= 0) return '🎆 Happy New Year, pack!';
+  const s = Math.floor(ms / 1000);
+  const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600);
+  const m = Math.floor((s % 3600) / 60), sec = s % 60;
+  return (d ? d + 'd ' : '') + h + 'h ' + m + 'm ' + sec + 's';
+}
+function renderWinter(w) {
+  if (!w) return;
+  state.winter = w;
+  const el = $('#winterBody');
+  if (el) {
+    const hypePct = Math.min(100, Math.round((w.hype.points / w.hype.goal) * 100));
+    el.innerHTML =
+      '<p>👑 <b>Founder message:</b> “' + esc(w.founderMessage.text) + '”' +
+      '<br><span class="muted tiny">auto-posted by Vantahowl Bot for BludHound420 (auto-approved)</span></p>' +
+      '<p>🔥 <b>Hype meter:</b> ' + w.hype.points + '/' + w.hype.goal +
+      (w.hype.onNow ? ' — <b>Game Night is ON</b>, post/chat to feed it!' :
+        ' — fills Saturdays 8 PM CT (' + esc(fmtLocal(w.hype.nextAt)) + ' your time)') + '</p>' +
+      '<div class="poll-bar" aria-hidden="true"><div class="poll-fill" style="width:' + hypePct + '%"></div></div>' +
+      (w.lucky.active
+        ? '<p>🍀 <b>Lucky Howl Hour is OPEN</b> until ' + esc(fmtLocal(w.lucky.endAt)) +
+          (w.lucky.claimedByMe ? ' — you already caught +' + w.lucky.reward + '🪙' :
+            ' — post or chat for +' + w.lucky.reward + '🪙!') + '</p>'
+        : '<p class="muted">🍀 Lucky Howl Hour: a surprise 60-min bonus window opens daily — watch The Lobby.</p>') +
+      (w.snowball.inSeason
+        ? '<p class="muted">❄️ Snowball season! Type <b>/snowball @username</b> in chat.</p>' : '');
+  }
+  renderTalent(w.talent);
+  renderNewYear(w);
+}
+async function loadWinter() {
+  try {
+    const d = await api('/api/winter');
+    renderWinter(d.winter);
+  } catch (e) { /* sidebar is decorative; never break the den */ }
+}
+function renderTalent(show) {
+  const el = $('#talentBody');
+  if (!el) return;
+  if (!show || !show.entries || !show.entries.length) {
+    el.innerHTML = '<p class="muted">🎤 No companions performed yet today — adopt one in 🐾 Pets and it auto-enters tomorrow\'s show. Podium pays 15/10/5🪙 + pet XP.</p>';
+    return;
+  }
+  el.innerHTML = '<p>' + show.category.icon + ' <b>' + esc(show.category.name) + '</b> — ' +
+    esc(show.category.flavor) + '<br><span class="muted tiny">' + show.totalEntries +
+    ' companions auto-entered · results announced in The Lobby · new category daily</span></p>' +
+    show.entries.map((e) =>
+      '<p>' + (e.place === 1 ? '🏆' : '#' + e.place) + ' ' + e.emoji + ' <b>' + esc(e.petName) +
+      '</b> Lv' + e.level + ' (@' + esc(e.username) + ') — ' + e.score + ' pts' +
+      (e.prize ? ' · +' + e.prize + '🪙 +' + e.xp + ' XP' : '') + '</p>').join('');
+}
+function renderNewYear(w) {
+  const title = $('#newYearTitle');
+  const body = $('#newYearBody');
+  const wall = $('#resolutionWall');
+  const form = $('#resolutionForm');
+  if (!body || !wall) return;
+  const ny = w.newYear;
+  /* Viewer-local New Year: Jan 1 00:00 on the viewer's own clock. */
+  const now = new Date();
+  let localTarget = new Date(now.getFullYear() + (now.getMonth() === 11 ? 1 : 1), 0, 1).getTime();
+  if (localTarget <= Date.now()) localTarget = new Date(now.getFullYear() + 1, 0, 1).getTime();
+  if (title) title.textContent = '🎆 New Year ' + ny.wallYear + ' — Pack Countdown';
+  const tick = () => {
+    const cd = $('#newYearCountdown');
+    if (cd) cd.textContent = fmtCountdown(localTarget - Date.now());
+  };
+  body.innerHTML = '<p class="gn-side-count" id="newYearCountdown">…</p>' +
+    '<p class="muted">Until Jan 1, ' + new Date(localTarget).getFullYear() +
+    ' at midnight <b>your time</b> (' + esc(fmtLocal(localTarget)) + '). ' +
+    (ny.phase === 'archive'
+      ? 'The ' + ny.wallYear + ' resolution wall stays up all year — check in on your howl.'
+      : 'Pin your resolution below and start the year howling.') + '</p>';
+  tick();
+  if (winterTimer) clearInterval(winterTimer);
+  winterTimer = setInterval(tick, 1000);
+  if (form) {
+    form.innerHTML = state.me
+      ? '<input type="text" id="resolutionInput" maxlength="160" placeholder="My ' + ny.wallYear +
+        ' resolution is…" value="' + esc(ny.myResolution ? ny.myResolution.text : '') + '">' +
+        '<button class="btn primary small" id="resolutionBtn">' +
+        (ny.myResolution ? 'Update my resolution 📌' : 'Pin it (+' + ny.reward + '🪙) 📌') + '</button>'
+      : '<p class="muted">Sign in to pin your resolution (+' + ny.reward + '🪙).</p>';
+    const btn = $('#resolutionBtn');
+    if (btn) btn.onclick = async () => {
+      const text = $('#resolutionInput').value.trim();
+      if (!text) return toast('Write your resolution first. 🎆');
+      try {
+        const d = await api('/api/winter/resolution', { method: 'POST', body: { text } });
+        setCoins(d.coins);
+        badgeToasts(d.newBadges);
+        toast(d.paid ? '📌 Resolution pinned! +' + d.paid + '🪙' : '📌 Resolution updated!');
+        renderWinter(d.winter);
+      } catch (e) { toast(e.message); }
+    };
+  }
+  wall.innerHTML = ny.resolutions.length
+    ? ny.resolutions.map((r) =>
+      '<p>📌 ' + authorHtml(r.author) + ' — “' + esc(r.text) + '”' +
+      (r.mine ? ' <span class="muted tiny">(yours)</span>' : '') + '</p>').join('')
+    : '<p class="muted">No resolutions pinned yet — be the first wolf on the wall. 🐺</p>';
+}
+async function loadNewYear() { await loadWinter(); }
+async function loadYearbook() {
+  const el = $('#yearbookBody');
+  if (!el) return;
+  try {
+    const d = await api('/api/yearbook');
+    const y = d.yearbook;
+    const postLine = (p, i) => '<p>#' + (i + 1) + ' ' + authorHtml(p.author) + ' — “' +
+      esc(String(p.text || '').slice(0, 140)) + '” <span class="muted tiny">(' + p.score + ' pack love)</span></p>';
+    el.innerHTML =
+      '<div class="card"><h3>📖 Pack Yearbook ' + y.year + '</h3>' +
+      '<p class="muted">Auto-built from live den data every time you open it — zero manual uploads, ever.</p>' +
+      '<p>🐺 ' + y.stats.members + ' wolves · 📝 ' + y.stats.postsTotal + ' posts (' +
+      y.stats.postsThisYear + ' this year) · 🌕 ' + y.stats.howlsTotal + ' howls · 📺 ' +
+      y.stats.channels + ' channels · 🎆 ' + y.stats.resolutions + ' resolutions for ' + y.resolutionYear + '</p></div>' +
+      '<div class="card"><h3>🏆 Top Posts</h3>' +
+      (y.topPosts.length ? y.topPosts.map(postLine).join('') : '<p class="muted">No posts yet — the yearbook is waiting for its first legend.</p>') + '</div>' +
+      '<div class="card"><h3>🎬 Top Clips</h3>' +
+      (y.topClips.length ? y.topClips.map(postLine).join('') : '<p class="muted">No clips crowned yet — drop one in Clips &amp; Videos!</p>') + '</div>' +
+      '<div class="card"><h3>👑 Top Wolves</h3>' +
+      y.topMembers.map((u, i) => '<p>#' + (i + 1) + ' ' + authorHtml(u) + '</p>').join('') + '</div>' +
+      '<div class="card"><h3>🌱 Newest Packmates</h3>' +
+      y.newestMembers.map((u) => '<p>' + authorHtml(u) + '</p>').join('') + '</div>';
+  } catch (e) {
+    el.innerHTML = '<div class="card"><p class="muted">Yearbook hiccup: ' + esc(e.message) + '</p></div>';
   }
 }
 
@@ -4314,7 +4458,9 @@ async function loadGuardian() {
       ['#amAuctionBot', 'auctionBot'], ['#amQuoteBot', 'quoteBot'],
       ['#amGamingHistoryBot', 'gamingHistoryBot'], ['#amWeatherBot', 'weatherBot'],
       ['#amWelcomeQuests', 'welcomeQuests'], ['#amInactiveNudgeBot', 'inactiveNudgeBot'],
-      ['#amWeeklyPollBot', 'weeklyPollBot']]) {
+      ['#amWeeklyPollBot', 'weeklyPollBot'], ['#amNewYearBot', 'newYearBot'],
+      ['#amTalentShowBot', 'talentShowBot'], ['#amHypeBot', 'hypeBot'],
+      ['#amLuckyHowlBot', 'luckyHowlBot'], ['#amFounderMessageBot', 'founderMessageBot']]) {
       const el = $(id); if (el) el.checked = s[key] !== false;
     }
     const act = $('#botActivity');
@@ -4333,7 +4479,11 @@ async function loadGuardian() {
         (data.botStats.weatherPosts || 0) + ' weather howls · ' +
         (data.botStats.inactiveNudges || 0) + ' inactive nudges · ' +
         (data.botStats.welcomeChainsCompleted || 0) + ' welcome chains completed · ' +
-        (data.botStats.pollPosts || 0) + ' weekly polls announced';
+        (data.botStats.pollPosts || 0) + ' weekly polls announced · ' +
+        (data.botStats.talentPosts || 0) + ' talent shows · ' +
+        (data.botStats.founderMsgPosts || 0) + ' founder messages · ' +
+        (data.botStats.luckyPosts || 0) + ' lucky hours · ' +
+        (data.botStats.hypePosts || 0) + ' hype howls';
     }
   } catch (e) { /* founder only */ }
 }
@@ -4369,6 +4519,11 @@ $('#guardianSave').addEventListener('click', async () => {
         welcomeQuests: $('#amWelcomeQuests') ? $('#amWelcomeQuests').checked : true,
         inactiveNudgeBot: $('#amInactiveNudgeBot') ? $('#amInactiveNudgeBot').checked : true,
         weeklyPollBot: $('#amWeeklyPollBot') ? $('#amWeeklyPollBot').checked : true,
+        newYearBot: $('#amNewYearBot') ? $('#amNewYearBot').checked : true,
+        talentShowBot: $('#amTalentShowBot') ? $('#amTalentShowBot').checked : true,
+        hypeBot: $('#amHypeBot') ? $('#amHypeBot').checked : true,
+        luckyHowlBot: $('#amLuckyHowlBot') ? $('#amLuckyHowlBot').checked : true,
+        founderMessageBot: $('#amFounderMessageBot') ? $('#amFounderMessageBot').checked : true,
       },
     });
     toast('Pack Guardian settings saved 🛡️');

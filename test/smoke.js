@@ -26,6 +26,7 @@ const themesLib = require('../lib/themes');
 const gamesLib = require('../lib/games');
 const autopilot2Lib = require('../lib/autopilot2');
 const gameLib = require('../lib/game');
+const winterLib = require('../lib/winter');
 const { dayKey } = require('../lib/util');
 const { BUILTIN_EMOTES } = require('../lib/emotes');
 
@@ -2258,9 +2259,15 @@ async function main() {
     check('versions are unique',
       new Set(releasesLib.RELEASES.map((r) => r.version)).size === releasesLib.RELEASES.length);
   });
-  await test('releases module: v1.13.0 Community + v1.12.0 Autopilot II', async () => {
-    check('newest release is v1.13.0', latestRelease.version === 'v1.13.0', String(latestRelease.version));
-    const communityBody = latestRelease.notes.join('\n');
+  await test('releases module: v1.14.0 Winter Howl + v1.13.0 Community', async () => {
+    check('newest release is v1.14.0', latestRelease.version === 'v1.14.0', String(latestRelease.version));
+    const winterBody = latestRelease.notes.join('\n');
+    check('notes announce all eight winter features',
+      winterBody.includes('RESOLUTION WALL') && winterBody.includes('TREASURE MAP') &&
+      winterBody.includes('TALENT SHOWS') && winterBody.includes('HYPE METER') &&
+      winterBody.includes('SNOWBALL FIGHTS') && winterBody.includes('YEARBOOK') &&
+      winterBody.includes('LUCKY HOWL HOURS') && winterBody.includes('FOUNDER MESSAGE OF THE DAY'));
+    const communityBody = releasesLib.RELEASES.find((r) => r.version === 'v1.13.0').notes.join('\n');
     check('notes announce polls + confession + kudos wall + clans + founder den',
       communityBody.includes('WEEKLY PACK POLLS') && communityBody.includes('CONFESSION DEN') &&
       communityBody.includes('KUDOS WALL') && communityBody.includes('CLAN HOUSES') &&
@@ -2292,7 +2299,7 @@ async function main() {
     const src = fs.readFileSync(path.join(ROOT, 'public', 'app.js'), 'utf8');
     const css = fs.readFileSync(path.join(ROOT, 'public', 'style.css'), 'utf8');
     check('expired contest banner fully removed', !html.includes('contestBanner') && !src.includes('CONTEST_BANNER'));
-    check('asset version bumped to forest37', html.includes('forest37') && !html.includes('forest36'));
+    check('asset version bumped to forest38', html.includes('forest38') && !html.includes('forest37'));
     check('wildlife spawners present (deer/rabbits/cliff wolves)',
       src.includes('nextDeerAt') && src.includes('nextRabbitAt') && src.includes('nextWolfAt') && src.includes('cliffWolves'));
     check('wildlife respects ambience + reduced motion',
@@ -2559,7 +2566,7 @@ async function main() {
 
   console.log('\n[v1.6.0: achievements]');
   await test('achievements: expanded badge set is served and earnable', async () => {
-    check('badge catalog grew to 71', gameLib.BADGES.length === 71, String(gameLib.BADGES.length));
+    check('badge catalog grew to 79', gameLib.BADGES.length === 79, String(gameLib.BADGES.length));
     const boot = await ANON.get('/api/bootstrap');
     check('bootstrap serves every badge def', boot.data.badges.length === gameLib.BADGES.length);
     const ids = boot.data.badges.map((b) => b.id);
@@ -3129,7 +3136,7 @@ async function main() {
     check('bootstrap carries moon state', boot.data.moon && typeof boot.data.moon.bloodMoon === 'boolean');
     check('bootstrap auto check-in streak', boot.data.streak && boot.data.streak.count >= 1);
     check('bootstrap daily trivia state', boot.data.dailyTrivia && boot.data.dailyTrivia.reward === 20);
-    check('achievements grew to 71', boot.data.badges.length === 71, 'badges ' + boot.data.badges.length);
+    check('achievements grew to 79', boot.data.badges.length === 79, 'badges ' + boot.data.badges.length);
   });
   await test('v1.9.0 autopilot bot posts landed (trivia, howl, spotlight, recap)', async () => {
     const boot = await ANON.get('/api/bootstrap');
@@ -3236,7 +3243,7 @@ async function main() {
     check('clip vote wired', src.includes('/api/clips/') && src.includes('clipvote'));
     check('autopilot console toggles', html.includes('id="amDailyTriviaBot"') && html.includes('id="amBloodMoonBot"') &&
       src.includes('dailyTriviaBot') && src.includes('bloodMoonBot'));
-    check('asset forest37', html.includes('forest37') && !html.includes('forest36'));
+    check('asset forest38', html.includes('forest38') && !html.includes('forest37'));
   });
 
 
@@ -3701,7 +3708,7 @@ async function main() {
     check('anon bid 401', ghostBid.status === 401, 'got ' + ghostBid.status);
   });
   await test('v1.11.0 achievements + toggles + client wiring', async () => {
-    check('badge catalog grew to 71', gameLib.BADGES.length === 71, String(gameLib.BADGES.length));
+    check('badge catalog grew to 79', gameLib.BADGES.length === 79, String(gameLib.BADGES.length));
     const boot = await ANON.get('/api/bootstrap');
     const ids = boot.data.badges.map((b) => b.id);
     for (const id of ['lottery-win', 'slots-jackpot', 'scratch-big', 'race-win',
@@ -3731,7 +3738,7 @@ async function main() {
       src.includes('/api/games/treasure/claim') && src.includes('/api/auctions') &&
       src.includes('prefers-reduced-motion') && css.includes('.treasure-chest') &&
       css.includes('.boss-hpfill') && css.includes('.race-runner'));
-    check('asset forest37', html.includes('forest37') && !html.includes('forest36'));
+    check('asset forest38', html.includes('forest38') && !html.includes('forest37'));
   });
 
   console.log('\n[autopilot II v1.12.0]');
@@ -3912,7 +3919,7 @@ async function main() {
       css.includes('.welcome-step'));
     check('hero auto game night with founder override',
       src.includes('founderGn') && src.includes('autoGn'));
-    check('asset forest37', html.includes('forest37') && !html.includes('forest36'));
+    check('asset forest38', html.includes('forest38') && !html.includes('forest37'));
     const boot = await ANON.get('/api/bootstrap');
     const ids = boot.data.badges.map((b) => b.id);
     check('new badges in catalog',
@@ -4201,6 +4208,158 @@ async function main() {
     check('community badges in catalog',
       ids.includes('weekly-poll-first') && ids.includes('clan-founder') &&
       ids.includes('watch-host') && ids.includes('shoutout-first'));
+  });
+
+
+
+  /* ---------- Winter Howl v1.14.0 ---------- */
+  console.log('\n[winter howl v1.14.0]');
+  await test('winter lib: resolution season rolls gracefully', async () => {
+    const dec = winterLib.resolutionSeason(Date.UTC(2026, 11, 25));
+    check('December wall points at next year', dec.wallYear === 2027 && dec.phase === 'countdown');
+    const feb = winterLib.resolutionSeason(Date.UTC(2027, 1, 14));
+    check('February keeps archive + next countdown',
+      feb.wallYear === 2027 && feb.phase === 'archive' &&
+      feb.nextNewYearUtc === Date.UTC(2028, 0, 1));
+  });
+  await test('winter lib: treasure map clue stages', async () => {
+    const spot = gamesLib.treasureSpot(gamesLib.TREASURE_SPOTS[0].id);
+    const morning = winterLib.treasureMap(spot, Date.UTC(2026, 11, 25, 6));
+    const midday = winterLib.treasureMap(spot, Date.UTC(2026, 11, 25, 13));
+    const evening = winterLib.treasureMap(spot, Date.UTC(2026, 11, 25, 20));
+    check('clues unlock 1→2→3 through the day',
+      morning.clues.length === 1 && midday.clues.length === 2 && evening.clues.length === 3);
+    check('map trail nodes present', evening.nodes.length === 4 && evening.nextClueAt === null);
+  });
+  await test('winter lib: talent show scoring + prizes', async () => {
+    const petType = petsLib.PETS[0].id;
+    const users = [1, 2, 3, 4].map((i) => ({
+      id: 'u' + i, username: 'wolf' + i, displayName: 'Wolf ' + i, role: 'member',
+      pet: { typeId: petType, name: 'Pet' + i, xp: i * 100 },
+    }));
+    users.push({ id: 'bot', username: 'vantahowl_bot', displayName: 'Bot', role: 'bot', pet: { typeId: petType, xp: 9999 } });
+    const show = winterLib.runTalentShow(users, '2026-12-25');
+    check('bot excluded, members auto-entered', show.entries.length === 4);
+    check('podium prizes 15/10/5 then 0',
+      show.entries[0].prize === 15 && show.entries[1].prize === 10 &&
+      show.entries[2].prize === 5 && show.entries[3].prize === 0);
+    const again = winterLib.runTalentShow(users, '2026-12-25');
+    check('same day same result (restart-safe)',
+      JSON.stringify(show.entries) === JSON.stringify(again.entries));
+    check('category rotates by date', !!winterLib.talentCategoryForDay('2026-12-25').name);
+  });
+  await test('winter lib: hype milestones + caps math', async () => {
+    check('milestones crossed once', JSON.stringify(
+      winterLib.hypeMilestonesCrossed(20, 110, [25])) === JSON.stringify([50, 100]));
+    check('goal is 100, reward 10, user cap 50',
+      winterLib.HYPE_GOAL === 100 && winterLib.HYPE_REWARD === 10 && winterLib.HYPE_USER_CAP === 50);
+  });
+  await test('winter lib: snowball season, parse, throw', async () => {
+    check('December is snowball season', winterLib.isSnowballSeason(Date.UTC(2026, 11, 25)));
+    check('July is not', !winterLib.isSnowballSeason(Date.UTC(2026, 6, 4)));
+    check('parse target', winterLib.parseSnowball('/snowball @luna_wolf').target === 'luna_wolf');
+    check('parse usage error', !!winterLib.parseSnowball('/snowball').error);
+    check('forced hit', winterLib.throwSnowball(() => 0.1).hit === true);
+    check('forced miss', winterLib.throwSnowball(() => 0.99).hit === false);
+  });
+  await test('winter lib: lucky window deterministic + founder pool no-repeat', async () => {
+    const a = winterLib.luckyWindow('2026-12-25');
+    const b = winterLib.luckyWindow('2026-12-25');
+    check('same date same window', a.startAt === b.startAt && a.endAt - a.startAt === 3600000);
+    check('window inside the day', a.startAt >= Date.parse('2026-12-25T14:00:00Z'));
+    const st = { date: '', index: -1, used: [] };
+    const seen = new Set();
+    for (let i = 0; i < winterLib.FOUNDER_MESSAGES.length; i++) {
+      seen.add(winterLib.pickFounderMessage(st, '2027-01-' + String(i + 1).padStart(2, '0')).index);
+    }
+    check('founder pool no repeats until exhausted', seen.size === winterLib.FOUNDER_MESSAGES.length);
+    check('founder pool is 36 deep', winterLib.FOUNDER_MESSAGES.length === 36);
+  });
+  await test('winter API: state, resolution pin/update, yearbook', async () => {
+    const anon = await ANON.get('/api/winter');
+    check('winter state public', anon.status === 200 && !!anon.data.winter.newYear &&
+      !!anon.data.winter.hype && !!anon.data.winter.lucky &&
+      anon.data.winter.founderMessage.autoApproved === true &&
+      anon.data.winter.founderMessage.text.length > 0);
+    const before = (await alice.get('/api/me')).data.user.coins;
+    const pin = await alice.post('/api/winter/resolution', { text: 'Howl louder, clip more, hydrate.' });
+    check('resolution pin pays 5 once', pin.status === 200 && pin.data.paid === 5,
+      JSON.stringify(pin.data).slice(0, 160));
+    check('coins moved by exactly the reward', pin.data.coins === before + 5);
+    const edit = await alice.post('/api/winter/resolution', { text: 'Updated: Game Night every Saturday.' });
+    check('resolution update is free', edit.status === 200 && edit.data.paid === 0);
+    check('wall shows one alice resolution',
+      edit.data.winter.newYear.resolutions.filter((r) => r.mine).length === 1);
+    const empty = await alice.post('/api/winter/resolution', { text: '   ' });
+    check('empty resolution rejected', empty.status === 400);
+    const anonPin = await ANON.post('/api/winter/resolution', { text: 'sneaky' });
+    check('anon cannot pin', anonPin.status === 401 || anonPin.status === 403);
+    const yb = await ANON.get('/api/yearbook');
+    check('yearbook auto-builds', yb.status === 200 && yb.data.yearbook.stats.members >= 3 &&
+      Array.isArray(yb.data.yearbook.topPosts) && Array.isArray(yb.data.yearbook.topMembers));
+    const games = await alice.get('/api/games');
+    check('treasure carries the map', !!games.data.treasure.map &&
+      games.data.treasure.map.clues.length >= 1 && games.data.treasure.map.nodes.length === 4);
+    const boot = await ANON.get('/api/bootstrap');
+    check('bootstrap carries winter + 79 badges',
+      !!boot.data.winter && boot.data.badges.length === 79, 'badges ' + boot.data.badges.length);
+  });
+  await test('winter bot: founder message auto-posted once, toggles default on', async () => {
+    await ANON.get('/api/bootstrap');
+    await ANON.get('/api/bootstrap');
+    /* The boot-time Lobby post ages out of the last-100 history window
+     * by this point in the suite; botStats only increments when botSay
+     * actually landed, so it is the marker proof. */
+    const settings = await founder.get('/api/admin/automod');
+    check('exactly one auto-approved founder message today',
+      settings.data.botStats.founderMsgPosts === 1,
+      'count ' + settings.data.botStats.founderMsgPosts);
+    const w = (await ANON.get('/api/winter')).data.winter;
+    check('founder message labeled auto-approved in payload',
+      w.founderMessage.autoApproved === true && w.founderMessage.text.length > 0);
+    check('winter toggles default on',
+      settings.data.automod.newYearBot === true && settings.data.automod.talentShowBot === true &&
+      settings.data.automod.hypeBot === true && settings.data.automod.luckyHowlBot === true &&
+      settings.data.automod.founderMessageBot === true);
+    check('profanity filter defaults off (let people cuss)', automodLib.DEFAULT_SETTINGS.profanity === false);
+  });
+  await test('winter chat: /snowball throws or whispers off-season', async () => {
+    const sock = aliceSocket || await connectSocket(alice);
+    sock.emit('chat:join', lobbyId);
+    await sleep(350);
+    if (winterLib.isSnowballSeason()) {
+      const hit = waitEvent(sock, 'chat:message',
+        (d) => d.message && d.message.text.includes('snowball'), 5000);
+      sock.emit('chat:send', { channelId: lobbyId, text: '/snowball @bludhound420' });
+      const d = await hit;
+      check('snowball system message announced', /HIT|MISS/.test(d.message.text), d.message.text);
+      const usage = waitEvent(sock, 'chat:blocked',
+        (x) => x.error && x.error.includes('/snowball @username'), 5000);
+      await sleep(350);
+      sock.emit('chat:send', { channelId: lobbyId, text: '/snowball' });
+      await usage;
+      check('bad snowball whispers usage', true);
+    } else {
+      const blocked = waitEvent(sock, 'chat:blocked',
+        (x) => x.error && x.error.includes('Snowball season'), 5000);
+      sock.emit('chat:send', { channelId: lobbyId, text: '/snowball @bludhound420' });
+      await blocked;
+      check('off-season snowball whispers gracefully', true);
+    }
+  });
+  await test('v1.14.0 client wiring', async () => {
+    const html = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
+    const src = fs.readFileSync(path.join(ROOT, 'public', 'app.js'), 'utf8');
+    check('nav + views for new year/yearbook',
+      html.includes('data-nav="newyear"') && html.includes('data-nav="yearbook"') &&
+      html.includes('id="view-newyear"') && html.includes('id="view-yearbook"'));
+    check('winter sidebar + talent card + toggles',
+      html.includes('id="winterCard"') && html.includes('id="talentCard"') &&
+      html.includes('id="amFounderMessageBot"') && html.includes('id="amLuckyHowlBot"'));
+    check('client winter wiring',
+      src.includes('renderWinter') && src.includes('/api/winter/resolution') &&
+      src.includes('loadYearbook') && src.includes('Treasure map'));
+    check('asset forest38', html.includes('forest38') && !html.includes('forest37'));
   });
 
 

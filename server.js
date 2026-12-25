@@ -35,6 +35,7 @@ const themesLib = require('./lib/themes');
 const gamesLib = require('./lib/games');
 const autopilot2 = require('./lib/autopilot2');
 const community = require('./lib/community');
+const winter = require('./lib/winter');
 
 /* ---------------- config ---------------- */
 const PORT = process.env.PORT || 3000;
@@ -141,7 +142,7 @@ if (!db.botStats || typeof db.botStats !== 'object') db.botStats = { welcomes: 0
 if (typeof db.botStats.welcomes !== 'number') db.botStats.welcomes = 0;
 if (typeof db.botStats.mottoPosts !== 'number') db.botStats.mottoPosts = 0;
 if (typeof db.botStats.weeklyQuestPosts !== 'number') db.botStats.weeklyQuestPosts = 0;
-for (const k of ['triviaPosts', 'howlPosts', 'spotlightPosts', 'recapPosts', 'anniversaryPosts', 'clipCrowns', 'bloodMoonPosts', 'lotteryPosts', 'bossPosts', 'treasurePosts', 'auctionPosts', 'quotePosts', 'historyPosts', 'weatherPosts', 'inactiveNudges', 'welcomeChainsCompleted', 'pollPosts']) {
+for (const k of ['triviaPosts', 'howlPosts', 'spotlightPosts', 'recapPosts', 'anniversaryPosts', 'clipCrowns', 'bloodMoonPosts', 'lotteryPosts', 'bossPosts', 'treasurePosts', 'auctionPosts', 'quotePosts', 'historyPosts', 'weatherPosts', 'inactiveNudges', 'welcomeChainsCompleted', 'pollPosts', 'talentPosts', 'hypePosts', 'luckyPosts', 'founderMsgPosts', 'newYearPosts']) {
   if (typeof db.botStats[k] !== 'number') db.botStats[k] = 0;
 }
 
@@ -207,6 +208,29 @@ if (!db.community || typeof db.community !== 'object') db.community = {};
   if (!cm.watch || typeof cm.watch !== 'object') cm.watch = { queue: [], skipVotes: {} };
   if (!Array.isArray(cm.watch.queue)) cm.watch.queue = [];
   if (!cm.watch.skipVotes || typeof cm.watch.skipVotes !== 'object') cm.watch.skipVotes = {};
+}
+
+/* Winter Howl (v1.14.0) migration: resolutions wall, talent show,
+ * hype meter, lucky window and founder-message markers. Shape only
+ * here — lazy jobs run at boot/bootstrap once io exists. */
+if (!db.winter || typeof db.winter !== 'object') db.winter = {};
+{
+  const w = db.winter;
+  if (!Array.isArray(w.resolutions)) w.resolutions = [];
+  if (typeof w.newYearAnnounced !== 'number') w.newYearAnnounced = 0;
+  if (!w.talent || typeof w.talent !== 'object') w.talent = { date: '', lastShow: null };
+  if (typeof w.talent.date !== 'string') w.talent.date = '';
+  if (!w.hype || typeof w.hype !== 'object') {
+    w.hype = { startAt: 0, points: 0, contributors: {}, announced: [], rewarded: false, announcedEnd: false };
+  }
+  if (!w.hype.contributors || typeof w.hype.contributors !== 'object') w.hype.contributors = {};
+  if (!Array.isArray(w.hype.announced)) w.hype.announced = [];
+  if (!w.lucky || typeof w.lucky !== 'object') w.lucky = { date: '', announced: false, claimed: {} };
+  if (!w.lucky.claimed || typeof w.lucky.claimed !== 'object') w.lucky.claimed = {};
+  if (!w.founderMsg || typeof w.founderMsg !== 'object') {
+    w.founderMsg = { date: '', index: -1, used: [], postedDate: '' };
+  }
+  if (!Array.isArray(w.founderMsg.used)) w.founderMsg.used = [];
 }
 
 /** Roll (once per dayKey) and return the public Daily Pack Motto payload. */
@@ -1330,6 +1354,7 @@ function serializeGames(viewer) {
         ? { id: spot.id, kind: spot.kind, target: spot.target } : null,
       claimed: !!g.treasure.claimedBy,
       claimedBy: g.treasure.claimedBy ? publicUser(findUser(g.treasure.claimedBy), viewer) : null,
+      map: winter.treasureMap(spot),
     },
   };
 }
@@ -1790,6 +1815,7 @@ app.get('/api/bootstrap', optionalAuth, (req, res) => {
   ensureAutopilot();
   ensureGames(); // lottery draw / boss spawn / treasure hint / auction settlement
   ensureWeeklyPoll(); // Weekly Pack Poll roll + bot announcement
+  ensureWinter(); // Winter Howl: talent show, hype, lucky hour, founder message
   const s = db.settings;
   res.json({
     settings: {
@@ -1849,6 +1875,8 @@ app.get('/api/bootstrap', optionalAuth, (req, res) => {
       ? autopilot2.serializeWelcomeChain(req.user) : null,
     /* v1.13.0 Community: this week's poll for the sidebar card. */
     weeklyPoll: weeklyPollState(req.user && !req.user.banned ? req.user : null),
+    /* v1.14.0 Winter Howl sidebar payload */
+    winter: winterState(req.user && !req.user.banned ? req.user : null),
     dmUnread: req.user && !req.user.banned ? dmUnreadCount(req.user) : 0,
     /* Presence: distinct members with a live socket (the bot never
      * connects, so it is never counted). */
@@ -2254,6 +2282,7 @@ app.post('/api/channels/:id/posts', requireAuth, (req, res) => {
   if (welcomeOut) badges.push(...welcomeOut.badges.filter((b) => !badges.some((x) => x.id === b.id)));
   bumpPackQuest(req.user, 'posts');
   bumpBossDamage(req.user, 'post');
+  bumpWinterActivity(req.user, 'post');
   store.save();
   const dupReasons = noteDuplicate(req.user.id, text, post.channelId);
   guardianFlagWithDup('post', post.id, req.user, post.text, guardian, dupReasons);
@@ -2291,6 +2320,7 @@ app.post('/api/posts/:id/comments', requireAuth, (req, res) => {
   const { badges } = reward(store, req.user, { coins: 2, points: 4, reason: 'comment', metric: 'comments' });
   bumpWeeklyQuest(req.user, 'comments');
   bumpBossDamage(req.user, 'comment');
+  bumpWinterActivity(req.user, 'comment');
   store.save();
   guardianFlag('comment', comment.id, req.user, comment.text, guardian);
   const anonymous = isAnonChannel(findChannel(post.channelId));
@@ -4156,6 +4186,329 @@ app.post('/api/weekly-poll/vote', requireAuth, (req, res) => {
   res.json({ ok: true, paid, coins: req.user.coins, newBadges, poll: weeklyPollState(req.user) });
 });
 
+
+/* ---------------- Winter Howl (v1.14.0) ----------------
+ * New Year wall, treasure map, talent shows, hype meter, snowballs,
+ * yearbook, Lucky Howl Hours, auto-approved Founder Message.
+ * Math/pools in lib/winter.js; every bot job marker-guarded, every
+ * toggle-off advances its marker silently (house rule). */
+function ensureWinterState() {
+  if (!db.winter || typeof db.winter !== 'object') db.winter = {};
+  const w = db.winter;
+  if (!Array.isArray(w.resolutions)) w.resolutions = [];
+  if (!w.talent || typeof w.talent !== 'object') w.talent = { date: '', lastShow: null };
+  if (!w.hype || typeof w.hype !== 'object') {
+    w.hype = { startAt: 0, points: 0, contributors: {}, announced: [], rewarded: false, announcedEnd: false };
+  }
+  if (!w.hype.contributors || typeof w.hype.contributors !== 'object') w.hype.contributors = {};
+  if (!Array.isArray(w.hype.announced)) w.hype.announced = [];
+  if (!w.lucky || typeof w.lucky !== 'object') w.lucky = { date: '', announced: false, claimed: {} };
+  if (!w.lucky.claimed || typeof w.lucky.claimed !== 'object') w.lucky.claimed = {};
+  if (!w.founderMsg || typeof w.founderMsg !== 'object') w.founderMsg = { date: '', index: -1, used: [], postedDate: '' };
+  if (!Array.isArray(w.founderMsg.used)) w.founderMsg.used = [];
+  return w;
+}
+function ensureNewYear() {
+  const w = ensureWinterState();
+  const season = winter.resolutionSeason();
+  if (season.phase === 'countdown' && w.newYearAnnounced !== season.wallYear) {
+    w.newYearAnnounced = season.wallYear; // marker first, toggle or not
+    if (automodSettings().newYearBot) {
+      const lobby = lobbyChannel();
+      if (lobby && botSay(lobby, '🎆 NEW YEAR COUNTDOWN — the pack resolution wall for ' +
+        season.wallYear + ' is open in the 🎆 New Year view! Pin your resolution, ' +
+        'count down with the pack, first pin pays ' + winter.RESOLUTION_REWARD + '🪙. 🐺🌕')) {
+        db.botStats.newYearPosts = (db.botStats.newYearPosts || 0) + 1;
+      }
+    }
+    store.save();
+  }
+  return season;
+}
+function ensureTalentShow() {
+  const w = ensureWinterState();
+  const today = dayKey();
+  if (w.talent.date === today) return w.talent.lastShow;
+  w.talent.date = today; // marker first: a hiccup can never re-run/pay twice
+  const show = winter.runTalentShow(db.users, today);
+  for (const e of show.entries) {
+    const u = findUser(e.userId);
+    if (!u || u.banned || u.role === 'bot') continue;
+    u.stats.talentShows = (u.stats.talentShows || 0) + 1;
+    if (e.place === 1) u.stats.talentWins = (u.stats.talentWins || 0) + 1;
+    if (e.prize > 0) {
+      game.awardCoins(store, u, e.prize, 'talent:prize');
+      if (u.pet) u.pet.xp = (u.pet.xp || 0) + e.xp;
+      notifyUser(u.id, 'talent', '🎤 Talent Show ' + show.category.icon + ' ' + show.category.name +
+        ': ' + e.emoji + ' ' + e.petName + ' placed #' + e.place + ' — +' + e.prize + '🪙!', null, null);
+    }
+    game.checkBadges(u);
+  }
+  w.talent.lastShow = {
+    date: show.date, category: show.category,
+    entries: show.entries.slice(0, 10),
+    totalEntries: show.entries.length, ranAt: Date.now(),
+  };
+  if (automodSettings().talentShowBot && show.entries.length) {
+    const lobby = lobbyChannel();
+    const podium = show.entries.slice(0, 3)
+      .map((e) => '#' + e.place + ' ' + e.emoji + ' ' + e.petName + ' (@' + e.username + ')' +
+        (e.prize ? ' +' + e.prize + '🪙' : '')).join(' · ');
+    if (lobby && botSay(lobby, '🎤 COMPANION TALENT SHOW — ' + show.category.icon + ' ' +
+      show.category.name + '! ' + show.category.flavor + '\n🏆 ' + podium +
+      '\nEvery companion auto-enters daily — full results in the 🕹️ Arcade. 🐺')) {
+      db.botStats.talentPosts = (db.botStats.talentPosts || 0) + 1;
+    }
+  }
+  store.save();
+  return w.talent.lastShow;
+}
+function hypeWindowStart(now) {
+  const gn = autopilot2.nextGameNight(now);
+  if (gn.onNow) return gn.at;
+  const w = ensureWinterState();
+  if (w.hype.startAt && now >= w.hype.startAt && now < w.hype.startAt + winter.HYPE_WINDOW_MS) {
+    return w.hype.startAt;
+  }
+  return null;
+}
+function ensureHype() {
+  const w = ensureWinterState();
+  const now = Date.now();
+  const gn = autopilot2.nextGameNight(now);
+  if (gn.onNow && w.hype.startAt !== gn.at) {
+    w.hype = { startAt: gn.at, points: 0, contributors: {}, announced: [], rewarded: false, announcedEnd: false };
+    store.save();
+  } else if (w.hype.startAt && now >= w.hype.startAt + winter.HYPE_WINDOW_MS && !w.hype.announcedEnd) {
+    w.hype.announcedEnd = true; // marker first
+    if (w.hype.points > 0 && automodSettings().hypeBot) {
+      const lobby = lobbyChannel();
+      if (lobby && botSay(lobby, '🔥 GAME NIGHT HYPE — final meter: ' + w.hype.points +
+        ' hype from ' + Object.keys(w.hype.contributors).length + ' wolves! ' +
+        (w.hype.points >= winter.HYPE_GOAL ? 'Goal smashed, pack. 👑' : 'Good howling, pack. 🐺') +
+        ' Meter resets next Saturday 8 PM CT.')) {
+        db.botStats.hypePosts = (db.botStats.hypePosts || 0) + 1;
+      }
+    }
+    store.save();
+  }
+  return w.hype;
+}
+function ensureLucky() {
+  const w = ensureWinterState();
+  const today = dayKey();
+  if (w.lucky.date !== today) {
+    w.lucky = { date: today, announced: false, claimed: {} };
+    store.save();
+  }
+  const st = winter.luckyState(today);
+  if (!w.lucky.announced && (st.active || st.passed)) {
+    w.lucky.announced = true; // marker advances even if toggle off / window missed
+    if (st.active && automodSettings().luckyHowlBot) {
+      const lobby = lobbyChannel();
+      if (lobby && botSay(lobby, '🍀 LUCKY HOWL HOUR — surprise bonus window is OPEN for 60 minutes! ' +
+        'Post or chat in the den and the first activity pays +' + winter.LUCKY_REWARD +
+        '🪙, once per wolf. Howl fast! 🐺🌕')) {
+        db.botStats.luckyPosts = (db.botStats.luckyPosts || 0) + 1;
+      }
+    }
+    store.save();
+  }
+  return st;
+}
+function ensureFounderMessage() {
+  const w = ensureWinterState();
+  const today = dayKey();
+  const picked = winter.pickFounderMessage(w.founderMsg, today);
+  if (w.founderMsg.postedDate !== today) {
+    w.founderMsg.postedDate = today; // marker first: never double-post
+    if (automodSettings().founderMessageBot) {
+      const lobby = lobbyChannel();
+      if (lobby && botSay(lobby, '👑 FOUNDER MESSAGE OF THE DAY — auto-posted by Vantahowl Bot ' +
+        'for BludHound420 (auto-approved, no tap needed):\n“' + picked.text + '”')) {
+        db.botStats.founderMsgPosts = (db.botStats.founderMsgPosts || 0) + 1;
+      }
+    }
+    store.save();
+  }
+  return { date: today, text: picked.text, autoApproved: true };
+}
+/** Activity hook: hype meter + Lucky Howl claim. Never breaks the caller. */
+function bumpWinterActivity(user, source) {
+  try {
+    if (!user || user.banned || user.role === 'bot') return;
+    const w = ensureWinterState();
+    const now = Date.now();
+    /* Lucky Howl: first activity in the window pays once. */
+    const lucky = ensureLucky();
+    if (lucky.active && !w.lucky.claimed[user.id]) {
+      w.lucky.claimed[user.id] = true; // mark first: never double-pay
+      game.awardCoins(store, user, winter.LUCKY_REWARD, 'lucky:howl');
+      user.stats.luckyHowls = (user.stats.luckyHowls || 0) + 1;
+      game.checkBadges(user);
+      notifyUser(user.id, 'lucky', '🍀 Lucky Howl Hour caught! +' + winter.LUCKY_REWARD + '🪙.', null, null);
+      store.saveSoon();
+    }
+    /* Hype meter: Game Night window only, per-wolf cap. */
+    ensureHype();
+    const start = hypeWindowStart(now);
+    if (!start) return;
+    if (w.hype.startAt !== start) {
+      w.hype = { startAt: start, points: 0, contributors: {}, announced: [], rewarded: false, announcedEnd: false };
+    }
+    const mine = w.hype.contributors[user.id] || 0;
+    const room = Math.max(0, winter.HYPE_USER_CAP - mine);
+    const add = Math.min(winter.HYPE_POINTS[source] || 0, room);
+    if (add <= 0) return;
+    const before = w.hype.points;
+    if (!mine) user.stats.hypeNights = (user.stats.hypeNights || 0) + 1;
+    w.hype.contributors[user.id] = mine + add;
+    w.hype.points += add;
+    game.checkBadges(user);
+    const crossed = winter.hypeMilestonesCrossed(before, w.hype.points, w.hype.announced);
+    for (const m of crossed) {
+      w.hype.announced.push(m);
+      if (automodSettings().hypeBot) {
+        const lobby = lobbyChannel();
+        if (lobby && botSay(lobby, '🔥 HYPE METER ' + m + (m >= winter.HYPE_GOAL ? ' — GOAL SMASHED! 👑' : '') +
+          ' The pack is at ' + w.hype.points + ' hype this Game Night. Keep howling! 🐺')) {
+          db.botStats.hypePosts = (db.botStats.hypePosts || 0) + 1;
+        }
+      }
+    }
+    if (w.hype.points >= winter.HYPE_GOAL && !w.hype.rewarded) {
+      w.hype.rewarded = true; // mark first: never double-pay
+      for (const userId of Object.keys(w.hype.contributors)) {
+        const u = findUser(userId);
+        if (!u || u.banned || u.role === 'bot') continue;
+        game.awardCoins(store, u, winter.HYPE_REWARD, 'hype:goal');
+        notifyUser(u.id, 'hype', '🔥 Game Night hype goal smashed — +' + winter.HYPE_REWARD + '🪙 for feeding the meter!', null, null);
+      }
+    }
+    store.saveSoon();
+  } catch (e) { console.error('winter activity failed', e); }
+}
+function ensureWinter() {
+  for (const job of [ensureNewYear, ensureTalentShow, ensureHype, ensureLucky, ensureFounderMessage]) {
+    try { job(); } catch (e) { console.error('winter job failed', e); }
+  }
+}
+function winterState(viewer) {
+  ensureWinter();
+  const w = ensureWinterState();
+  const season = winter.resolutionSeason();
+  const wall = w.resolutions
+    .filter((r) => r.year === season.wallYear && !isHiddenAuthor(r.userId, viewer))
+    .sort((a, b) => b.createdAt - a.createdAt).slice(0, 60)
+    .map((r) => ({
+      id: r.id, text: r.text, year: r.year, createdAt: r.createdAt,
+      author: publicUser(findUser(r.userId), viewer),
+      mine: !!(viewer && viewer.id === r.userId),
+    }));
+  const gn = autopilot2.nextGameNight();
+  const lucky = winter.luckyState(dayKey());
+  return {
+    newYear: {
+      wallYear: season.wallYear, phase: season.phase,
+      nextNewYearUtc: season.nextNewYearUtc, reward: winter.RESOLUTION_REWARD,
+      resolutions: wall,
+      myResolution: viewer
+        ? (wall.find((r) => r.mine) || null) : null,
+    },
+    talent: w.talent.lastShow,
+    hype: {
+      points: w.hype.points, goal: winter.HYPE_GOAL,
+      milestones: winter.HYPE_MILESTONES,
+      contributors: Object.keys(w.hype.contributors).length,
+      myPoints: viewer ? (w.hype.contributors[viewer.id] || 0) : 0,
+      onNow: !!hypeWindowStart(Date.now()),
+      nextAt: gn.at, rewarded: !!w.hype.rewarded, reward: winter.HYPE_REWARD,
+    },
+    lucky: {
+      active: lucky.active, startAt: lucky.startAt, endAt: lucky.endAt,
+      reward: winter.LUCKY_REWARD,
+      claimedByMe: !!(viewer && w.lucky.claimed[viewer.id]),
+      claimedCount: Object.keys(w.lucky.claimed).length,
+    },
+    founderMessage: ensureFounderMessage(),
+    snowball: {
+      inSeason: winter.isSnowballSeason(),
+      dailyCap: winter.SNOWBALL_DAILY_CAP,
+    },
+  };
+}
+app.get('/api/winter', optionalAuth, (req, res) => {
+  const viewer = req.user && !req.user.banned ? req.user : null;
+  res.json({ winter: winterState(viewer) });
+});
+app.post('/api/winter/resolution', requireAuth, (req, res) => {
+  const w = ensureWinterState();
+  const season = winter.resolutionSeason();
+  let text = cleanText(req.body && req.body.text, winter.RESOLUTION_MAX);
+  if (!text) return res.status(400).json({ error: 'Write your resolution first. 🎆' });
+  const guardian = guardianCheck(text, guardianOptsFor(req.user, text));
+  if (guardianBlockedHttp(req, res, guardian)) return;
+  if (db.settings.profanityMask) text = maskProfanity(text);
+  const existing = w.resolutions.find((r) => r.userId === req.user.id && r.year === season.wallYear);
+  let paid = 0;
+  if (existing) {
+    existing.text = text;
+    existing.createdAt = Date.now();
+  } else {
+    w.resolutions.push({
+      id: uid('res_'), userId: req.user.id, year: season.wallYear,
+      text, createdAt: Date.now(),
+    });
+    paid = game.awardCoins(store, req.user, winter.RESOLUTION_REWARD, 'resolution:pin');
+    req.user.stats.resolutionsPosted = (req.user.stats.resolutionsPosted || 0) + 1;
+  }
+  const newBadges = game.checkBadges(req.user);
+  store.save();
+  res.json({ ok: true, paid, coins: req.user.coins, newBadges, winter: winterState(req.user) });
+});
+/* Pack Yearbook: auto-built from den data, zero manual uploads. */
+app.get('/api/yearbook', optionalAuth, (req, res) => {
+  const viewer = req.user && !req.user.banned ? req.user : null;
+  const year = new Date().getUTCFullYear();
+  const yearStart = Date.UTC(year, 0, 1);
+  const members = db.users.filter((u) => u.role !== 'bot' && !u.banned);
+  const scorePost = (p) => Object.values(p.reactions || {}).reduce((a, arr) => a + (Array.isArray(arr) ? arr.length : 0), 0) +
+    (p.gifts || []).length * 2;
+  const visiblePosts = db.posts.filter((p) => !isHiddenAuthor(p.authorId, viewer) &&
+    !isAnonChannel(findChannel(p.channelId)));
+  const topPosts = visiblePosts.slice()
+    .sort((a, b) => scorePost(b) - scorePost(a) || b.createdAt - a.createdAt)
+    .slice(0, 5).map((p) => ({ ...serializePost(p, viewer), score: scorePost(p) }));
+  const clipsChannel = db.channels.find((c) => c.name === 'Clips & Videos');
+  const topClips = visiblePosts
+    .filter((p) => p.youtubeId && (!clipsChannel || p.channelId === clipsChannel.id))
+    .sort((a, b) => scorePost(b) - scorePost(a) || b.createdAt - a.createdAt)
+    .slice(0, 5).map((p) => ({ ...serializePost(p, viewer), score: scorePost(p) }));
+  const topMembers = members.slice()
+    .sort((a, b) => (b.points || 0) - (a.points || 0)).slice(0, 5)
+    .map((u) => publicUser(u, viewer));
+  const newest = members.slice()
+    .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).slice(0, 5)
+    .map((u) => publicUser(u, viewer));
+  const season = winter.resolutionSeason();
+  res.json({
+    yearbook: {
+      year, generatedAt: Date.now(),
+      stats: {
+        members: members.length,
+        postsThisYear: visiblePosts.filter((p) => p.createdAt >= yearStart).length,
+        postsTotal: visiblePosts.length,
+        howlsTotal: db.howl ? db.howl.total : 0,
+        channels: db.channels.length,
+        resolutions: ensureWinterState().resolutions.filter((r) => r.year === season.wallYear).length,
+      },
+      topPosts, topClips, topMembers, newestMembers: newest,
+      resolutionYear: season.wallYear,
+    },
+  });
+});
+
+
 /* ---------------- Kudos Wall ----------------
  * A shoutout IS kudos with words: it spends one of your 3 weekly
  * kudos, bumps the same stats/quests/badges, and pins to the wall. */
@@ -4620,7 +4973,8 @@ app.put('/api/admin/automod', requireAuth, requireFounder, (req, res) => {
   const boolKeys = ['enabled', 'profanity', 'linkGuard', 'floodGuard', 'autoApproveEmotes', 'welcomeBot', 'mottoBot', 'releasesBot', 'weeklyQuestBot',
     'dailyTriviaBot', 'howlBot', 'spotlightBot', 'recapBot', 'anniversaryBot', 'clipWeekBot', 'bloodMoonBot',
     'lotteryBot', 'bossBot', 'treasureBot', 'auctionBot',
-    'quoteBot', 'gamingHistoryBot', 'weatherBot', 'welcomeQuests', 'inactiveNudgeBot', 'weeklyPollBot'];
+    'quoteBot', 'gamingHistoryBot', 'weatherBot', 'welcomeQuests', 'inactiveNudgeBot', 'weeklyPollBot',
+    'newYearBot', 'talentShowBot', 'hypeBot', 'luckyHowlBot', 'founderMessageBot'];
   for (const k of boolKeys) {
     if (k in b && typeof b[k] !== 'boolean') {
       return res.status(400).json({ error: 'Setting "' + k + '" must be true or false.' });
@@ -5055,6 +5409,62 @@ io.on('connection', (socket) => {
         question.slice(0, 200) + '" — ' + diceLib.eightBallAnswer());
       return;
     }
+    /* Snowball fights: /snowball @username — winter only, no coins,
+     * daily cap + cooldown, never in the anonymous Confession Den. */
+    if (winter.isSnowballCommand(text)) {
+      if (anonymous) {
+        socket.emit('chat:blocked', { error: '🎭 No snowballs in the Confession Den — anonymity first. Try The Lobby!' });
+        return;
+      }
+      if (!winter.isSnowballSeason(now)) {
+        socket.emit('chat:blocked', { error: '☀️ Snowball season is December–February. The pack throws again when the snow returns!' });
+        return;
+      }
+      const spec = winter.parseSnowball(text);
+      if (spec.error) {
+        socket.emit('chat:blocked', { error: spec.error });
+        return;
+      }
+      const target = findUserByName(spec.target);
+      if (!target || target.banned || target.role === 'bot') {
+        socket.emit('chat:blocked', { error: '❄️ No wolf named @' + spec.target + ' in the den.' });
+        return;
+      }
+      if (target.id === user.id) {
+        socket.emit('chat:blocked', { error: '❄️ No snowballing yourself — pick a packmate!' });
+        return;
+      }
+      if (!user.snowball || user.snowball.date !== dayKey()) {
+        user.snowball = { date: dayKey(), count: 0, lastAt: 0 };
+      }
+      if (user.snowball.count >= winter.SNOWBALL_DAILY_CAP) {
+        socket.emit('chat:blocked', { error: '❄️ Out of snowballs for today (' + winter.SNOWBALL_DAILY_CAP + '/day) — fresh powder tomorrow!' });
+        return;
+      }
+      if (now - (user.snowball.lastAt || 0) < winter.SNOWBALL_COOLDOWN_MS) {
+        socket.emit('chat:blocked', { error: '❄️ Packing the next snowball… give it a minute.' });
+        return;
+      }
+      user.snowball.count += 1;
+      user.snowball.lastAt = now;
+      user.stats.chats += 1;
+      user.stats.snowballsThrown = (user.stats.snowballsThrown || 0) + 1;
+      const thrown = winter.throwSnowball();
+      if (thrown.hit) {
+        user.stats.snowballHits = (user.stats.snowballHits || 0) + 1;
+        notifyUser(target.id, 'snowball', '❄️ ' + user.displayName + ' just snowballed you in ' + channel.name + '!', user.id, null);
+      }
+      grantPetXp(user, petsLib.CHAT_XP, { chat: true });
+      bumpPackQuest(user, 'chats');
+      bumpWinterActivity(user, 'chat');
+      const newBadges = game.checkBadges(user);
+      store.saveSoon();
+      postSystemMessage(channel.id, thrown.hit
+        ? '❄️ ' + user.displayName + ' launches a snowball at ' + target.displayName + ' — HIT! ' + thrown.flavor + '. ☃️'
+        : '❄️ ' + user.displayName + ' launches a snowball at ' + target.displayName + ' — MISS! ' + thrown.flavor + '.');
+      if (newBadges.length) socket.emit('howl:mine', { newBadges });
+      return;
+    }
     const guardian = guardianCheck(text, guardianOptsFor(user, text, { flood: chatBurst.length > 6 }));
     const gSettings = automodSettings();
     if (gSettings.enabled && gSettings.mode === 'strict' && guardian.action === 'block') {
@@ -5078,6 +5488,7 @@ io.on('connection', (socket) => {
     reward(store, user, { coins: 1, points: 1, reason: 'chat', metric: 'chats' });
     bumpPackQuest(user, 'chats');
     bumpBossDamage(user, 'chat');
+    bumpWinterActivity(user, 'chat');
     store.saveSoon();
     /* Anonymous channel: staff sockets get the real author (moderation),
      * everyone else gets the Anonymous Wolf — two emits, one room each. */
@@ -5330,4 +5741,6 @@ server.listen(PORT, () => {
   ensureGames();
   /* Weekly Pack Poll: announce this week's question if it turned. */
   try { ensureWeeklyPoll(); } catch (e) { console.error('weekly poll boot failed', e); }
+  /* Winter Howl jobs that came due while we slept. */
+  try { ensureWinter(); } catch (e) { console.error('winter boot failed', e); }
 });

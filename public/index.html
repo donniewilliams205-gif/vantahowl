@@ -16,13 +16,13 @@
 <meta name="twitter:image" content="https://vantahowl.onrender.com/wolf-banner.jpg">
 <meta name="twitter:title" content="Vantahowl — Where the Pack Lives">
 <meta name="twitter:description" content="The community home of Bludhound420 and the pack — channels, clips, live chat, a voice & video lounge, quests and Game Night Saturdays 8 PM CT. 🐺🌕">
-<link rel="icon" type="image/webp" href="/wolf.webp?v=forest37">
+<link rel="icon" type="image/webp" href="/wolf.webp?v=forest38">
 <link rel="manifest" href="/manifest.json">
 <link rel="apple-touch-icon" href="/wolf-icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Metal+Mania&family=Cinzel:wght@700;900&family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/style.css?v=forest37">
+<link rel="stylesheet" href="/style.css?v=forest38">
 </head>
 <body>
 <a class="skip-link" href="#mainContent">Skip to content</a>
@@ -165,7 +165,7 @@
 
 <header class="topbar">
   <div class="brand">
-    <img class="brand-wolf" src="/wolf.webp?v=forest37" alt="Vantahowl wolf">
+    <img class="brand-wolf" src="/wolf.webp?v=forest38" alt="Vantahowl wolf">
     <span class="brand-name" id="brandName">VANTAHOWL</span>
   </div>
   <div class="top-actions">
@@ -207,7 +207,7 @@
     <span class="leaf l7"></span>
   </div>
   <div class="hero-inner">
-    <div class="hero-wolf"><img src="/wolf.webp?v=forest37" alt="The Vantahowl wolf — Bludhound420's hellhound howling at the blood moon"></div>
+    <div class="hero-wolf"><img src="/wolf.webp?v=forest38" alt="The Vantahowl wolf — Bludhound420's hellhound howling at the blood moon"></div>
     <h1 id="heroTitle">VANTAHOWL</h1>
     <p class="tagline">ONE PACK. ONE HOWL.</p>
     <p class="announcement" id="announcement"></p>
@@ -240,6 +240,8 @@
       <button data-nav="kudoswall">🌟 Kudos Wall</button>
       <button data-nav="clans">🏰 Clan Houses</button>
       <button data-nav="founderden">👑 Founder's Den</button>
+      <button data-nav="newyear">🎆 New Year</button>
+      <button data-nav="yearbook">📖 Pack Yearbook</button>
       <button data-nav="battles">⚔️ Clip Battles</button>
       <button data-nav="arcade">🕹️ Arcade</button>
       <button data-nav="auction">🔨 Auction House</button>
@@ -265,6 +267,10 @@
     <div class="side-card" id="clipWeekCard" hidden>
       <div class="gn-side-label">📸 Clip of the Week</div>
       <div id="clipWeekBody" class="muted"></div>
+    </div>
+    <div class="side-card" id="winterCard">
+      <div class="gn-side-label">❄️ Winter Howl</div>
+      <div id="winterBody" class="muted">Reading the snow…</div>
     </div>
     <div class="side-card" id="weeklyPollCard">
       <div class="gn-side-label">📊 Weekly Pack Poll</div>
@@ -574,6 +580,10 @@
         <h3>🧰 Daily Treasure Hunt</h3>
         <div id="treasureBody"><p class="muted">Reading the bot's hint…</p></div>
       </div>
+      <div class="card" id="talentCard">
+        <h3>🎤 Companion Talent Show</h3>
+        <div id="talentBody"><p class="muted">The stage is being set…</p></div>
+      </div>
     </div>
 
     <!-- AUCTION HOUSE -->
@@ -819,6 +829,24 @@
       <div id="founderDenBody"><div class="card"><p class="muted">Opening the Founder's Den…</p></div></div>
     </div>
 
+    <!-- NEW YEAR (v1.14.0) -->
+    <div class="view" id="view-newyear" hidden>
+      <div class="card">
+        <h3 id="newYearTitle">🎆 New Year Countdown</h3>
+        <div id="newYearBody"><p class="muted">Counting the snowflakes…</p></div>
+      </div>
+      <div class="card">
+        <h3>📌 Pack Resolution Wall</h3>
+        <div id="resolutionForm"></div>
+        <div id="resolutionWall"><p class="muted">Loading resolutions…</p></div>
+      </div>
+    </div>
+
+    <!-- PACK YEARBOOK (v1.14.0) -->
+    <div class="view" id="view-yearbook" hidden>
+      <div id="yearbookBody"><div class="card"><p class="muted">Building the yearbook from den data…</p></div></div>
+    </div>
+
     <!-- CONSOLE -->
     <div class="view" id="view-console" hidden>
       <div class="card" id="settingsCard">
@@ -871,6 +899,11 @@
         <label class="check"><input type="checkbox" id="amWelcomeQuests"> 🧭 Welcome quest chain for fresh joins (+ opt-in for veterans)</label>
         <label class="check"><input type="checkbox" id="amInactiveNudgeBot"> 🐺 Bot bells members inactive 14+ days (private, once per spell)</label>
         <label class="check"><input type="checkbox" id="amWeeklyPollBot"> 📊 Bot announces the Weekly Pack Poll in The Lobby</label>
+        <label class="check"><input type="checkbox" id="amNewYearBot"> 🎆 Bot announces the New Year resolution wall</label>
+        <label class="check"><input type="checkbox" id="amTalentShowBot"> 🎤 Bot announces daily Companion Talent Show results</label>
+        <label class="check"><input type="checkbox" id="amHypeBot"> 🔥 Bot announces Game Night hype meter milestones</label>
+        <label class="check"><input type="checkbox" id="amLuckyHowlBot"> 🍀 Bot announces Lucky Howl Hours</label>
+        <label class="check"><input type="checkbox" id="amFounderMessageBot"> 👑 Bot auto-posts the Founder Message of the Day (auto-approved)</label>
         <div><button class="btn primary" id="guardianSave">Save Guardian settings</button></div>
         <p class="muted tiny" id="botActivity"></p>
         <p class="muted tiny" id="guardianStats"></p>
@@ -986,6 +1019,6 @@
 <div id="toasts"></div>
 
 <script src="/socket.io/socket.io.js"></script>
-<script src="/app.js?v=forest37"></script>
+<script src="/app.js?v=forest38"></script>
 </body>
 </html>
